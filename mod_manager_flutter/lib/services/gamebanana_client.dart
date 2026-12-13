@@ -273,14 +273,7 @@ class GameBananaClient {
       },
     );
 
-    final json = await _get(uri);
-
-    return GameBananaPage(
-      mods: _records(json),
-      totalCount: (json['_aMetadata']?['_nRecordCount'] ?? 0) as int,
-      page: page,
-      perPage: perPage,
-    );
+    return _pageOf(await _get(uri), page);
   }
 
   /// Categories this game sorts its mods into, for the filter row.
@@ -345,14 +338,7 @@ class GameBananaClient {
       '&_sSearchString=${Uri.encodeComponent(query)}',
     );
 
-    final json = await _get(uri);
-
-    return GameBananaPage(
-      mods: _records(json),
-      totalCount: (json['_aMetadata']?['_nRecordCount'] ?? 0) as int,
-      page: page,
-      perPage: perPage,
-    );
+    return _pageOf(await _get(uri), page);
   }
 
   /// Files attached to a mod, newest first as GameBanana returns them.
@@ -364,6 +350,27 @@ class GameBananaClient {
         .cast<Map<String, dynamic>>()
         .map(GameBananaFile.fromJson)
         .toList();
+  }
+
+  /// Pages by the size the server reports, not the one asked for: search
+  /// serves 15 no matter what `_nPerpage` says, and trusting the request ended
+  /// paging after a third of the results.
+  GameBananaPage _pageOf(Map<String, dynamic> json, int page) {
+    if (page < 1) throw ArgumentError.value(page, 'page', 'must be 1 or more');
+
+    final meta = json['_aMetadata'];
+    final total = meta is Map ? meta['_nRecordCount'] : null;
+    final served = meta is Map ? meta['_nPerpage'] : null;
+    final size = served is int && served > 0 && served <= perPage
+        ? served
+        : perPage;
+
+    return GameBananaPage(
+      mods: _records(json),
+      totalCount: total is int && total > 0 ? total : 0,
+      page: page,
+      perPage: size,
+    );
   }
 
   List<GameBananaMod> _records(Map<String, dynamic> json) {

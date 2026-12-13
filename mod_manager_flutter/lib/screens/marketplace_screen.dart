@@ -40,6 +40,11 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
 
   bool _isLoading = true;
   bool _isLoadingMore = false;
+  bool _isFilling = false;
+
+  /// Bumped by every fresh load, so a page still in flight for the previous
+  /// query or sort is dropped instead of appended to the new results.
+  int _generation = 0;
   bool _hasMore = false;
   bool _isConfigured = true;
   int _page = 1;
@@ -114,15 +119,25 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   void _onScroll() {
     if (!_scrollController.hasClients || _isLoadingMore || !_hasMore) return;
 
-    final position = _scrollController.position;
-    if (position.pixels > position.maxScrollExtent - 600) unawaited(_loadMore());
+    if (_nearBottom()) unawaited(_fillScreen());
   }
+
+  bool _nearBottom() {
+    // Everything filtered out shows a message instead of the grid.
+    if (!_scrollController.hasClients) return _visibleMods.isEmpty;
+
+    final position = _scrollController.position;
+    return position.pixels > position.maxScrollExtent - _prefetchDistance;
+  }
+
+  static const double _prefetchDistance = 600;
 
   Future<void> _load() async {
     setState(() {
       _isLoading = true;
       _error = null;
       _page = 1;
+      _generation += 1;
     });
 
     final started = DateTime.now();
@@ -163,12 +178,22 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     }
   }
 
-  Future<void> _loadMore() async {
+  /// Appends the next page; false when paging should stop for now.
+  Future<bool> _loadMore() async {
+    if (!mounted || _isLoading || _isLoadingMore || !_hasMore) return false;
+
+    final generation = _generation;
     setState(() => _isLoadingMore = true);
 
     try {
       final page = await _fetchPage(_page + 1);
-      if (!mounted) return;
+      if (!mounted) return false;
+      if (generation != _generation) {
+        // A fresh load started meanwhile; its own fill may have bailed on
+        // this one, so the caller keeps going against the new results.
+        setState(() => _isLoadingMore = false);
+        return true;
+      }
 
       setState(() {
         _page += 1;
@@ -182,30 +207,38 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         _hasMore = page.hasMore;
         _isLoadingMore = false;
       });
-
-      await _fillScreen();
+      return true;
     } catch (e, stack) {
       AppLog.warn('Marketplace next page failed', details: '$e\n$stack');
       if (mounted) setState(() => _isLoadingMore = false);
+      return false;
     }
   }
 
-  /// Keeps pulling pages while the local filters leave too little on screen
-  /// to scroll with.
+  /// Keeps pulling pages until the grid reaches past the bottom of the
+  /// window.
   ///
-  /// "Hide installed" can empty a whole page, and without this the grid would
-  /// stop there: loading the next page is driven by scrolling, and a short
-  /// grid never scrolls.
+  /// Loading the next page is driven by scrolling, and a grid that fits the
+  /// window never scrolls: a 15-result search page, or a page that "Hide
+  /// installed" emptied, would otherwise stop the grid there for good.
   Future<void> _fillScreen() async {
-    if (!mounted || !_hasMore || _isLoadingMore) return;
-    if (_visibleMods.length >= _minimumVisible) return;
+    if (_isFilling) return;
 
-    await _loadMore();
+    _isFilling = true;
+    try {
+      for (var i = 0; i < _maxFillPages; i++) {
+        // The grid has to lay out the last page before its extent is known.
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted || _isLoading || !_hasMore || !_nearBottom()) return;
+        if (!await _loadMore()) return;
+      }
+    } finally {
+      _isFilling = false;
+    }
   }
 
-  /// Roughly two rows at the widest window, so there is always something to
-  /// scroll before the next page is needed.
-  static const int _minimumVisible = 14;
+  /// 20 search pages are 300 results, 20 index pages 1000.
+  static const int _maxFillPages = 20;
 
   Future<GameBananaPage> _fetchPage(int page) => _query.isEmpty
       ? _client.index(

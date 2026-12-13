@@ -338,6 +338,44 @@ void main() {
       expect(seen.queryParameters['_sSearchString'], 'neon skin');
       expect(seen.queryParameters['_sModelName'], 'Mod');
     });
+
+    test('pages by the size the server actually serves', () async {
+      // Search ignores _nPerpage=50 and serves 15, as of 2026-12-13.
+      final client = GameBananaClient(
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              ..._feed(),
+              '_aMetadata': {'_nRecordCount': 277, '_nPerpage': 15},
+            }),
+            200,
+          ),
+        ),
+      );
+
+      final sixth = await client.search(gameId: 1, query: 'rem', page: 6);
+      final last = await client.search(gameId: 1, query: 'rem', page: 19);
+
+      expect(sixth.hasMore, isTrue);
+      expect(last.hasMore, isFalse);
+    });
+
+    test('falls back to the requested size on a bogus page size', () async {
+      final client = GameBananaClient(
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              ..._feed(),
+              '_aMetadata': {'_nRecordCount': 120, '_nPerpage': 0},
+            }),
+            200,
+          ),
+        ),
+      );
+
+      expect((await client.search(gameId: 1, query: 'x', page: 2)).hasMore, isTrue);
+      expect((await client.search(gameId: 1, query: 'x', page: 3)).hasMore, isFalse);
+    });
   });
 
   group('files', () {

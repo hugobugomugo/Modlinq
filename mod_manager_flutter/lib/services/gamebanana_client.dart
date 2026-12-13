@@ -326,20 +326,32 @@ class GameBananaClient {
     return _records(await _get(uri));
   }
 
-  /// Full-text search inside one game's mods.
+  /// Full-text search inside one game's mods, sorted by the server so the
+  /// order holds across pages.
   Future<GameBananaPage> search({
     required int gameId,
     required String query,
     int page = 1,
+    String sort = sortNewest,
   }) async {
+    final order = _searchOrderOf(sort);
     final uri = Uri.parse(
       '$base/Util/Search/Results'
       '?_sModelName=Mod&_idGameRow=$gameId&_nPage=$page&_nPerpage=$perPage'
-      '&_sSearchString=${Uri.encodeComponent(query)}',
+      '&_sOrder=$order&_sSearchString=${Uri.encodeComponent(query)}',
     );
 
     return _pageOf(await _get(uri), page);
   }
+
+  /// Search knows its own orders, not the Index ones. "date" is the upload
+  /// date, not the last change, and nothing sorts by downloads: search
+  /// records carry no download count, so that falls back to likes.
+  static String _searchOrderOf(String sort) => switch (sort) {
+    sortNewest => 'date',
+    sortMostLiked || sortMostDownloaded => 'popularity',
+    _ => throw ArgumentError.value(sort, 'sort', 'not a known sort'),
+  };
 
   /// Files attached to a mod, newest first as GameBanana returns them.
   Future<List<GameBananaFile>> files(int modId) async {

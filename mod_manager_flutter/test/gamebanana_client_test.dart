@@ -339,6 +339,43 @@ void main() {
       expect(seen.queryParameters['_sModelName'], 'Mod');
     });
 
+    test('lets the server sort, so every page follows one global order', () async {
+      final seen = <String?>[];
+      final client = GameBananaClient(
+        client: MockClient((request) async {
+          seen.add(request.url.queryParameters['_sOrder']);
+          return http.Response(jsonEncode(_feed()), 200);
+        }),
+      );
+
+      await client.search(gameId: 1, query: 'rem');
+      await client.search(
+        gameId: 1,
+        query: 'rem',
+        sort: GameBananaClient.sortMostLiked,
+      );
+      await client.search(
+        gameId: 1,
+        query: 'rem',
+        sort: GameBananaClient.sortMostDownloaded,
+      );
+
+      expect(seen, ['date', 'popularity', 'popularity']);
+    });
+
+    test('refuses a sort it cannot translate', () async {
+      final client = GameBananaClient(
+        client: MockClient(
+          (_) async => http.Response(jsonEncode(_feed()), 200),
+        ),
+      );
+
+      expect(
+        () => client.search(gameId: 1, query: 'rem', sort: 'Generic_Bogus'),
+        throwsArgumentError,
+      );
+    });
+
     test('pages by the size the server actually serves', () async {
       // Search ignores _nPerpage=50 and serves 15, as of 2026-12-13.
       final client = GameBananaClient(

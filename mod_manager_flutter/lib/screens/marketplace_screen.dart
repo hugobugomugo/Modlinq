@@ -251,14 +251,15 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
           gameId: _game.marketplaceGameId,
           query: _query,
           page: page,
+          sort: _sort,
         );
 
   /// Grid contents after the filters that the API cannot do itself.
   ///
-  /// Search results come back unsorted and unfiltered — GameBanana's search
-  /// endpoint takes neither a sort nor a category — so sort and category are
-  /// applied here whenever a query is active. The 18+ filter is always local,
-  /// because the only marker the API exposes is per record.
+  /// Search is sorted server-side but takes no category, so the category is
+  /// applied here whenever a query is active, over the pages loaded so far.
+  /// The 18+ filter is always local, because the only marker the API exposes
+  /// is per record.
   List<GameBananaMod> get _visibleMods {
     var mods = _mods;
 
@@ -275,20 +276,10 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
       if (category != null) {
         mods = mods.where((mod) => mod.category == category).toList();
       }
-
-      mods = [...mods]..sort(_compareForSort);
     }
 
     return mods;
   }
-
-  int _compareForSort(GameBananaMod a, GameBananaMod b) => switch (_sort) {
-    GameBananaClient.sortMostLiked => b.likes.compareTo(a.likes),
-    GameBananaClient.sortMostDownloaded => b.views.compareTo(a.views),
-    _ => (b.updatedAt ?? DateTime(1970)).compareTo(
-      a.updatedAt ?? DateTime(1970),
-    ),
-  };
 
   String? _categoryNameOf(int? id) {
     if (id == null) return null;
@@ -492,8 +483,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
       tooltip: 'Sort by',
       onSelected: (value) {
         setState(() => _sort = value);
-        // A server-side sort needs a fresh page; a search is sorted here.
-        _query.isEmpty ? _load() : setState(() {});
+        // Browse and search are both sorted server-side: a fresh first page.
+        unawaited(_load());
       },
       itemBuilder: (context) => [
         for (final entry in _sortLabels.entries)

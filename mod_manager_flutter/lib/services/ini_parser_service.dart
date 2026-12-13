@@ -27,60 +27,52 @@ class IniParserService {
       if (!await file.exists()) {
         return [];
       }
-
-      final lines = await file.readAsLines();
-      final keybinds = <KeybindInfo>[];
-      String? currentSection;
-      final currentKeys = <String, String>{};
-
-      for (var line in lines) {
-        line = line.trim();
-
-        if (line.isEmpty || line.startsWith(';') || line.startsWith('#')) {
-          continue;
-        }
-
-        final sectionMatch = _sectionRegex.firstMatch(line);
-        if (sectionMatch != null) {
-          if (currentSection != null && _isKeybindSection(currentSection)) {
-            if (currentKeys.isNotEmpty) {
-              keybinds.add(KeybindInfo(
-                section: currentSection,
-                keys: Map.from(currentKeys),
-              ));
-              currentKeys.clear();
-            }
-          }
-
-          currentSection = sectionMatch.group(1);
-          continue;
-        }
-
-        final keyValueMatch = _keyValueRegex.firstMatch(line);
-        if (keyValueMatch != null && currentSection != null) {
-          final key = keyValueMatch.group(1)?.trim() ?? '';
-          final value = keyValueMatch.group(2)?.trim() ?? '';
-          
-          if (key.isNotEmpty) {
-            currentKeys[key] = value;
-          }
-        }
-      }
-
-      if (currentSection != null && _isKeybindSection(currentSection)) {
-        if (currentKeys.isNotEmpty) {
-          keybinds.add(KeybindInfo(
-            section: currentSection,
-            keys: Map.from(currentKeys),
-          ));
-        }
-      }
-
-      return keybinds;
+      return _parseIniLines(await file.readAsLines());
     } catch (e) {
       AppLog.error('IniParserService: ini file parse failed $filePath: $e');
       return [];
     }
+  }
+
+  List<KeybindInfo> _parseIniLines(List<String> lines) {
+    final keybinds = <KeybindInfo>[];
+    String? currentSection;
+    final currentKeys = <String, String>{};
+
+    for (final raw in lines) {
+      final line = raw.trim();
+      if (line.isEmpty || line.startsWith(';') || line.startsWith('#')) {
+        continue;
+      }
+
+      final sectionMatch = _sectionRegex.firstMatch(line);
+      if (sectionMatch != null) {
+        _addKeybind(keybinds, currentSection, currentKeys);
+        currentKeys.clear();
+        currentSection = sectionMatch.group(1);
+        continue;
+      }
+
+      final keyValueMatch = _keyValueRegex.firstMatch(line);
+      if (keyValueMatch == null || currentSection == null) continue;
+
+      final key = keyValueMatch.group(1)?.trim() ?? '';
+      if (key.isNotEmpty) {
+        currentKeys[key] = keyValueMatch.group(2)?.trim() ?? '';
+      }
+    }
+
+    _addKeybind(keybinds, currentSection, currentKeys);
+    return keybinds;
+  }
+
+  void _addKeybind(
+    List<KeybindInfo> keybinds,
+    String? section,
+    Map<String, String> keys,
+  ) {
+    if (section == null || keys.isEmpty || !_isKeybindSection(section)) return;
+    keybinds.add(KeybindInfo(section: section, keys: Map.of(keys)));
   }
 
   bool _isKeybindSection(String sectionName) {

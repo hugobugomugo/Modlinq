@@ -109,9 +109,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       curve: Curves.easeInOutCubic,
     );
 
-    _loadTags();
-    _probeExternalTool();
-    loadMods();
+    unawaited(_loadTags());
+    unawaited(_probeExternalTool());
+    unawaited(loadMods());
   }
 
   /// Checks once whether 7-Zip is installed, so rar and 7z are only ever
@@ -934,7 +934,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
             final origin = box == null
                 ? Offset.zero
                 : box.localToGlobal(Offset(0, box.size.height));
-            _showAddModsMenu(origin);
+            unawaited(_showAddModsMenu(origin));
           },
           icon: const Icon(Icons.add, size: 18),
           label: Text(loc.t('mods.add.button')),
@@ -1502,7 +1502,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   void _showEditDialog(ModInfo mod) {
     final selectedChar = ValueNotifier<String>(mod.characterId);
 
-    showDialog(
+    unawaited(showDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(loc.t('mods.dialog.edit_title')),
@@ -1605,7 +1605,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           ),
         ],
       ),
-    );
+    ));
   }
 
   void _showEditKeybindDialog(ModInfo mod, KeybindInfo keybind) {
@@ -1614,7 +1614,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         entry.key: TextEditingController(text: entry.value),
     };
 
-    showDialog(
+    unawaited(showDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: Row(
@@ -1702,7 +1702,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           ),
         ],
       ),
-    );
+    ));
   }
 
   Future<void> _saveKeybindValues(ModInfo mod, KeybindInfo keybind, Map<String, String> updatedValues) async {
@@ -1811,7 +1811,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
     if (validKeybinds.isEmpty) return;
 
-    showDialog(
+    unawaited(showDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: Row(
@@ -1910,7 +1910,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           ),
         ],
       ),
-    );
+    ));
   }
 
   /// Hides a mod from the grid, optionally uninstalling it as well.
@@ -1964,7 +1964,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   void _showContextMenu(BuildContext context, ModInfo mod, Offset position) {
     final storePage = _storePageFor(mod);
 
-    showMenu(
+    unawaited(showMenu(
       context: context,
       position: RelativeRect.fromLTRB(
         position.dx,
@@ -2105,7 +2105,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           },
         ),
       ],
-    );
+    ));
   }
 
   @override
@@ -2119,7 +2119,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       if (previous != next) {
         await ApiService.setCurrentGame(next);
         await _loadTags();
-        loadMods();
+        unawaited(loadMods());
       }
     });
 
@@ -2219,7 +2219,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
               HardwareKeyboard.instance.isControlPressed ||
               HardwareKeyboard.instance.isMetaPressed;
           if (isControlPressed && event.logicalKey == LogicalKeyboardKey.keyV) {
-            _handlePasteFromClipboard();
+            unawaited(_handlePasteFromClipboard());
             return KeyEventResult.handled;
           }
         }
@@ -2430,7 +2430,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
                         setState(() => _isDragging = false);
                       },
                       onDragDone: (details) {
-                        _importModsFromFolders(details.files);
+                        unawaited(_importModsFromFolders(details.files));
                       },
                       child: currentSkins.isEmpty && characters.isEmpty
                           ? Center(
@@ -2942,7 +2942,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
       if (mounted) {
         dialogShown = true;
-        showDialog(
+        unawaited(showDialog(
           context: context,
           barrierDismissible: false,
           builder: (context) => PopScope(
@@ -2986,7 +2986,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
               ),
             ),
           ),
-        );
+        ));
       }
 
       final modManagerService = await ref.read(
@@ -3086,7 +3086,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
       if (mounted) {
         final hasAutoTags = autoTags.isNotEmpty;
-        showDialog(
+        unawaited(showDialog(
           context: context,
           builder: (context) => AlertDialog(
             title: Row(
@@ -3196,7 +3196,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
               ),
             ],
           ),
-        );
+        ));
       }
     } catch (e) {
       if (mounted && dialogShown) {

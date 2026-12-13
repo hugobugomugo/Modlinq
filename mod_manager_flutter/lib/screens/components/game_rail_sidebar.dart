@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -45,7 +46,7 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
   @override
   void initState() {
     super.initState();
-    _load();
+    unawaited(_load());
   }
 
   Future<void> _load() async {
@@ -60,7 +61,7 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
       _categories = config.gameCategories;
     });
 
-    _fetchMissingIcons();
+    unawaited(_fetchMissingIcons());
   }
 
   /// Pulls each game's icon off its GameBanana page once and caches it.

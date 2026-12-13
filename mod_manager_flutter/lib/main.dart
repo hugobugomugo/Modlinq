@@ -87,10 +87,10 @@ Future<void> main(List<String> args) async {
     titleBarStyle: TitleBarStyle.hidden,
   );
 
-  windowManager.waitUntilReadyToShow(windowOptions, () async {
+  unawaited(windowManager.waitUntilReadyToShow(windowOptions, () async {
     await windowManager.show();
     await windowManager.focus();
-  });
+  }));
 
   // Ticks on the UI isolate: a late tick is proof the thread was blocked, and
   // by how long. That is the difference between "it froze once" and a number.
@@ -119,7 +119,7 @@ class _MyAppState extends ConsumerState<MyApp> {
     super.didChangeDependencies();
     if (!_hasCheckedFirstRun) {
       _hasCheckedFirstRun = true;
-      _checkFirstRun();
+      unawaited(_checkFirstRun());
     }
   }
 
@@ -272,8 +272,8 @@ class _MainScreenState extends ConsumerState<MainScreen>
       ),
     );
 
-    _logoAnimationController.forward();
-    _sidebarAnimationController.forward();
+    unawaited(_logoAnimationController.forward());
+    unawaited(_sidebarAnimationController.forward());
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final config = await ApiService.getConfigService();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'app_log.dart';
@@ -136,7 +138,7 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
       ),
     ];
 
-    _drain();
+    unawaited(_drain());
     return true;
   }
 
@@ -163,7 +165,7 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
       ...fresh,
     ];
 
-    _drain();
+    unawaited(_drain());
   }
 
   /// Forgets finished jobs, so the list does not grow for a whole session.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
@@ -58,8 +60,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
     
     _gameTabController = TabController(length: GameType.values.length, vsync: this);
 
-    _fadeController.forward();
-    _slideController.forward();
+    unawaited(_fadeController.forward());
+    unawaited(_slideController.forward());
 
     _selectedLanguage = ref.read(localeProvider).languageCode;
   }
@@ -86,10 +88,10 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
         _fadeController.reset();
         _slideController.reset();
       });
-      _fadeController.forward();
-      _slideController.forward();
+      unawaited(_fadeController.forward());
+      unawaited(_slideController.forward());
     } else {
-      _completeSetup();
+      unawaited(_completeSetup());
     }
   }
 
@@ -100,8 +102,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
         _fadeController.reset();
         _slideController.reset();
       });
-      _fadeController.forward();
-      _slideController.forward();
+      unawaited(_fadeController.forward());
+      unawaited(_slideController.forward());
     }
   }
 

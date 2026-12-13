@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,7 +29,7 @@ class _NteSetupPanelState extends ConsumerState<NteSetupPanel> {
   @override
   void initState() {
     super.initState();
-    _loadSavedOrDetect();
+    unawaited(_loadSavedOrDetect());
   }
 
   Future<void> _loadSavedOrDetect() async {

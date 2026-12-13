@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -82,7 +83,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       parent: _loadingAnimationController,
       curve: Curves.easeInOut,
     ));
-    loadConfig();
+    unawaited(loadConfig());
   }
 
   @override
@@ -122,7 +123,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
 
       _nteLoader = NteLoaderService.fromConfig(configService);
       _refreshNteLoader();
-      _loadHiddenMods();
+      unawaited(_loadHiddenMods());
     } catch (e) {
       setState(() => isLoading = false);
     }
@@ -840,7 +841,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       bool dialogShown = false;
       if (mounted) {
         dialogShown = true;
-        showDialog(
+        unawaited(showDialog(
           context: context,
           barrierDismissible: false,
           builder: (context) => PopScope(
@@ -876,7 +877,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
               ),
             ),
           ),
-        );
+        ));
       }
 
       final autoTags = await ApiService.autoTagAllMods();
@@ -908,7 +909,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
             },
           );
 
-          showDialog(
+          unawaited(showDialog(
             context: context,
             builder: (context) => AlertDialog(
               title: Row(
@@ -1006,7 +1007,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
                 ),
               ],
             ),
-          );
+          ));
         }
       }
     } catch (e) {
@@ -1256,7 +1257,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
 
   void _showF10Instructions() {
     final loc = context.loc;
-    showDialog(
+    unawaited(showDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(loc.t('settings.dialogs.instructions_title')),
@@ -1398,7 +1399,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           ),
         ],
       ),
-    );
+    ));
   }
 
   Future<void> _loadHiddenMods() async {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -67,7 +69,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     super.initState();
     _scrollController.addListener(_onScroll);
     _queue.addListener(_onQueueChanged);
-    _load();
+    unawaited(_load());
   }
 
   @override
@@ -113,7 +115,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     if (!_scrollController.hasClients || _isLoadingMore || !_hasMore) return;
 
     final position = _scrollController.position;
-    if (position.pixels > position.maxScrollExtent - 600) _loadMore();
+    if (position.pixels > position.maxScrollExtent - 600) unawaited(_loadMore());
   }
 
   Future<void> _load() async {
@@ -275,7 +277,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
           _categories = const [];
           _categoryId = null;
         });
-        _load();
+        unawaited(_load());
       }
     });
 
@@ -384,7 +386,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
                       onPressed: () {
                         _searchController.clear();
                         setState(() => _query = '');
-                        _load();
+                        unawaited(_load());
                       },
                     ),
               contentPadding: const EdgeInsets.symmetric(horizontal: 12),
@@ -395,7 +397,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
             style: const TextStyle(fontSize: 12),
             onSubmitted: (value) {
               setState(() => _query = value.trim());
-              _load();
+              unawaited(_load());
             },
           ),
         ),
@@ -513,7 +515,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     if (value == 'installed') {
       setState(() => _hideInstalled = !_hideInstalled);
       // Hiding can leave the page nearly empty, which would stall paging.
-      if (_hideInstalled) _fillScreen();
+      if (_hideInstalled) unawaited(_fillScreen());
       return;
     }
 
@@ -521,7 +523,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     setState(() => _categoryId = id.isEmpty ? null : int.tryParse(id));
 
     // The index endpoint filters by category server-side; search does not.
-    if (_query.isEmpty) _load();
+    if (_query.isEmpty) unawaited(_load());
   }
 
   Widget _checkableRow(String label, bool selected) => Row(
@@ -1199,7 +1201,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   void _retry(MarketplaceJob job) {
     final replaces = job.replaces;
     if (replaces == null) {
-      _enqueue(job.mod);
+      unawaited(_enqueue(job.mod));
       return;
     }
 

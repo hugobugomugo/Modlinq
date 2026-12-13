@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -202,7 +203,7 @@ class _ModeToggleContent extends ConsumerWidget {
                 isActive: activationMode == ActivationMode.single,
                 onTap: () {
                   if (activationMode != ActivationMode.single) {
-                    modeToggleAnimationController.forward(from: 0.0);
+                    unawaited(modeToggleAnimationController.forward(from: 0.0));
                     onModeChanged(ActivationMode.single);
                   }
                 },
@@ -214,7 +215,7 @@ class _ModeToggleContent extends ConsumerWidget {
                 isActive: activationMode == ActivationMode.multi,
                 onTap: () {
                   if (activationMode != ActivationMode.multi) {
-                    modeToggleAnimationController.forward(from: 0.0);
+                    unawaited(modeToggleAnimationController.forward(from: 0.0));
                     onModeChanged(ActivationMode.multi);
                   }
                 },

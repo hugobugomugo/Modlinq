@@ -26,13 +26,33 @@ import 'services/nte_loader_task.dart';
 import 'services/ui_stall_watchdog.dart';
 
 Future<void> main(List<String> args) async {
+  if (await _runElevatedTask(args)) exit(0);
+
+  _initLogging();
+
+  WidgetsFlutterBinding.ensureInitialized();
+  await _showWindow();
+
+  // Ticks on the UI isolate: a late tick is proof the thread was blocked, and
+  // by how long. That is the difference between "it froze once" and a number.
+  UiStallWatchdog().start();
+
+  runZonedGuarded(
+    () => runApp(const ProviderScope(child: MyApp())),
+    (error, stack) => AppLog.error('Uncaught error', error: error, stack: stack),
+  );
+}
+
+/// Runs the file work an elevated copy of this executable was started for.
+/// Returns false for a normal start.
+Future<bool> _runElevatedTask(List<String> args) async {
   // Elevated helper: UAC re-runs this same executable so loader files can be
   // written into a game folder the user's own process is not allowed to touch.
   // It does the file work and exits, no window is ever created.
   final loaderTaskFile = NteLoaderTaskRunner.taskFileFromArgs(args);
   if (loaderTaskFile != null) {
     await NteLoaderTaskRunner.runFromTaskFile(loaderTaskFile);
-    exit(0);
+    return true;
   }
 
   // Same idea for a repair: the app's own folder is usually under Program
@@ -40,9 +60,12 @@ Future<void> main(List<String> args) async {
   final copyTaskFile = ElevatedFileCopy.taskFileFromArgs(args);
   if (copyTaskFile != null) {
     await ElevatedFileCopy.runFromTaskFile(copyTaskFile);
-    exit(0);
+    return true;
   }
+  return false;
+}
 
+void _initLogging() {
   AppLog.init();
   AppLog.echoToConsole = kDebugMode;
   AppLog.info(
@@ -67,12 +90,12 @@ Future<void> main(List<String> args) async {
     AppLog.error('Uncaught platform error', error: error, stack: stack);
     return true;
   };
+}
 
-  WidgetsFlutterBinding.ensureInitialized();
-
+Future<void> _showWindow() async {
   await windowManager.ensureInitialized();
 
-  WindowOptions windowOptions = WindowOptions(
+  final windowOptions = WindowOptions(
     size: Size(
       AppConstants.defaultWindowWidth.toDouble(),
       AppConstants.defaultWindowHeight.toDouble(),
@@ -91,15 +114,6 @@ Future<void> main(List<String> args) async {
     await windowManager.show();
     await windowManager.focus();
   }));
-
-  // Ticks on the UI isolate: a late tick is proof the thread was blocked, and
-  // by how long. That is the difference between "it froze once" and a number.
-  UiStallWatchdog().start();
-
-  runZonedGuarded(
-    () => runApp(const ProviderScope(child: MyApp())),
-    (error, stack) => AppLog.error('Uncaught error', error: error, stack: stack),
-  );
 }
 
 class MyApp extends ConsumerStatefulWidget {

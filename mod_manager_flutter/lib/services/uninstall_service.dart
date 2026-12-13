@@ -109,68 +109,71 @@ class UninstallService {
   });
 
   /// Steps that actually have something to do, in the order they must run.
-  UninstallPlan plan() {
-    final tasks = <UninstallTask>[];
+  UninstallPlan plan() => UninstallPlan(
+    [
+      _gameInjectionsTask(),
+      _modLibraryTask(),
+      _appDataTask(),
+      _applicationTask(),
+    ].nonNulls.toList(),
+  );
 
+  UninstallTask? _gameInjectionsTask() {
     final injections = removeGameInjections;
-    if (injections != null) {
-      tasks.add(
-        UninstallTask(
-          step: UninstallStep.gameInjections,
-          label: 'Remove the mod loader, patched files and installed mods '
-              'from your games',
-          paths: gameInjectionLabels,
-          bytes: 0,
-          run: injections,
-        ),
-      );
-    }
+    if (injections == null) return null;
 
+    return UninstallTask(
+      step: UninstallStep.gameInjections,
+      label: 'Remove the mod loader, patched files and installed mods '
+          'from your games',
+      paths: gameInjectionLabels,
+      bytes: 0,
+      run: injections,
+    );
+  }
+
+  UninstallTask? _modLibraryTask() {
     final libraries = libraryDirs.where((d) => d.existsSync()).toList();
-    if (libraries.isNotEmpty) {
-      tasks.add(
-        UninstallTask(
-          step: UninstallStep.modLibrary,
-          label: 'Delete your imported mod library',
-          paths: libraries.map((d) => d.path).toList(),
-          bytes: libraries.fold(0, (sum, d) => sum + _sizeOf(d)),
-          run: () async {
-            for (final dir in libraries) {
-              if (dir.existsSync()) dir.deleteSync(recursive: true);
-            }
-          },
-        ),
-      );
-    }
+    if (libraries.isEmpty) return null;
 
-    if (appDataDir.existsSync()) {
-      tasks.add(
-        UninstallTask(
-          step: UninstallStep.appData,
-          label: 'Delete settings, logs and cached files',
-          paths: [appDataDir.path],
-          bytes: _sizeOf(appDataDir),
-          // Filled in by run(), which knows whether the library is being
-          // kept and therefore has to survive inside this folder.
-          run: () async {},
-        ),
-      );
-    }
+    return UninstallTask(
+      step: UninstallStep.modLibrary,
+      label: 'Delete your imported mod library',
+      paths: libraries.map((d) => d.path).toList(),
+      bytes: libraries.fold(0, (sum, d) => sum + _sizeOf(d)),
+      run: () async {
+        for (final dir in libraries) {
+          if (dir.existsSync()) dir.deleteSync(recursive: true);
+        }
+      },
+    );
+  }
 
+  UninstallTask? _appDataTask() {
+    if (!appDataDir.existsSync()) return null;
+
+    return UninstallTask(
+      step: UninstallStep.appData,
+      label: 'Delete settings, logs and cached files',
+      paths: [appDataDir.path],
+      bytes: _sizeOf(appDataDir),
+      // Filled in by run(), which knows whether the library is being
+      // kept and therefore has to survive inside this folder.
+      run: () async {},
+    );
+  }
+
+  UninstallTask? _applicationTask() {
     final removeApp = startAppRemoval;
-    if (removeApp != null && installKind != InstallKind.managed) {
-      tasks.add(
-        UninstallTask(
-          step: UninstallStep.application,
-          label: 'Uninstall Modlinq itself',
-          paths: [UpdateService.installDir().path],
-          bytes: 0,
-          run: removeApp,
-        ),
-      );
-    }
+    if (removeApp == null || installKind == InstallKind.managed) return null;
 
-    return UninstallPlan(tasks);
+    return UninstallTask(
+      step: UninstallStep.application,
+      label: 'Uninstall Modlinq itself',
+      paths: [UpdateService.installDir().path],
+      bytes: 0,
+      run: removeApp,
+    );
   }
 
   /// Runs [selected] in plan order. A step that fails is reported and the

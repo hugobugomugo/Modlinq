@@ -6,7 +6,11 @@ import 'package:path/path.dart' as p;
 
 import 'package:modlinq/services/archive_service.dart';
 
+import 'nte_mod_library_archive_test.dart' show locateSevenZip;
+
 void main() {
+  final sevenZip = locateSevenZip();
+  final noSevenZip = sevenZip == null ? '7-Zip is not installed here' : null;
   late Directory tmp;
 
   setUp(() => tmp = Directory.systemTemp.createTempSync('archive_service_'));
@@ -164,4 +168,64 @@ void main() {
     expect(result.success, isFalse);
     expect(result.error, isNotNull);
   });
+
+  /// A file outside every unpack folder, which no archive may reach.
+  File outsideSecret() =>
+      File(p.join(tmp.path, 'outside', 'secret.txt'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('private');
+
+  group('removeLinks', () {
+    test('drops links at any depth and leaves their targets alone', () async {
+      final secret = outsideSecret();
+      final out = Directory(p.join(tmp.path, 'out'));
+      final ini = File(p.join(out.path, 'Mod', 'mod.ini'))
+        ..createSync(recursive: true);
+      Link(p.join(out.path, 'Mod', 'escape')).createSync(secret.parent.path);
+      Link(p.join(out.path, 'TopLink')).createSync(secret.parent.path);
+
+      expect(await ArchiveService.removeLinks(out), 2);
+
+      expect(
+        out.listSync(recursive: true, followLinks: false).whereType<Link>(),
+        isEmpty,
+      );
+      expect(ini.existsSync(), isTrue);
+      expect(secret.readAsStringSync(), 'private');
+    });
+
+    test('refuses a folder that is not there', () {
+      expect(
+        ArchiveService.removeLinks(Directory(p.join(tmp.path, 'missing'))),
+        throwsA(isA<FileSystemException>()),
+      );
+    });
+  });
+
+  test('a 7z holding a link out of its folder imports without it', () async {
+    final secret = outsideSecret();
+    final src = Directory(p.join(tmp.path, 'src', 'Mod'))
+      ..createSync(recursive: true);
+    File(p.join(src.path, 'mod.ini')).writeAsStringSync('[Constants]');
+    Link(p.join(src.path, 'escape')).createSync(secret.parent.path);
+
+    final archivePath = p.join(tmp.path, 'Evil.7z');
+    final packed = Process.runSync(
+      sevenZip!,
+      ['a', '-snl', archivePath, 'Mod'],
+      workingDirectory: src.parent.path,
+    );
+    expect(packed.exitCode, 0, reason: '${packed.stderr}');
+
+    final result = await extract(File(archivePath));
+
+    expect(result.error, isNull);
+    final folder = Directory(result.extractedFolders!.single);
+    expect(
+      folder.listSync(recursive: true, followLinks: false).whereType<Link>(),
+      isEmpty,
+    );
+    expect(File(p.join(folder.path, 'mod.ini')).existsSync(), isTrue);
+    expect(secret.readAsStringSync(), 'private');
+  }, skip: noSevenZip);
 }

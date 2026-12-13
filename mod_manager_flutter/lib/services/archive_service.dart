@@ -88,6 +88,61 @@ class ArchiveService {
     required File archiveFile,
     required Directory destination,
   }) async {
+    final error = await _unpackRaw(archiveFile, destination);
+    if (error != null) return error;
+
+    try {
+      final removed = await removeLinks(destination);
+      if (removed > 0) {
+        AppLog.warn('ArchiveService: dropped $removed symbolic link(s) '
+            'from ${archiveFile.path}');
+      }
+      return null;
+    } on FileSystemException catch (e) {
+      return 'could not check unpacked files: ${e.message}';
+    }
+  }
+
+  /// Most entries one unpacked archive may hold. Far past any mod; reaching
+  /// it means the archive is broken or built to fill the disk.
+  static const int _maxUnpackedEntries = 200000;
+
+  /// Deletes every symbolic link under [destination] and returns how many
+  /// there were. Their targets are never touched.
+  ///
+  /// Mods never need a link, and a link is how an archive reaches past the
+  /// folder it was unpacked into: the library copy follows links, so one
+  /// aimed at a home folder would pull that folder in. Recent 7-Zip refuses
+  /// or rebases such links on its own; older versions restore them as is.
+  static Future<int> removeLinks(Directory destination) async {
+    if (!await destination.exists()) {
+      throw FileSystemException('unpack folder is gone', destination.path);
+    }
+
+    final links = <Link>[];
+    var seen = 0;
+    await for (final entity
+        in destination.list(recursive: true, followLinks: false)) {
+      seen++;
+      if (seen > _maxUnpackedEntries) {
+        throw FileSystemException(
+          'more than $_maxUnpackedEntries entries',
+          destination.path,
+        );
+      }
+      if (entity is Link) links.add(entity);
+    }
+
+    for (final link in links) {
+      await link.delete();
+    }
+    return links.length;
+  }
+
+  static Future<String?> _unpackRaw(
+    File archiveFile,
+    Directory destination,
+  ) async {
     final extension = ArchiveFormats.extensionOf(archiveFile.path);
 
     if (extension == 'zip') {

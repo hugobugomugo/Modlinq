@@ -83,6 +83,53 @@ class IniParserService {
     return keybindSections.any((keyword) => lowerSection.contains(keyword));
   }
 
+  /// Writes [values] over the matching keys of [section] in [lines], in
+  /// place. Keys match case-insensitively; values for keys the section does
+  /// not have are dropped. Returns how many lines changed.
+  static int applyKeybindEdits(
+    List<String> lines,
+    String section,
+    Map<String, String> values,
+  ) {
+    if (section.isEmpty) {
+      throw ArgumentError.value(section, 'section', 'must not be empty');
+    }
+
+    final header = '[${section.toLowerCase()}]';
+    final pending = Map<String, String>.of(values);
+    var inSection = false;
+
+    for (var i = 0; i < lines.length && pending.isNotEmpty; i++) {
+      final trimmed = lines[i].trim();
+      if (trimmed.toLowerCase() == header) {
+        inSection = true;
+        continue;
+      }
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        if (inSection) break;
+        continue;
+      }
+
+      final eq = trimmed.indexOf('=');
+      if (!inSection || eq < 0) continue;
+
+      final fieldKey = trimmed.substring(0, eq).trim();
+      final match = _keyIgnoringCase(pending, fieldKey);
+      if (match == null) continue;
+      lines[i] = '$fieldKey = ${pending.remove(match)}';
+    }
+
+    return values.length - pending.length;
+  }
+
+  static String? _keyIgnoringCase(Map<String, String> map, String key) {
+    final lower = key.toLowerCase();
+    for (final candidate in map.keys) {
+      if (candidate.toLowerCase() == lower) return candidate;
+    }
+    return null;
+  }
+
   Future<List<String>> findIniFiles(String directoryPath) async {
     try {
       final dir = Directory(directoryPath);

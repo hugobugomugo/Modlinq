@@ -50,4 +50,48 @@ key = VK_F6
   test('a missing file gives no keybinds', () async {
     expect(await parser.parseIniFile(p.join(tmp.path, 'nope.ini')), isEmpty);
   });
+
+  group('applyKeybindEdits', () {
+    test('rewrites only the named section, matching keys in any case', () {
+      final lines = [
+        '[KeyOther]',
+        'key = VK_F1',
+        '[KeySwapJacket]',
+        'Key = VK_F5',
+        r'$swapvar = 0,1',
+        '[KeyAfter]',
+        'key = VK_F9',
+      ];
+
+      final changed = IniParserService.applyKeybindEdits(
+        lines,
+        'keyswapjacket',
+        {'key': 'VK_F6', 'missing': 'x'},
+      );
+
+      expect(changed, 1);
+      expect(lines, [
+        '[KeyOther]',
+        'key = VK_F1',
+        '[KeySwapJacket]',
+        'Key = VK_F6',
+        r'$swapvar = 0,1',
+        '[KeyAfter]',
+        'key = VK_F9',
+      ]);
+    });
+
+    test('a section the file lacks changes nothing', () {
+      final lines = ['[KeyA]', 'key = a'];
+      expect(IniParserService.applyKeybindEdits(lines, 'KeyB', {'key': 'b'}), 0);
+      expect(lines, ['[KeyA]', 'key = a']);
+    });
+
+    test('an empty section name is refused', () {
+      expect(
+        () => IniParserService.applyKeybindEdits(['[KeyA]'], '', {'key': 'b'}),
+        throwsArgumentError,
+      );
+    });
+  });
 }

@@ -115,6 +115,19 @@ void main() {
     expect((await manager.syncWithIntent()).loaderRepaired, isFalse);
   });
 
+  test('a moved game folder is reported, not rebuilt at the old path',
+      () async {
+    addLibraryMod('A', ['a_dir.vpk']);
+    await manager.setEnabled('A', true);
+
+    Directory(gameRoot).deleteSync(recursive: true);
+
+    final result = await manager.syncWithIntent();
+
+    expect(result.errors, isNotEmpty);
+    expect(Directory(gameRoot).existsSync(), isFalse);
+  });
+
   test('repairs can be triggered without touching any mod', () async {
     addLibraryMod('A', ['a_dir.vpk']);
     await manager.setEnabled('A', true);

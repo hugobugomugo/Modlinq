@@ -98,6 +98,17 @@ class DeadlockModManager implements FileModManager {
   /// folder wiped by an update. Never uninstalls, same rule as NTE.
   @override
   Future<NteApplyResult> syncWithIntent() async {
+    // No gameinfo.gi means the game moved or was uninstalled, not patched.
+    // Reinstalling would rebuild a ghost game tree the client never reads.
+    if (!gameinfo.exists) {
+      return NteApplyResult(
+        errors: {
+          'Deadlock': 'Deadlock not found at ${gameinfo.gameRoot} — moved? '
+              'Set the folder in Settings',
+        },
+      );
+    }
+
     // Checked first and unconditionally: a Deadlock patch ships a fresh
     // gameinfo.gi without the addons path, which leaves every vpk in place and
     // none of them loading.

@@ -298,70 +298,13 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   }
 
   Widget _buildHeader(bool isDarkMode) {
-    final pending = _queue.pending.length;
-    final hasHistory = _queue.value.isNotEmpty;
-
     return Row(
       children: [
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Text(
-                    'Marketplace',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: isDarkMode ? Colors.grey[100] : Colors.grey[900],
-                    ),
-                  ),
-                  if (hasHistory) ...[
-                    const SizedBox(width: 10),
-                    ActionChip(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => _showQueue(isDarkMode),
-                      tooltip: 'Show the download queue',
-                      avatar: pending > 0
-                          ? const SizedBox(
-                              width: 12,
-                              height: 12,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.history_rounded, size: 14),
-                      label: Text(
-                        pending > 0 ? '$pending in queue' : 'Queue',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                    ),
-                  ],
-                  if (_game.caps.usesPakMods && _isConfigured) ...[
-                    const SizedBox(width: 10),
-                    ActionChip(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: _checkingUpdates ? null : _updateAll,
-                      tooltip:
-                          'Download newer uploads of every mod installed '
-                          'from here',
-                      avatar: _checkingUpdates
-                          ? const SizedBox(
-                              width: 12,
-                              height: 12,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(
-                              Icons.system_update_alt_rounded,
-                              size: 14,
-                            ),
-                      label: Text(
-                        _checkingUpdates ? 'Checking…' : 'Update all',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+              _buildTitleRow(isDarkMode),
               const SizedBox(height: 3),
               Text(
                 '${_game.displayName} · ${_total > 0 ? '$_total mods' : 'GameBanana ${_game.marketplaceGameId}'}',
@@ -370,38 +313,96 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
             ],
           ),
         ),
-        SizedBox(
-          width: 280,
-          height: 38,
-          child: TextField(
-            controller: _searchController,
-            decoration: InputDecoration(
-              hintText: 'Search GameBanana…',
-              hintStyle: const TextStyle(fontSize: 12),
-              prefixIcon: const Icon(Icons.search, size: 18),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.close, size: 16),
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() => _query = '');
-                        unawaited(_load());
-                      },
-                    ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            style: const TextStyle(fontSize: 12),
-            onSubmitted: (value) {
-              setState(() => _query = value.trim());
-              unawaited(_load());
-            },
+        _buildSearchBox(),
+      ],
+    );
+  }
+
+  static const _chipSpinner = SizedBox(
+    width: 12,
+    height: 12,
+    child: CircularProgressIndicator(strokeWidth: 2),
+  );
+
+  Widget _buildTitleRow(bool isDarkMode) {
+    final pending = _queue.pending.length;
+
+    return Row(
+      children: [
+        Text(
+          'Marketplace',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: isDarkMode ? Colors.grey[100] : Colors.grey[900],
           ),
         ),
+        if (_queue.value.isNotEmpty) ...[
+          const SizedBox(width: 10),
+          ActionChip(
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _showQueue(isDarkMode),
+            tooltip: 'Show the download queue',
+            avatar: pending > 0
+                ? _chipSpinner
+                : const Icon(Icons.history_rounded, size: 14),
+            label: Text(
+              pending > 0 ? '$pending in queue' : 'Queue',
+              style: const TextStyle(fontSize: 11),
+            ),
+          ),
+        ],
+        if (_game.caps.usesPakMods && _isConfigured) ...[
+          const SizedBox(width: 10),
+          ActionChip(
+            visualDensity: VisualDensity.compact,
+            onPressed: _checkingUpdates ? null : _updateAll,
+            tooltip: 'Download newer uploads of every mod installed '
+                'from here',
+            avatar: _checkingUpdates
+                ? _chipSpinner
+                : const Icon(Icons.system_update_alt_rounded, size: 14),
+            label: Text(
+              _checkingUpdates ? 'Checking…' : 'Update all',
+              style: const TextStyle(fontSize: 11),
+            ),
+          ),
+        ],
       ],
+    );
+  }
+
+  Widget _buildSearchBox() {
+    return SizedBox(
+      width: 280,
+      height: 38,
+      child: TextField(
+        controller: _searchController,
+        decoration: InputDecoration(
+          hintText: 'Search GameBanana…',
+          hintStyle: const TextStyle(fontSize: 12),
+          prefixIcon: const Icon(Icons.search, size: 18),
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.close, size: 16),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _query = '');
+                    unawaited(_load());
+                  },
+                ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+        style: const TextStyle(fontSize: 12),
+        onSubmitted: (value) {
+          setState(() => _query = value.trim());
+          unawaited(_load());
+        },
+      ),
     );
   }
 
@@ -437,65 +438,11 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   /// Sort and filter stay put while searching, because a search over 5000 mods
   /// needs them more than the unfiltered list does.
   Widget _buildControls(bool isDarkMode) {
-    final activeFilters = [
-      if (_categoryId != null) _categoryNameOf(_categoryId),
-      if (_hideAdult) 'no 18+',
-      if (_hideInstalled) 'not installed',
-    ].whereType<String>().toList();
-
     return Row(
       children: [
-        PopupMenuButton<String>(
-          initialValue: _sort,
-          tooltip: 'Sort by',
-          onSelected: (value) {
-            setState(() => _sort = value);
-            // A server-side sort needs a fresh page; a search is sorted here.
-            _query.isEmpty ? _load() : setState(() {});
-          },
-          itemBuilder: (context) => [
-            for (final entry in _sortLabels.entries)
-              PopupMenuItem(value: entry.key, child: Text(entry.value)),
-          ],
-          child: _controlChip(
-            icon: Icons.sort_rounded,
-            label: 'Sort by: ${_sortLabels[_sort]}',
-            isDarkMode: isDarkMode,
-          ),
-        ),
+        _buildSortMenu(isDarkMode),
         const SizedBox(width: 10),
-        PopupMenuButton<String>(
-          tooltip: 'Filter',
-          onSelected: _onFilterSelected,
-          itemBuilder: (context) => [
-            PopupMenuItem(
-              value: 'category:',
-              child: _checkableRow('All categories', _categoryId == null),
-            ),
-            for (final category in _categories)
-              PopupMenuItem(
-                value: 'category:${category.id}',
-                child: _checkableRow(category.name, _categoryId == category.id),
-              ),
-            const PopupMenuDivider(),
-            PopupMenuItem(
-              value: 'adult',
-              child: _checkableRow('Hide 18+', _hideAdult),
-            ),
-            PopupMenuItem(
-              value: 'installed',
-              child: _checkableRow('Hide installed', _hideInstalled),
-            ),
-          ],
-          child: _controlChip(
-            icon: Icons.filter_list_rounded,
-            label: activeFilters.isEmpty
-                ? 'Filter'
-                : 'Filter: ${activeFilters.join(', ')}',
-            isDarkMode: isDarkMode,
-            isActive: activeFilters.isNotEmpty,
-          ),
-        ),
+        _buildFilterMenu(isDarkMode),
         const Spacer(),
         if (_query.isNotEmpty)
           Text(
@@ -503,6 +450,68 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
             style: TextStyle(fontSize: 11, color: Colors.grey[600]),
           ),
       ],
+    );
+  }
+
+  Widget _buildSortMenu(bool isDarkMode) {
+    return PopupMenuButton<String>(
+      initialValue: _sort,
+      tooltip: 'Sort by',
+      onSelected: (value) {
+        setState(() => _sort = value);
+        // A server-side sort needs a fresh page; a search is sorted here.
+        _query.isEmpty ? _load() : setState(() {});
+      },
+      itemBuilder: (context) => [
+        for (final entry in _sortLabels.entries)
+          PopupMenuItem(value: entry.key, child: Text(entry.value)),
+      ],
+      child: _controlChip(
+        icon: Icons.sort_rounded,
+        label: 'Sort by: ${_sortLabels[_sort]}',
+        isDarkMode: isDarkMode,
+      ),
+    );
+  }
+
+  Widget _buildFilterMenu(bool isDarkMode) {
+    final activeFilters = [
+      if (_categoryId != null) _categoryNameOf(_categoryId),
+      if (_hideAdult) 'no 18+',
+      if (_hideInstalled) 'not installed',
+    ].whereType<String>().toList();
+
+    return PopupMenuButton<String>(
+      tooltip: 'Filter',
+      onSelected: _onFilterSelected,
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          value: 'category:',
+          child: _checkableRow('All categories', _categoryId == null),
+        ),
+        for (final category in _categories)
+          PopupMenuItem(
+            value: 'category:${category.id}',
+            child: _checkableRow(category.name, _categoryId == category.id),
+          ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'adult',
+          child: _checkableRow('Hide 18+', _hideAdult),
+        ),
+        PopupMenuItem(
+          value: 'installed',
+          child: _checkableRow('Hide installed', _hideInstalled),
+        ),
+      ],
+      child: _controlChip(
+        icon: Icons.filter_list_rounded,
+        label: activeFilters.isEmpty
+            ? 'Filter'
+            : 'Filter: ${activeFilters.join(', ')}',
+        isDarkMode: isDarkMode,
+        isActive: activeFilters.isNotEmpty,
+      ),
     );
   }
 
@@ -588,24 +597,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2));
     }
 
-    if (_error != null) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.cloud_off_rounded, size: 34, color: Colors.grey[600]),
-            const SizedBox(height: 10),
-            Text(
-              _error!,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton(onPressed: _load, child: const Text('Retry')),
-          ],
-        ),
-      );
-    }
+    if (_error != null) return _buildError(_error!);
 
     final mods = _visibleMods;
 
@@ -618,6 +610,29 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
       );
     }
 
+    return _buildGrid(mods, isDarkMode);
+  }
+
+  Widget _buildError(String error) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.cloud_off_rounded, size: 34, color: Colors.grey[600]),
+          const SizedBox(height: 10),
+          Text(
+            error,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: _load, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGrid(List<GameBananaMod> mods, bool isDarkMode) {
     return GridView.builder(
       controller: _scrollController,
       padding: const EdgeInsets.only(bottom: 20),
@@ -655,7 +670,6 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   static const double _tileFooterHeight = 97;
 
   Widget _buildCard(GameBananaMod mod, bool isDarkMode) {
-    final job = _queue.jobFor(mod.id, _game.key);
     final isInstalled = _isInstalled(mod);
 
     return InkWell(
@@ -677,77 +691,90 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Stack(
-              children: [
-                SizedBox(
-                  height: _tileCoverHeight,
-                  width: double.infinity,
-                  child: mod.thumbnailUrl == null
-                      ? Container(
-                          color: Colors.black.withValues(alpha: 0.2),
-                          child: Icon(
-                            Icons.image_not_supported_outlined,
-                            color: Colors.grey[700],
-                          ),
-                        )
-                      : ModCoverImage.network(
-                          mod.thumbnailUrl!,
-                          errorBuilder: (_, _, _) => Container(
-                            color: Colors.black.withValues(alpha: 0.2),
-                          ),
-                        ),
-                ),
-                if (isInstalled)
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: _badge('Installed', const Color(0xFF10B981)),
-                  ),
-                if (mod.isAdult)
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: _badge('18+', Colors.pink.shade700),
-                  ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    height: 30,
-                    child: Text(
-                      mod.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.25,
-                        fontWeight: FontWeight.w700,
-                        color: isDarkMode ? Colors.grey[200] : Colors.grey[900],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '@${mod.author}${mod.likes > 0 ? '  ♥ ${mod.likes}' : ''}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 10, color: Colors.grey[600]),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 29,
-                    child: _buildInstallButton(mod, job, isInstalled),
-                  ),
-                ],
-              ),
-            ),
+            _buildTileCover(mod, isInstalled),
+            _buildTileFooter(mod, isInstalled, isDarkMode),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildTileCover(GameBananaMod mod, bool isInstalled) {
+    final thumbnailUrl = mod.thumbnailUrl;
+    return Stack(
+      children: [
+        SizedBox(
+          height: _tileCoverHeight,
+          width: double.infinity,
+          child: thumbnailUrl == null
+              ? Container(
+                  color: Colors.black.withValues(alpha: 0.2),
+                  child: Icon(
+                    Icons.image_not_supported_outlined,
+                    color: Colors.grey[700],
+                  ),
+                )
+              : ModCoverImage.network(
+                  thumbnailUrl,
+                  errorBuilder: (_, _, _) => Container(
+                    color: Colors.black.withValues(alpha: 0.2),
+                  ),
+                ),
+        ),
+        if (isInstalled)
+          Positioned(
+            top: 8,
+            left: 8,
+            child: _badge('Installed', const Color(0xFF10B981)),
+          ),
+        if (mod.isAdult)
+          Positioned(
+            top: 8,
+            right: 8,
+            child: _badge('18+', Colors.pink.shade700),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTileFooter(GameBananaMod mod, bool isInstalled, bool isDarkMode) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 30,
+            child: Text(
+              mod.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.25,
+                fontWeight: FontWeight.w700,
+                color: isDarkMode ? Colors.grey[200] : Colors.grey[900],
+              ),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '@${mod.author}${mod.likes > 0 ? '  ♥ ${mod.likes}' : ''}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 10, color: Colors.grey[600]),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            height: 29,
+            child: _buildInstallButton(
+              mod,
+              _queue.jobFor(mod.id, _game.key),
+              isInstalled,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -845,24 +872,9 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   }
 
   Widget _buildQueueRow(MarketplaceJob job, bool isDarkMode) {
-    final thumbnail = job.mod.thumbnailUrl;
-
     return ListTile(
       dense: true,
-      leading: SizedBox(
-        width: 54,
-        height: 34,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(5),
-          child: thumbnail == null
-              ? Container(color: Colors.black.withValues(alpha: 0.25))
-              : ModCoverImage.network(
-                  thumbnail,
-                  errorBuilder: (_, _, _) =>
-                      Container(color: Colors.black.withValues(alpha: 0.25)),
-                ),
-        ),
-      ),
+      leading: _buildQueueThumbnail(job.mod.thumbnailUrl),
       title: Text(
         job.mod.name,
         maxLines: 1,
@@ -884,28 +896,49 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
               : Colors.grey[600],
         ),
       ),
-      trailing: switch (job.status) {
-        MarketplaceJobStatus.running => SizedBox(
-          width: 16,
-          height: 16,
-          child: CircularProgressIndicator(strokeWidth: 2, value: job.progress),
-        ),
-        MarketplaceJobStatus.queued => const Icon(
-          Icons.schedule_rounded,
-          size: 16,
-        ),
-        MarketplaceJobStatus.done => const Icon(
-          Icons.check_rounded,
-          size: 16,
-          color: Color(0xFF10B981),
-        ),
-        MarketplaceJobStatus.failed => IconButton(
-          onPressed: () => _retry(job),
-          icon: const Icon(Icons.refresh_rounded, size: 16),
-          tooltip: 'Retry',
-        ),
-      },
+      trailing: _buildQueueTrailing(job),
     );
+  }
+
+  Widget _buildQueueThumbnail(String? thumbnail) {
+    return SizedBox(
+      width: 54,
+      height: 34,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(5),
+        child: thumbnail == null
+            ? Container(color: Colors.black.withValues(alpha: 0.25))
+            : ModCoverImage.network(
+                thumbnail,
+                errorBuilder: (_, _, _) =>
+                    Container(color: Colors.black.withValues(alpha: 0.25)),
+              ),
+      ),
+    );
+  }
+
+  Widget _buildQueueTrailing(MarketplaceJob job) {
+    return switch (job.status) {
+      MarketplaceJobStatus.running => SizedBox(
+        width: 16,
+        height: 16,
+        child: CircularProgressIndicator(strokeWidth: 2, value: job.progress),
+      ),
+      MarketplaceJobStatus.queued => const Icon(
+        Icons.schedule_rounded,
+        size: 16,
+      ),
+      MarketplaceJobStatus.done => const Icon(
+        Icons.check_rounded,
+        size: 16,
+        color: Color(0xFF10B981),
+      ),
+      MarketplaceJobStatus.failed => IconButton(
+        onPressed: () => _retry(job),
+        icon: const Icon(Icons.refresh_rounded, size: 16),
+        tooltip: 'Retry',
+      ),
+    };
   }
 
   /// One line per job: which game it is for, and where it got to.
@@ -948,118 +981,134 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   }
 
   Widget _buildPreviewBody(GameBananaMod mod, bool isDarkMode) {
-    final job = _queue.jobFor(mod.id, _game.key);
     final isInstalled = _isInstalled(mod);
-    final art = mod.previewUrl ?? mod.thumbnailUrl;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Stack(
-          children: [
-            // Contain, not cover: the point of opening this is seeing the
-            // whole picture, including the parts the tile cropped away.
-            Container(
-              height: 380,
-              width: double.infinity,
-              color: Colors.black,
-              child: art == null
-                  ? Icon(
-                      Icons.image_not_supported_outlined,
-                      color: Colors.grey[700],
-                    )
-                  : ModCoverImage.network(
-                      art,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => Icon(
-                        Icons.broken_image_outlined,
-                        color: Colors.grey[700],
-                      ),
-                    ),
-            ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close_rounded, size: 18),
-                style: IconButton.styleFrom(
-                  backgroundColor: Colors.black.withValues(alpha: 0.55),
-                  foregroundColor: Colors.white,
-                ),
-                tooltip: 'Close',
-              ),
-            ),
-            if (isInstalled)
-              Positioned(
-                top: 12,
-                left: 12,
-                child: _badge('Installed', const Color(0xFF10B981)),
-              ),
-            if (mod.isAdult)
-              Positioned(
-                bottom: 12,
-                left: 12,
-                child: _badge('18+', Colors.pink.shade700),
-              ),
-          ],
-        ),
+        _buildPreviewArt(mod, isInstalled),
         Flexible(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  mod.name,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: isDarkMode ? Colors.grey[100] : Colors.grey[900],
+            child: _buildPreviewDetails(mod, isInstalled, isDarkMode),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPreviewArt(GameBananaMod mod, bool isInstalled) {
+    final art = mod.previewUrl ?? mod.thumbnailUrl;
+
+    return Stack(
+      children: [
+        // Contain, not cover: the point of opening this is seeing the
+        // whole picture, including the parts the tile cropped away.
+        Container(
+          height: 380,
+          width: double.infinity,
+          color: Colors.black,
+          child: art == null
+              ? Icon(
+                  Icons.image_not_supported_outlined,
+                  color: Colors.grey[700],
+                )
+              : ModCoverImage.network(
+                  art,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => Icon(
+                    Icons.broken_image_outlined,
+                    color: Colors.grey[700],
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  '@${mod.author}',
-                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    if (mod.subCategory != null) _chip(mod.subCategory!),
-                    if (mod.category != null) _chip(mod.category!),
-                    if (mod.likes > 0) _chip('♥ ${mod.likes}'),
-                    if (mod.views > 0) _chip('${mod.views} views'),
-                    if (mod.updatedAt != null) _chip(_dateOf(mod.updatedAt!)),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    SizedBox(
-                      height: 34,
-                      child: _buildInstallButton(mod, job, isInstalled),
-                    ),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      height: 34,
-                      child: OutlinedButton.icon(
-                        onPressed: () => _openProfile(mod),
-                        icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                        label: const Text(
-                          'GameBanana page',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+        ),
+        Positioned(
+          top: 8,
+          right: 8,
+          child: IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close_rounded, size: 18),
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.black.withValues(alpha: 0.55),
+              foregroundColor: Colors.white,
             ),
+            tooltip: 'Close',
           ),
+        ),
+        if (isInstalled)
+          Positioned(
+            top: 12,
+            left: 12,
+            child: _badge('Installed', const Color(0xFF10B981)),
+          ),
+        if (mod.isAdult)
+          Positioned(
+            bottom: 12,
+            left: 12,
+            child: _badge('18+', Colors.pink.shade700),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPreviewDetails(
+    GameBananaMod mod,
+    bool isInstalled,
+    bool isDarkMode,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          mod.name,
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: isDarkMode ? Colors.grey[100] : Colors.grey[900],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '@${mod.author}',
+          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            if (mod.subCategory != null) _chip(mod.subCategory!),
+            if (mod.category != null) _chip(mod.category!),
+            if (mod.likes > 0) _chip('♥ ${mod.likes}'),
+            if (mod.views > 0) _chip('${mod.views} views'),
+            if (mod.updatedAt != null) _chip(_dateOf(mod.updatedAt!)),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            SizedBox(
+              height: 34,
+              child: _buildInstallButton(
+                mod,
+                _queue.jobFor(mod.id, _game.key),
+                isInstalled,
+              ),
+            ),
+            const SizedBox(width: 10),
+            SizedBox(
+              height: 34,
+              child: OutlinedButton.icon(
+                onPressed: () => _openProfile(mod),
+                icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                label: const Text(
+                  'GameBanana page',
+                  style: TextStyle(fontSize: 11),
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );

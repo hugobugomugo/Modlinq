@@ -6,12 +6,13 @@ import 'package:win32/win32.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../utils/path_helper.dart';
 import 'platform_service.dart';
+import 'app_log.dart';
 
 class WindowsPlatformService implements PlatformService {
   
   @override
   Future<bool> sendF10ToGame() async {
-    print('WindowsPlatformService: sending f10...');
+    AppLog.debug('WindowsPlatformService: sending f10...');
     
     try {
       final windowNames = [
@@ -27,7 +28,7 @@ class WindowsPlatformService implements PlatformService {
         try {
           hwnd = FindWindow(nullptr, namePtr);
           if (hwnd != 0) {
-            print('WindowsPlatformService: found game window: $name (HWND: $hwnd)');
+            AppLog.debug('WindowsPlatformService: found game window: $name (HWND: $hwnd)');
             break;
           }
         } finally {
@@ -36,13 +37,13 @@ class WindowsPlatformService implements PlatformService {
       }
       
       if (hwnd == 0) {
-        print('WindowsPlatformService: game window not found');
+        AppLog.warn('WindowsPlatformService: game window not found');
         return await _sendF10ToForegroundWindow();
       }
       
       final isVisible = IsWindowVisible(hwnd);
       if (isVisible == FALSE) {
-        print('WindowsPlatformService: game window not visible');
+        AppLog.warn('WindowsPlatformService: game window not visible');
         return false;
       }
       
@@ -53,10 +54,10 @@ class WindowsPlatformService implements PlatformService {
       await Future.delayed(const Duration(milliseconds: 50));
       PostMessage(hwnd, WM_KEYUP, VK_F10, 0);
       
-      print('WindowsPlatformService: f10 sent');
+      AppLog.debug('WindowsPlatformService: f10 sent');
       return true;
     } catch (e) {
-      print('WindowsPlatformService: f10 send failed: $e');
+      AppLog.error('WindowsPlatformService: f10 send failed: $e');
       return false;
     }
   }
@@ -64,7 +65,7 @@ class WindowsPlatformService implements PlatformService {
   @override
   Future<bool> createModLink(String sourcePath, String linkPath) async {
     try {
-      print('WindowsPlatformService: creating link: $linkPath -> $sourcePath');
+      AppLog.debug('WindowsPlatformService: creating link: $linkPath -> $sourcePath');
       
       if (await Directory(linkPath).exists() || await File(linkPath).exists()) {
         await removeModLink(linkPath);
@@ -73,11 +74,11 @@ class WindowsPlatformService implements PlatformService {
       try {
         final link = Link(linkPath);
         await link.create(sourcePath, recursive: false);
-        print('WindowsPlatformService: symlink created');
+        AppLog.debug('WindowsPlatformService: symlink created');
         return true;
       } catch (e) {
-        print('WindowsPlatformService: symlink creation failed: $e');
-        print('WindowsPlatformService: trying junction...');
+        AppLog.warn('WindowsPlatformService: symlink creation failed: $e');
+        AppLog.debug('WindowsPlatformService: trying junction...');
       }
       
       final result = await Process.run(
@@ -87,14 +88,14 @@ class WindowsPlatformService implements PlatformService {
       );
       
       if (result.exitCode == 0) {
-        print('WindowsPlatformService: junction created');
+        AppLog.debug('WindowsPlatformService: junction created');
         return true;
       } else {
-        print('WindowsPlatformService: junction creation failed: ${result.stderr}');
+        AppLog.error('WindowsPlatformService: junction creation failed: ${result.stderr}');
         return false;
       }
     } catch (e) {
-      print('WindowsPlatformService: link creation failed: $e');
+      AppLog.error('WindowsPlatformService: link creation failed: $e');
       return false;
     }
   }
@@ -107,7 +108,7 @@ class WindowsPlatformService implements PlatformService {
         final dir = Directory(linkPath);
         if (await dir.exists()) {
           await dir.delete(recursive: false);
-          print('WindowsPlatformService: directory deleted: $linkPath');
+          AppLog.debug('WindowsPlatformService: directory deleted: $linkPath');
           return true;
         }
         return false;
@@ -116,13 +117,13 @@ class WindowsPlatformService implements PlatformService {
       final link = Link(linkPath);
       if (await link.exists()) {
         await link.delete();
-        print('WindowsPlatformService: link deleted: $linkPath');
+        AppLog.debug('WindowsPlatformService: link deleted: $linkPath');
         return true;
       }
       
       return false;
     } catch (e) {
-      print('WindowsPlatformService: link delete failed: $e');
+      AppLog.error('WindowsPlatformService: link delete failed: $e');
       return false;
     }
   }
@@ -142,40 +143,23 @@ class WindowsPlatformService implements PlatformService {
   @override
   String getAppDataPath() => PathHelper.getAppDataPath();
 
-  @override
-  void showSetupInstructions() {
-    print('\n═══════════════════════════════════════════════════════════');
-    print('F10 Auto-Reload Setup Instructions (Windows)');
-    print('═══════════════════════════════════════════════════════════\n');
-    print('f10 auto-reload works via windows api');
-    print('no extra tools needed\n');
-    print('for symbolic links:');
-    print('  option 1 (recommended): enable developer mode');
-    print('    Settings → Update & Security → For developers');
-    print('    → Developer Mode (ON)');
-    print('\n  option 2: the app falls back to directory junctions');
-    print('    (work without admin rights)\n');
-    print('  option 3: run the app as administrator');
-    print('    (right click -> run as administrator)');
-    print('\n═══════════════════════════════════════════════════════════\n');
-  }
   
   @override
   Future<bool> checkDependencies() async {
-    print('WindowsPlatformService: checking dependencies...');
+    AppLog.debug('WindowsPlatformService: checking dependencies...');
     
     try {
       final hwnd = GetForegroundWindow();
       if (hwnd != 0) {
-        print('WindowsPlatformService: windows api available');
+        AppLog.debug('WindowsPlatformService: windows api available');
         return true;
       }
     } catch (e) {
-      print('WindowsPlatformService: windows api access failed: $e');
+      AppLog.error('WindowsPlatformService: windows api access failed: $e');
       return false;
     }
     
-    print('WindowsPlatformService: all dependencies available');
+    AppLog.debug('WindowsPlatformService: all dependencies available');
     return true;
   }
   
@@ -195,10 +179,10 @@ class WindowsPlatformService implements PlatformService {
         }
       }
       
-      print('WindowsPlatformService: found game processes: ${processes.length}');
+      AppLog.debug('WindowsPlatformService: found game processes: ${processes.length}');
       return processes;
     } catch (e) {
-      print('WindowsPlatformService: process search failed: $e');
+      AppLog.error('WindowsPlatformService: process search failed: $e');
       return [];
     }
   }
@@ -217,14 +201,14 @@ class WindowsPlatformService implements PlatformService {
         mode: LaunchMode.externalApplication,
       );
       if (result) {
-        print('WindowsPlatformService: browser opened: $url');
+        AppLog.debug('WindowsPlatformService: browser opened: $url');
         return true;
       }
       
-      print('WindowsPlatformService: could not open browser');
+      AppLog.warn('WindowsPlatformService: could not open browser');
       return false;
     } catch (e) {
-      print('WindowsPlatformService: browser open failed: $e');
+      AppLog.error('WindowsPlatformService: browser open failed: $e');
       return false;
     }
   }
@@ -237,7 +221,7 @@ class WindowsPlatformService implements PlatformService {
       
       return path.join(userProfile, 'Downloads');
     } catch (e) {
-      print('WindowsPlatformService: could not resolve downloads dir: $e');
+      AppLog.warn('WindowsPlatformService: could not resolve downloads dir: $e');
       return null;
     }
   }
@@ -247,7 +231,7 @@ class WindowsPlatformService implements PlatformService {
     try {
       final hwnd = GetForegroundWindow();
       if (hwnd == 0) {
-        print('WindowsPlatformService: could not get active window');
+        AppLog.warn('WindowsPlatformService: could not get active window');
         return false;
       }
       
@@ -255,10 +239,10 @@ class WindowsPlatformService implements PlatformService {
       await Future.delayed(const Duration(milliseconds: 50));
       PostMessage(hwnd, WM_KEYUP, VK_F10, 0);
       
-      print('WindowsPlatformService: f10 sent to active window');
+      AppLog.debug('WindowsPlatformService: f10 sent to active window');
       return true;
     } catch (e) {
-      print('WindowsPlatformService: error: $e');
+      AppLog.error('WindowsPlatformService: error: $e');
       return false;
     }
   }

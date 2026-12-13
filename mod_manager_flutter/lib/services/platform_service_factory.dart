@@ -2,6 +2,7 @@ import 'dart:io';
 import 'platform_service.dart';
 import 'platform_service_linux.dart';
 import 'platform_service_windows.dart';
+import 'app_log.dart';
 
 class PlatformServiceFactory {
   static PlatformService? _instance;
@@ -21,10 +22,10 @@ class PlatformServiceFactory {
   
   static PlatformService _createService() {
     if (Platform.isWindows) {
-      print('PlatformServiceFactory: Creating Windows service');
+      AppLog.debug('PlatformServiceFactory: Creating Windows service');
       return WindowsPlatformService();
     } else if (Platform.isLinux) {
-      print('PlatformServiceFactory: Creating Linux service');
+      AppLog.debug('PlatformServiceFactory: Creating Linux service');
       return LinuxPlatformService();
     } else if (Platform.isMacOS) {
       throw UnsupportedError('MacOS is not supported yet. Please contribute!');

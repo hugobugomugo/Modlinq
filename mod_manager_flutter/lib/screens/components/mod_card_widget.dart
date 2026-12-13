@@ -46,6 +46,7 @@ class _ModCardWidgetState extends State<ModCardWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final scale = isHovered ? 1.02 : 1.0;
     return MouseRegion(
       onEnter: (_) => setState(() => isHovered = true),
       onExit: (_) => setState(() => isHovered = false),
@@ -53,8 +54,8 @@ class _ModCardWidgetState extends State<ModCardWidget> {
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOutCubic,
         transform: Matrix4.identity()
-          ..scale(isHovered ? 1.02 : 1.0)
-          ..translate(0.0, isHovered ? -4.0 : 0.0),
+          ..scaleByDouble(scale, scale, scale, 1.0)
+          ..translateByDouble(0.0, isHovered ? -4.0 : 0.0, 0.0, 1.0),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           gradient: _getModCardGradient(widget.mod, widget.isDarkMode, isHovered),

@@ -11,6 +11,7 @@ import 'config_service.dart';
 import 'platform_service.dart';
 import 'platform_service_factory.dart';
 import 'ini_parser_service.dart';
+import 'app_log.dart';
 
 class ModManagerService {
   final ConfigService _configService;
@@ -177,7 +178,7 @@ class ModManagerService {
 
       final success = await _platformService.createModLink(srcPath, dstPath);
       if (!success) {
-        print('ModManagerService: failed to create link for $modName');
+        AppLog.error('ModManagerService: failed to create link for $modName');
         return false;
       }
 
@@ -197,7 +198,7 @@ class ModManagerService {
 
       return true;
     } catch (e) {
-      print('ModManagerService: activateMod error: $e');
+      AppLog.error('ModManagerService: activateMod error: $e');
       return false;
     }
   }
@@ -252,7 +253,7 @@ class ModManagerService {
 
       return true;
     } catch (e) {
-      print('ModManagerService: renameMod error: $e');
+      AppLog.error('ModManagerService: renameMod error: $e');
       return false;
     }
   }
@@ -274,7 +275,7 @@ class ModManagerService {
 
       return true;
     } catch (e) {
-      print('ModManagerService: deleteMod error: $e');
+      AppLog.error('ModManagerService: deleteMod error: $e');
       return false;
     }
   }
@@ -289,7 +290,7 @@ class ModManagerService {
 
       final success = await _platformService.removeModLink(linkPath);
       if (!success) {
-        print('ModManagerService: failed to remove link for $modName');
+        AppLog.error('ModManagerService: failed to remove link for $modName');
         return false;
       }
 
@@ -309,7 +310,7 @@ class ModManagerService {
 
       return true;
     } catch (e) {
-      print('ModManagerService: deactivateMod error: $e');
+      AppLog.error('ModManagerService: deactivateMod error: $e');
       return false;
     }
   }
@@ -333,12 +334,12 @@ class ModManagerService {
           state[t.substring(0, eq)] = t.substring(eq + 3);
         }
       }
-      print('ModManagerService: snapshot for "$modName" captured ${state.length} entries (prefix: $prefix)');
+      AppLog.debug('ModManagerService: snapshot for "$modName" captured ${state.length} entries (prefix: $prefix)');
       if (state.isNotEmpty) {
         await _configService.saveModPersistState(modName, state);
       }
     } catch (e) {
-      print('ModManagerService: _snapshotModPersistState error: $e');
+      AppLog.error('ModManagerService: _snapshotModPersistState error: $e');
     }
   }
 
@@ -360,12 +361,12 @@ class ModManagerService {
         byFile.putIfAbsent(remainder.substring(0, lastBackslash), () => {})[remainder.substring(lastBackslash + 1)] = entry.value;
       }
 
-      print('ModManagerService: restoring "$modName" across ${byFile.length} INI files');
+      AppLog.debug('ModManagerService: restoring "$modName" across ${byFile.length} INI files');
 
       for (final fileEntry in byFile.entries) {
         final iniFile = await _findFileIgnoreCase(path.join(modsPath!, modName), fileEntry.key);
         if (iniFile == null) {
-          print('ModManagerService: restore - not found: ${fileEntry.key}');
+          AppLog.warn('ModManagerService: restore - not found: ${fileEntry.key}');
           continue;
         }
 
@@ -388,14 +389,14 @@ class ModManagerService {
 
         if (modified) {
           await iniFile.writeAsString(lines.join('\n'));
-          print('ModManagerService: updated defaults in ${iniFile.path}');
+          AppLog.debug('ModManagerService: updated defaults in ${iniFile.path}');
         }
       }
 
       // Clear d3dx_user.ini entries so INI defaults aren't overridden on reload
       await _clearD3dxUserIniEntries(modName);
     } catch (e) {
-      print('ModManagerService: _restoreModPersistState error: $e');
+      AppLog.error('ModManagerService: _restoreModPersistState error: $e');
     }
   }
 
@@ -435,7 +436,7 @@ class ModManagerService {
         await file.writeAsString(filtered.join('\n'));
       }
     } catch (e) {
-      print('ModManagerService: _clearD3dxUserIniEntries error: $e');
+      AppLog.error('ModManagerService: _clearD3dxUserIniEntries error: $e');
     }
   }
 
@@ -459,7 +460,7 @@ class ModManagerService {
             }
             if (modified) {
               await entity.writeAsString(lines.join('\n'));
-              print('ModManagerService: reset persist defaults in ${entity.path}');
+              AppLog.debug('ModManagerService: reset persist defaults in ${entity.path}');
             }
           }
         }
@@ -467,7 +468,7 @@ class ModManagerService {
       await _configService.clearModPersistState(modName);
       await _clearD3dxUserIniEntries(modName);
     } catch (e) {
-      print('ModManagerService: _resetModPersistDefaults error: $e');
+      AppLog.error('ModManagerService: _resetModPersistDefaults error: $e');
     }
   }
 
@@ -518,10 +519,6 @@ class ModManagerService {
 
   Future<bool> reloadMods() async {
     return await _platformService.sendF10ToGame();
-  }
-
-  void showF10SetupInstructions() {
-    _platformService.showSetupInstructions();
   }
 
   Future<void> installF10Dependencies() async {
@@ -672,7 +669,7 @@ class ModManagerService {
             final content = await iniFile.readAsString();
             final charFromIni = _findCharacterInText(content.toLowerCase());
             if (charFromIni != null) {
-              print('ModManager: detected "$charFromIni" from INI ${path.basename(iniFile.path)} in "$modName"');
+              AppLog.debug('ModManager: detected "$charFromIni" from INI ${path.basename(iniFile.path)} in "$modName"');
               return charFromIni;
             }
           } catch (e) {
@@ -690,14 +687,14 @@ class ModManagerService {
           final subdirName = _normalizeModName(path.basename(subdir.path));
           final charFromSubdir = _findCharacterInText(subdirName);
           if (charFromSubdir != null) {
-            print('ModManager: detected "$charFromSubdir" from subdir "$subdirName" in "$modName"');
+            AppLog.debug('ModManager: detected "$charFromSubdir" from subdir "$subdirName" in "$modName"');
             return charFromSubdir;
           }
         }
       }
     }
     } catch (e) {
-      print('ModManager: error scanning mod files for "$modName": $e');
+      AppLog.error('ModManager: error scanning mod files for "$modName": $e');
     }
 
     for (final entry in _zzzAliases.entries) {
@@ -705,7 +702,7 @@ class ModManagerService {
       for (final alias in entry.value) {
         final pattern = RegExp(r'\b' + RegExp.escape(alias) + r'\b', caseSensitive: false);
         if (pattern.hasMatch(normalizedName)) {
-          print('ModManager: detected "$charId" (alias: "$alias") in "$modName"');
+          AppLog.debug('ModManager: detected "$charId" (alias: "$alias") in "$modName"');
           return charId;
         }
       }
@@ -752,13 +749,13 @@ class ModManagerService {
       for (final alias in entry.value) {
         final pattern = RegExp(r'\b' + RegExp.escape(alias) + r'\b', caseSensitive: false);
         if (pattern.hasMatch(normalizedName)) {
-          print('ModManager: detected WW "$charId" (alias: "$alias") in "$modName"');
+          AppLog.debug('ModManager: detected WW "$charId" (alias: "$alias") in "$modName"');
           return charId;
         }
       }
     }
 
-    print('ModManager: no character detected for "$modName"');
+    AppLog.debug('ModManager: no character detected for "$modName"');
     return null;
   }
 
@@ -868,7 +865,7 @@ class ModManagerService {
       if (!await Directory(characterPath).exists()) return null;
       return await _iniParser.parseCharacterDirectory(characterId, characterPath);
     } catch (e) {
-      print('ModManagerService: getCharacterKeybinds error for $characterId: $e');
+      AppLog.error('ModManagerService: getCharacterKeybinds error for $characterId: $e');
       return null;
     }
   }
@@ -878,7 +875,7 @@ class ModManagerService {
       if (modsPath == null) return {};
       return await _iniParser.parseAllCharacters(modsPath!);
     } catch (e) {
-      print('ModManagerService: getAllCharactersKeybinds error: $e');
+      AppLog.error('ModManagerService: getAllCharactersKeybinds error: $e');
       return {};
     }
   }
@@ -890,7 +887,7 @@ class ModManagerService {
       final keybindsData = await _iniParser.parseCharacterDirectory(modId, modPath);
       return keybindsData?.keybinds;
     } catch (e) {
-      print('ModManagerService: getModKeybinds error for $modId: $e');
+      AppLog.error('ModManagerService: getModKeybinds error for $modId: $e');
       return null;
     }
   }
@@ -905,7 +902,7 @@ class ModManagerService {
         for (final mod in character.skins) {
           final keybinds = await getModKeybinds(mod.id);
           if (keybinds != null && keybinds.isNotEmpty) {
-            print('ModManagerService: found ${keybinds.length} keybinds for ${mod.id}');
+            AppLog.debug('ModManagerService: found ${keybinds.length} keybinds for ${mod.id}');
             updatedMods.add(mod.copyWith(keybinds: keybinds));
           } else {
             updatedMods.add(mod);
@@ -915,7 +912,7 @@ class ModManagerService {
       }
       return updatedCharacters;
     } catch (e) {
-      print('ModManagerService: enrichCharactersWithKeybinds error: $e');
+      AppLog.error('ModManagerService: enrichCharactersWithKeybinds error: $e');
       return characters;
     }
   }

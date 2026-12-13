@@ -20,7 +20,7 @@ void main() {
   late Directory installDir;
   late ConfigService config;
 
-  String _manifest(String body) => jsonEncode({
+  String manifest(String body) => jsonEncode({
     'files': [
       {
         'asset': _asi,
@@ -30,14 +30,14 @@ void main() {
     ],
   });
 
-  DiagnosticsReport _report({
+  DiagnosticsReport report({
     String manifestBody = 'loader',
     DefenderExclusions? defender,
   }) => DiagnosticsReport(
     config: config,
     integrity: IntegrityService(
       installDir: installDir,
-      readManifest: () async => _manifest(manifestBody),
+      readManifest: () async => manifest(manifestBody),
     ),
     defender:
         defender ?? DefenderExclusions(supported: false, run: (_) async => throw 'no'),
@@ -58,7 +58,7 @@ void main() {
   tearDown(() => tmp.deleteSync(recursive: true));
 
   test('every section is present even with nothing configured', () async {
-    final text = await _report().build();
+    final text = await report().build();
 
     for (final section in [
       '== modlinq ==',
@@ -75,7 +75,7 @@ void main() {
   });
 
   test('the log tail is carried into the report', () async {
-    expect(await _report().build(), contains('LOGLINE-TWO'));
+    expect(await report().build(), contains('LOGLINE-TWO'));
   });
 
   test('stored settings appear, including keys with no typed getter', () async {
@@ -90,7 +90,7 @@ void main() {
       config: fresh,
       integrity: IntegrityService(
         installDir: installDir,
-        readManifest: () async => _manifest('loader'),
+        readManifest: () async => manifest('loader'),
       ),
       defender: DefenderExclusions(supported: false, run: (_) async => throw 'no'),
       logTail: () => '',
@@ -100,7 +100,7 @@ void main() {
   });
 
   test('a missing bundled file is called out as damaged', () async {
-    final text = await _report().build();
+    final text = await report().build();
 
     expect(text, contains('DAMAGED'));
     expect(text, contains('missing'));
@@ -113,7 +113,7 @@ void main() {
       ..writeAsStringSync('loader');
     expect(file.existsSync(), isTrue);
 
-    expect(await _report().build(), contains('intact'));
+    expect(await report().build(), contains('intact'));
   });
 
   test('a section that throws does not take the report with it', () async {
@@ -135,7 +135,7 @@ void main() {
   test('missing defender exclusions are named', () async {
     await config.setNteGamePath(r'D:\NTE');
 
-    final text = await _report(
+    final text = await report(
       defender: DefenderExclusions(
         supported: true,
         run: (_) async => ProcessResult(0, 0, '', ''),
@@ -147,7 +147,7 @@ void main() {
   });
 
   test('the file name carries a sortable timestamp', () async {
-    final file = await _report().writeToLogFolder();
+    final file = await report().writeToLogFolder();
 
     expect(p.basename(file.path), startsWith('modlinq-diagnostics-2026-09-28'));
     expect(file.readAsStringSync(), contains('== modlinq =='));

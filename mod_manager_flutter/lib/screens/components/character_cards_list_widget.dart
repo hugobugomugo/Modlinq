@@ -248,6 +248,7 @@ class _CharacterCardsListWidgetState
       },
       builder: (context, candidateData, rejectedData) {
         final bool isHovering = candidateData.isNotEmpty;
+        final scale = isSelected ? 1.05 : (isHovering ? 1.03 : 1.0);
 
         return GestureDetector(
           onTap: () {
@@ -261,7 +262,7 @@ class _CharacterCardsListWidgetState
               right: AppConstants.characterCardMarginRight,
             ),
             transform: Matrix4.identity()
-              ..scale(isSelected ? 1.05 : (isHovering ? 1.03 : 1.0)),
+              ..scaleByDouble(scale, scale, scale, 1.0),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [

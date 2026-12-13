@@ -3,15 +3,16 @@ import 'package:path/path.dart' as path;
 import 'package:url_launcher/url_launcher.dart';
 import '../utils/path_helper.dart';
 import 'platform_service.dart';
+import 'app_log.dart';
 
 class LinuxPlatformService implements PlatformService {
   
   @override
   Future<bool> sendF10ToGame() async {
-    print('LinuxPlatformService: sending f10...');
+    AppLog.debug('LinuxPlatformService: sending f10...');
     
     final displayServer = getDisplayServerType();
-    print('LinuxPlatformService: Display server: $displayServer');
+    AppLog.debug('LinuxPlatformService: Display server: $displayServer');
     
     bool success = false;
     
@@ -32,9 +33,9 @@ class LinuxPlatformService implements PlatformService {
     }
     
     if (success) {
-      print('LinuxPlatformService: f10 sent');
+      AppLog.debug('LinuxPlatformService: f10 sent');
     } else {
-      print('LinuxPlatformService: could not send f10');
+      AppLog.warn('LinuxPlatformService: could not send f10');
     }
     
     return success;
@@ -50,10 +51,10 @@ class LinuxPlatformService implements PlatformService {
       }
       
       await link.create(sourcePath, recursive: false);
-      print('LinuxPlatformService: symlink created: $linkPath -> $sourcePath');
+      AppLog.debug('LinuxPlatformService: symlink created: $linkPath -> $sourcePath');
       return true;
     } catch (e) {
-      print('LinuxPlatformService: symlink creation failed: $e');
+      AppLog.error('LinuxPlatformService: symlink creation failed: $e');
       return false;
     }
   }
@@ -63,15 +64,15 @@ class LinuxPlatformService implements PlatformService {
     try {
       final isLink = await FileSystemEntity.isLink(linkPath);
       if (!isLink) {
-        print('LinuxPlatformService: $linkPath is not a symlink');
+        AppLog.warn('LinuxPlatformService: $linkPath is not a symlink');
         return false;
       }
       
       await Link(linkPath).delete();
-      print('LinuxPlatformService: symlink deleted: $linkPath');
+      AppLog.debug('LinuxPlatformService: symlink deleted: $linkPath');
       return true;
     } catch (e) {
-      print('LinuxPlatformService: symlink delete failed: $e');
+      AppLog.error('LinuxPlatformService: symlink delete failed: $e');
       return false;
     }
   }
@@ -88,40 +89,10 @@ class LinuxPlatformService implements PlatformService {
   @override
   String getAppDataPath() => PathHelper.getAppDataPath();
 
-  @override
-  void showSetupInstructions() {
-    print('\n═══════════════════════════════════════════════════════════');
-    print('F10 Auto-Reload Setup Instructions (Linux)');
-    print('═══════════════════════════════════════════════════════════\n');
-    
-    final displayServer = getDisplayServerType();
-    
-    if (displayServer == 'x11') {
-      print('X11 detected. Install xdotool:');
-      print('  Ubuntu/Debian: sudo apt install xdotool');
-      print('  Arch: sudo pacman -S xdotool');
-      print('  Fedora: sudo dnf install xdotool');
-    } else if (displayServer == 'wayland') {
-      print('Wayland detected. Install ydotool and wmctrl:');
-      print('  Ubuntu/Debian: sudo apt install ydotool wmctrl');
-      print('  Arch: yay -S ydotool wmctrl');
-      print('  Fedora: sudo dnf install ydotool wmctrl');
-      print('\nAdditional setup for ydotool:');
-      print('  sudo usermod -a -G input \$USER');
-      print('  sudo systemctl enable --now ydotool.service');
-      print('  sudo reboot  # Required!');
-    } else {
-      print('Unknown display server. Try installing both:');
-      print('  xdotool (for X11)');
-      print('  ydotool + wmctrl (for Wayland)');
-    }
-    
-    print('\n═══════════════════════════════════════════════════════════\n');
-  }
   
   @override
   Future<bool> checkDependencies() async {
-    print('LinuxPlatformService: checking dependencies...');
+    AppLog.debug('LinuxPlatformService: checking dependencies...');
     
     final displayServer = getDisplayServerType();
     bool hasTools = false;
@@ -130,17 +101,17 @@ class LinuxPlatformService implements PlatformService {
       final result = await Process.run('which', ['xdotool']);
       hasTools = result.exitCode == 0;
       if (hasTools) {
-        print('LinuxPlatformService: xdotool installed');
+        AppLog.debug('LinuxPlatformService: xdotool installed');
       } else {
-        print('LinuxPlatformService: xdotool not installed');
+        AppLog.warn('LinuxPlatformService: xdotool not installed');
       }
     } else if (displayServer == 'wayland') {
       final result = await Process.run('which', ['ydotool']);
       hasTools = result.exitCode == 0;
       if (hasTools) {
-        print('LinuxPlatformService: ydotool installed');
+        AppLog.debug('LinuxPlatformService: ydotool installed');
       } else {
-        print('LinuxPlatformService: ydotool not installed');
+        AppLog.warn('LinuxPlatformService: ydotool not installed');
       }
     }
     
@@ -164,10 +135,10 @@ class LinuxPlatformService implements PlatformService {
         }
       }
       
-      print('LinuxPlatformService: found game processes: ${processes.length}');
+      AppLog.debug('LinuxPlatformService: found game processes: ${processes.length}');
       return processes;
     } catch (e) {
-      print('LinuxPlatformService: process search failed: $e');
+      AppLog.error('LinuxPlatformService: process search failed: $e');
       return [];
     }
   }
@@ -199,21 +170,21 @@ class LinuxPlatformService implements PlatformService {
           mode: LaunchMode.externalApplication,
         );
         if (result) {
-          print('LinuxPlatformService: browser opened: $url');
+          AppLog.debug('LinuxPlatformService: browser opened: $url');
           return true;
         }
       }
       
       final xdgResult = await Process.run('xdg-open', [url]);
       if (xdgResult.exitCode == 0) {
-        print('LinuxPlatformService: browser opened via xdg-open: $url');
+        AppLog.debug('LinuxPlatformService: browser opened via xdg-open: $url');
         return true;
       }
       
-      print('LinuxPlatformService: could not open browser');
+      AppLog.warn('LinuxPlatformService: could not open browser');
       return false;
     } catch (e) {
-      print('LinuxPlatformService: browser open failed: $e');
+      AppLog.error('LinuxPlatformService: browser open failed: $e');
       return false;
     }
   }
@@ -236,7 +207,7 @@ class LinuxPlatformService implements PlatformService {
       
       return downloadsDir;
     } catch (e) {
-      print('LinuxPlatformService: could not resolve downloads dir: $e');
+      AppLog.warn('LinuxPlatformService: could not resolve downloads dir: $e');
       return null;
     }
   }
@@ -260,7 +231,7 @@ class LinuxPlatformService implements PlatformService {
           
           if (windowResult.exitCode == 0 && windowResult.stdout.toString().trim().isNotEmpty) {
             windowId = windowResult.stdout.toString().trim().split('\n').first;
-            print('LinuxPlatformService: found game window: $name (ID: $windowId)');
+            AppLog.debug('LinuxPlatformService: found game window: $name (ID: $windowId)');
             break;
           }
         } catch (e) {
@@ -282,7 +253,7 @@ class LinuxPlatformService implements PlatformService {
 
       return keyResult.exitCode == 0;
     } catch (e) {
-      print('LinuxPlatformService: xdotool error: $e');
+      AppLog.error('LinuxPlatformService: xdotool error: $e');
       return false;
     }
   }
@@ -304,10 +275,10 @@ class LinuxPlatformService implements PlatformService {
         }
       }
 
-      print('LinuxPlatformService: f10 sent via ydotool');
+      AppLog.debug('LinuxPlatformService: f10 sent via ydotool');
       return true;
     } catch (e) {
-      print('LinuxPlatformService: ydotool error: $e');
+      AppLog.error('LinuxPlatformService: ydotool error: $e');
       return false;
     }
   }
@@ -320,7 +291,7 @@ class LinuxPlatformService implements PlatformService {
         for (final name in windowNames) {
           try {
             await Process.run('wmctrl', ['-a', name]);
-            print('LinuxPlatformService: window activated via wmctrl: $name');
+            AppLog.debug('LinuxPlatformService: window activated via wmctrl: $name');
             return;
           } catch (e) {
             continue;
@@ -338,7 +309,7 @@ class LinuxPlatformService implements PlatformService {
             if (result.exitCode == 0 && result.stdout.toString().trim().isNotEmpty) {
               final windowId = result.stdout.toString().trim().split('\n').first;
               await Process.run('xdotool', ['windowactivate', windowId]);
-              print('LinuxPlatformService: window activated via xdotool: $name');
+              AppLog.debug('LinuxPlatformService: window activated via xdotool: $name');
               return;
             }
           } catch (e) {
@@ -347,7 +318,7 @@ class LinuxPlatformService implements PlatformService {
         }
       }
     } catch (e) {
-      print('LinuxPlatformService: could not activate game window: $e');
+      AppLog.warn('LinuxPlatformService: could not activate game window: $e');
     }
   }
 }

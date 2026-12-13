@@ -12,12 +12,12 @@ void main() {
   setUp(() => tmp = Directory.systemTemp.createTempSync('modlinq_copy_'));
   tearDown(() => tmp.deleteSync(recursive: true));
 
-  File _source(String name, String body) => File(p.join(tmp.path, name))
+  File source(String name, String body) => File(p.join(tmp.path, name))
     ..createSync(recursive: true)
     ..writeAsStringSync(body);
 
   test('copies into a destination folder that does not exist yet', () {
-    final src = _source('a.bin', 'payload');
+    final src = source('a.bin', 'payload');
     final dst = p.join(tmp.path, 'deep', 'nested', 'a.bin');
 
     ElevatedFileCopy.copyLocal({src.path: dst});
@@ -26,7 +26,7 @@ void main() {
   });
 
   test('overwrites a file that is already there', () {
-    final src = _source('a.bin', 'new');
+    final src = source('a.bin', 'new');
     final dst = p.join(tmp.path, 'out', 'a.bin');
     File(dst)
       ..createSync(recursive: true)
@@ -38,7 +38,7 @@ void main() {
   });
 
   test('the helper reports success through its result file', () async {
-    final src = _source('a.bin', 'payload');
+    final src = source('a.bin', 'payload');
     final dst = p.join(tmp.path, 'out', 'a.bin');
     final taskFile = File(p.join(tmp.path, 'copy.json'))
       ..writeAsStringSync(jsonEncode({src.path: dst}));

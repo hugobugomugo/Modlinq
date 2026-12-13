@@ -4,6 +4,7 @@ import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants.dart';
 import '../utils/path_helper.dart';
+import 'app_log.dart';
 
 class ConfigService {
   static const String _keyModsPath = 'mods_path';
@@ -518,7 +519,7 @@ class ConfigService {
       all[modName.toLowerCase()] = state;
       await _prefs.setString(_keyModPersistStates, jsonEncode(all));
     } catch (e) {
-      print('ConfigService: saveModPersistState error: $e');
+      AppLog.error('ConfigService: saveModPersistState error: $e');
     }
   }
 
@@ -530,7 +531,7 @@ class ConfigService {
       all.remove(modName.toLowerCase());
       await _prefs.setString(_keyModPersistStates, jsonEncode(all));
     } catch (e) {
-      print('ConfigService: clearModPersistState error: $e');
+      AppLog.error('ConfigService: clearModPersistState error: $e');
     }
   }
 

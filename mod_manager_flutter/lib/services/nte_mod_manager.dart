@@ -21,6 +21,7 @@ import 'nte_mod_library.dart';
 /// currently installed there. Settings only record intent, so a mod the game
 /// had locked is retried on the next apply.
 class NteModManager implements FileModManager {
+  @override
   final NteModLibrary library;
   final NteModInstaller installer;
   final ConfigService config;
@@ -91,6 +92,7 @@ class NteModManager implements FileModManager {
   }
 
   /// Turns a single mod on or off, applying the change immediately.
+  @override
   Future<NteApplyResult> setEnabled(String modName, bool enabled) async {
     final mod = _resolve(modName);
     if (mod == null) {
@@ -289,6 +291,7 @@ class NteModManager implements FileModManager {
 
   /// Moves a mod into [category], or to the root when null. The mod is
   /// reinstalled so the game folder matches its new grouping.
+  @override
   Future<NteApplyResult> setCategory(String modName, String? category) async {
     await config.setNteModCategory(modName, category);
 
@@ -310,6 +313,7 @@ class NteModManager implements FileModManager {
   ///
   /// An enabled mod is uninstalled first, because the copy in the game folder
   /// is keyed by the old name and would otherwise be left behind.
+  @override
   Future<NteMod> rename(String oldName, String newName) async {
     final existing = _resolve(oldName);
     if (existing == null) {
@@ -341,8 +345,10 @@ class NteModManager implements FileModManager {
     return withCategory.copyWith(enabled: wasEnabled);
   }
 
+  @override
   bool isFavorite(String modName) => config.nteFavoriteMods.contains(modName);
 
+  @override
   Future<void> toggleFavorite(String modName) async {
     final favorites = config.nteFavoriteMods.toSet();
     favorites.contains(modName) ? favorites.remove(modName) : favorites.add(modName);
@@ -350,11 +356,14 @@ class NteModManager implements FileModManager {
   }
 
   /// Stores a preview image for a mod and returns its path.
+  @override
   String setPreviewImage(String modName, List<int> bytes, {String extension = 'png'}) =>
       library.setPreviewImage(modName, bytes, extension: extension);
 
+  @override
   String? previewImageFor(String modName) => library.previewImageFor(modName);
 
+  @override
   bool clearPreviewImage(String modName) => library.clearPreviewImage(modName);
 
   /// Imports mod folders and archives into the library.
@@ -397,6 +406,7 @@ class NteModManager implements FileModManager {
   }
 
   /// Removes a mod from the game folder and then from the library.
+  @override
   Future<void> delete(String modName) async {
     final mod = _resolve(modName);
     if (mod != null) {

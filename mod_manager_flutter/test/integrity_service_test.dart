@@ -15,7 +15,7 @@ void main() {
   late Directory installDir;
 
   /// Writes [content] where the app would find [assetKey] at runtime.
-  File _place(String assetKey, String content) {
+  File placeFile(String assetKey, String content) {
     final file = File(
       p.join(installDir.path, 'data', 'flutter_assets', assetKey),
     );
@@ -24,7 +24,7 @@ void main() {
     return file;
   }
 
-  String _manifest(Map<String, String> contents) => jsonEncode({
+  String manifestJson(Map<String, String> contents) => jsonEncode({
     'files': [
       for (final entry in contents.entries)
         {
@@ -35,9 +35,9 @@ void main() {
     ],
   });
 
-  IntegrityService _service(Map<String, String> manifest) => IntegrityService(
+  IntegrityService newService(Map<String, String> manifest) => IntegrityService(
     installDir: installDir,
-    readManifest: () async => _manifest(manifest),
+    readManifest: () async => manifestJson(manifest),
   );
 
   setUp(() {
@@ -48,10 +48,10 @@ void main() {
   tearDown(() => tmp.deleteSync(recursive: true));
 
   test('an untouched install is healthy', () async {
-    _place(_asi, 'loader-bytes');
-    _place(_dll, 'sub-bytes');
+    placeFile(_asi, 'loader-bytes');
+    placeFile(_dll, 'sub-bytes');
 
-    final report = await _service({
+    final report = await newService({
       _asi: 'loader-bytes',
       _dll: 'sub-bytes',
     }).check();
@@ -62,9 +62,9 @@ void main() {
   });
 
   test('a file antivirus removed is reported as missing, with its path', () async {
-    _place(_dll, 'sub-bytes');
+    placeFile(_dll, 'sub-bytes');
 
-    final report = await _service({
+    final report = await newService({
       _asi: 'loader-bytes',
       _dll: 'sub-bytes',
     }).check();
@@ -80,9 +80,9 @@ void main() {
   });
 
   test('a file of the wrong size is corrupt', () async {
-    _place(_asi, 'truncated');
+    placeFile(_asi, 'truncated');
 
-    final report = await _service({_asi: 'loader-bytes'}).check();
+    final report = await newService({_asi: 'loader-bytes'}).check();
 
     expect(report.broken.single.state, IntegrityState.corrupt);
     expect(report.broken.single.actualBytes, 9);
@@ -90,9 +90,9 @@ void main() {
 
   test('a swapped file of the same size is still corrupt', () async {
     // Same length, different content: only the hash can tell these apart.
-    _place(_asi, 'AAAAAAAAAAAA');
+    placeFile(_asi, 'AAAAAAAAAAAA');
 
-    final report = await _service({_asi: 'loader-bytes'}).check();
+    final report = await newService({_asi: 'loader-bytes'}).check();
 
     expect(report.broken.single.state, IntegrityState.corrupt);
   });

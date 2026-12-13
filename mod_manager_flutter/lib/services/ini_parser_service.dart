@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:path/path.dart' as path;
 import '../models/keybind_info.dart';
+import 'app_log.dart';
 
 class IniParserService {
   static final RegExp _sectionRegex = RegExp(r'^\[([^\]]+)\]$');
@@ -77,7 +78,7 @@ class IniParserService {
 
       return keybinds;
     } catch (e) {
-      print('IniParserService: ini file parse failed $filePath: $e');
+      AppLog.error('IniParserService: ini file parse failed $filePath: $e');
       return [];
     }
   }
@@ -94,7 +95,7 @@ class IniParserService {
     try {
       final dir = Directory(directoryPath);
       if (!await dir.exists()) {
-        print('IniParserService: directory does not exist: $directoryPath');
+        AppLog.warn('IniParserService: directory does not exist: $directoryPath');
         return [];
       }
 
@@ -102,15 +103,15 @@ class IniParserService {
       
       await for (final entity in dir.list(recursive: true)) {
         if (entity is File && entity.path.toLowerCase().endsWith('.ini')) {
-          print('IniParserService: found ini file: ${entity.path}');
+          AppLog.debug('IniParserService: found ini file: ${entity.path}');
           iniFiles.add(entity.path);
         }
       }
 
-      print('IniParserService: found ${iniFiles.length} ini files in $directoryPath');
+      AppLog.debug('IniParserService: found ${iniFiles.length} ini files in $directoryPath');
       return iniFiles;
     } catch (e) {
-      print('IniParserService: ini file search failed in $directoryPath: $e');
+      AppLog.error('IniParserService: ini file search failed in $directoryPath: $e');
       return [];
     }
   }
@@ -142,7 +143,7 @@ class IniParserService {
         iniFilePath: iniFiles.first,
       );
     } catch (e) {
-      print('IniParserService: directory parse failed $directoryPath: $e');
+      AppLog.error('IniParserService: directory parse failed $directoryPath: $e');
       return null;
     }
   }
@@ -153,12 +154,12 @@ class IniParserService {
     try {
       final saveModsDir = Directory(saveModsPath);
       if (!await saveModsDir.exists()) {
-        print('IniParserService: saveModsPath does not exist: $saveModsPath');
+        AppLog.warn('IniParserService: saveModsPath does not exist: $saveModsPath');
         return {};
       }
 
       final characterKeybinds = <String, CharacterKeybinds>{};
-      print('IniParserService: scanning $saveModsPath for keybinds...');
+      AppLog.debug('IniParserService: scanning $saveModsPath for keybinds...');
 
       await for (final entity in saveModsDir.list()) {
         if (entity is Directory) {
@@ -168,25 +169,25 @@ class IniParserService {
             continue;
           }
 
-          print('IniParserService: checking folder $characterId...');
+          AppLog.debug('IniParserService: checking folder $characterId...');
           final keybinds = await parseCharacterDirectory(
             characterId,
             entity.path,
           );
 
           if (keybinds != null) {
-            print('IniParserService: found ${keybinds.keybinds.length} keybinds for $characterId');
+            AppLog.debug('IniParserService: found ${keybinds.keybinds.length} keybinds for $characterId');
             characterKeybinds[characterId] = keybinds;
           } else {
-            print('IniParserService: no ini files found in $characterId');
+            AppLog.debug('IniParserService: no ini files found in $characterId');
           }
         }
       }
 
-      print('IniParserService: keybinds found for ${characterKeybinds.length} folders total');
+      AppLog.debug('IniParserService: keybinds found for ${characterKeybinds.length} folders total');
       return characterKeybinds;
     } catch (e) {
-      print('IniParserService: parsing all characters failed in $saveModsPath: $e');
+      AppLog.error('IniParserService: parsing all characters failed in $saveModsPath: $e');
       return {};
     }
   }

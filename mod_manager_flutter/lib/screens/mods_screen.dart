@@ -475,7 +475,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         final modManagerService = await ApiService.getModManagerService();
         characters = await modManagerService.enrichCharactersWithKeybinds(characters);
       } catch (e) {
-        print('Failed to load keybinds: $e');
+        AppLog.error('Failed to load keybinds: $e');
       }
 
       // Only update state if it actually changed to prevent unnecessary rebuilds
@@ -1793,7 +1793,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         }
       }
     } catch (e) {
-      print('Error saving keybind: $e');
+      AppLog.error('Error saving keybind: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Error saving keybind: $e')),
@@ -2888,7 +2888,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       for (final file in importable) {
         if (ArchiveService.isArchiveFile(file.path)) {
           archivesToExtract.add(file);
-          print('ModsScreen: found archive: ${file.path}');
+          AppLog.debug('ModsScreen: found archive: ${file.path}');
         } else {
           final dir = Directory(file.path);
           if (await dir.exists()) {
@@ -2898,12 +2898,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       }
 
       if (archivesToExtract.isNotEmpty) {
-        print('ModsScreen: extracting ${archivesToExtract.length} archives...');
+        AppLog.debug('ModsScreen: extracting ${archivesToExtract.length} archives...');
 
         for (final archiveFile in archivesToExtract) {
           final file = File(archiveFile.path);
           if (!await file.exists()) {
-            print('ModsScreen: file not found: ${archiveFile.path}');
+            AppLog.warn('ModsScreen: file not found: ${archiveFile.path}');
             continue;
           }
 
@@ -2913,9 +2913,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
             folderPaths.addAll(result.extractedFolders!);
             tempFoldersToCleanup.addAll(result.extractedFolders!);
             successfullyExtractedArchives.add(archiveFile.path);
-            print('ModsScreen: extracted ${result.extractedFolders!.length} folders from ${archiveFile.name}');
+            AppLog.debug('ModsScreen: extracted ${result.extractedFolders!.length} folders from ${archiveFile.name}');
           } else {
-            print('ModsScreen: extract failed for ${archiveFile.name}: ${result.error}');
+            AppLog.error('ModsScreen: extract failed for ${archiveFile.name}: ${result.error}');
             if (mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
@@ -3003,7 +3003,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
       if (importedMods.isEmpty) {
         if (tempFoldersToCleanup.isNotEmpty) {
-          print('ModsScreen: cleaning up ${tempFoldersToCleanup.length} temp folders (import failed)...');
+          AppLog.warn('ModsScreen: cleaning up ${tempFoldersToCleanup.length} temp folders (import failed)...');
           for (final tempPath in tempFoldersToCleanup) {
             try {
               final tempDir = Directory(tempPath);
@@ -3011,11 +3011,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
                 final parentDir = tempDir.parent;
                 if (parentDir.path.contains('zzz_archive_extract_')) {
                   await parentDir.delete(recursive: true);
-                  print('ModsScreen: removed temp dir: ${parentDir.path}');
+                  AppLog.debug('ModsScreen: removed temp dir: ${parentDir.path}');
                 }
               }
             } catch (e) {
-              print('ModsScreen: cleanup error for $tempPath: $e');
+              AppLog.error('ModsScreen: cleanup error for $tempPath: $e');
             }
           }
         }
@@ -3052,22 +3052,22 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       await loadMods(showLoading: false);
 
       if (successfullyExtractedArchives.isNotEmpty) {
-        print('ModsScreen: deleting ${successfullyExtractedArchives.length} archives...');
+        AppLog.debug('ModsScreen: deleting ${successfullyExtractedArchives.length} archives...');
         for (final archivePath in successfullyExtractedArchives) {
           try {
             final archiveFile = File(archivePath);
             if (await archiveFile.exists()) {
               await archiveFile.delete();
-              print('ModsScreen: deleted archive: $archivePath');
+              AppLog.debug('ModsScreen: deleted archive: $archivePath');
             }
           } catch (e) {
-            print('ModsScreen: failed to delete archive $archivePath: $e');
+            AppLog.error('ModsScreen: failed to delete archive $archivePath: $e');
           }
         }
       }
 
       if (tempFoldersToCleanup.isNotEmpty) {
-        print('ModsScreen: cleaning up ${tempFoldersToCleanup.length} temp folders...');
+        AppLog.debug('ModsScreen: cleaning up ${tempFoldersToCleanup.length} temp folders...');
         for (final tempPath in tempFoldersToCleanup) {
           try {
             final tempDir = Directory(tempPath);
@@ -3075,11 +3075,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
               final parentDir = tempDir.parent;
               if (parentDir.path.contains('zzz_archive_extract_')) {
                 await parentDir.delete(recursive: true);
-                print('ModsScreen: removed temp dir: ${parentDir.path}');
+                AppLog.debug('ModsScreen: removed temp dir: ${parentDir.path}');
               }
             }
           } catch (e) {
-            print('ModsScreen: cleanup error for $tempPath: $e');
+            AppLog.error('ModsScreen: cleanup error for $tempPath: $e');
           }
         }
       }
@@ -3416,6 +3416,7 @@ class _ModCardWidgetState extends State<_ModCardWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final scale = isHovered ? 1.02 : 1.0;
     return MouseRegion(
       onEnter: (_) => setState(() => isHovered = true),
       onExit: (_) => setState(() => isHovered = false),
@@ -3423,8 +3424,8 @@ class _ModCardWidgetState extends State<_ModCardWidget> {
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOutCubic,
         transform: Matrix4.identity()
-          ..scale(isHovered ? 1.02 : 1.0)
-          ..translate(0.0, isHovered ? -4.0 : 0.0),
+          ..scaleByDouble(scale, scale, scale, 1.0)
+          ..translateByDouble(0.0, isHovered ? -4.0 : 0.0, 0.0, 1.0),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           gradient: widget.getModCardGradient(

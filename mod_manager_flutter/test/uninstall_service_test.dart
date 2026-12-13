@@ -10,7 +10,7 @@ void main() {
   late Directory tmp;
   late Directory appData;
 
-  Directory _dir(String path, {int files = 1}) {
+  Directory dir(String path, {int files = 1}) {
     final d = Directory(path)..createSync(recursive: true);
     for (var i = 0; i < files; i++) {
       File(p.join(d.path, 'f$i.bin')).writeAsStringSync('xxxxx');
@@ -20,14 +20,14 @@ void main() {
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('modlinq_uninstall_');
-    appData = _dir(p.join(tmp.path, 'appdata'));
+    appData = dir(p.join(tmp.path, 'appdata'));
   });
 
   tearDown(() {
     if (tmp.existsSync()) tmp.deleteSync(recursive: true);
   });
 
-  UninstallService _service({
+  UninstallService service0({
     List<Directory> libraries = const [],
     InstallKind installKind = InstallKind.portable,
     Future<void> Function()? removeGameInjections,
@@ -43,7 +43,7 @@ void main() {
   );
 
   test('a step with nothing to remove is not offered', () {
-    final plan = _service().plan();
+    final plan = service0().plan();
 
     // No games wired and no libraries: only app data and the app itself.
     expect(
@@ -58,7 +58,7 @@ void main() {
   });
 
   test('a managed install cannot remove the application', () {
-    final plan = _service(installKind: InstallKind.managed).plan();
+    final plan = service0(installKind: InstallKind.managed).plan();
 
     expect(
       plan.tasks.map((t) => t.step),
@@ -67,9 +67,9 @@ void main() {
   });
 
   test('the library size is reported so the dialog can warn', () {
-    final library = _dir(p.join(tmp.path, 'library'), files: 4);
+    final library = dir(p.join(tmp.path, 'library'), files: 4);
 
-    final task = _service(libraries: [library]).plan().taskFor(
+    final task = service0(libraries: [library]).plan().taskFor(
       UninstallStep.modLibrary,
     )!;
 
@@ -79,8 +79,8 @@ void main() {
 
   test('only the selected steps run', () async {
     var injectionsRemoved = false;
-    final library = _dir(p.join(tmp.path, 'library'));
-    final service = _service(
+    final library = dir(p.join(tmp.path, 'library'));
+    final service = service0(
       libraries: [library],
       removeGameInjections: () async => injectionsRemoved = true,
       injectionLabels: const ['NTE'],
@@ -99,8 +99,8 @@ void main() {
   test('a library inside app data survives when only app data is selected', () async {
     // The default library lives in the app data folder, so a user who keeps
     // the library and drops the config must not lose gigabytes of mods.
-    final library = _dir(p.join(appData.path, 'nte_mods'), files: 3);
-    final service = _service(libraries: [library]);
+    final library = dir(p.join(appData.path, 'nte_mods'), files: 3);
+    final service = service0(libraries: [library]);
 
     await service.run(service.plan(), {UninstallStep.appData});
 
@@ -110,9 +110,9 @@ void main() {
   });
 
   test('both selected removes the app data folder outright', () async {
-    _dir(p.join(appData.path, 'nte_mods'), files: 3);
+    dir(p.join(appData.path, 'nte_mods'), files: 3);
     final library = Directory(p.join(appData.path, 'nte_mods'));
-    final service = _service(libraries: [library]);
+    final service = service0(libraries: [library]);
 
     await service.run(service.plan(), {
       UninstallStep.appData,
@@ -123,8 +123,8 @@ void main() {
   });
 
   test('one failing step does not stop the others', () async {
-    final library = _dir(p.join(tmp.path, 'library'));
-    final service = _service(
+    final library = dir(p.join(tmp.path, 'library'));
+    final service = service0(
       libraries: [library],
       removeGameInjections: () async => throw StateError('game folder locked'),
       injectionLabels: const ['NTE'],
@@ -143,7 +143,7 @@ void main() {
 
   test('the application is removed last, after the data it owns', () async {
     final order = <String>[];
-    final service = _service(
+    final service = service0(
       removeGameInjections: () async => order.add('injections'),
       injectionLabels: const ['NTE'],
       startAppRemoval: () async => order.add('application'),

@@ -10,8 +10,6 @@ abstract class PlatformService {
   
   String getAppDataPath();
   
-  void showSetupInstructions();
-  
   Future<bool> checkDependencies();
   
   Future<List<String>> findGameProcesses();

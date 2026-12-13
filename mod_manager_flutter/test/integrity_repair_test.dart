@@ -18,16 +18,16 @@ void main() {
   late Directory tmp;
   late Directory installDir;
 
-  String _flutterAssetPath(String key) =>
+  String assetPath(String key) =>
       p.join(installDir.path, 'data', 'flutter_assets', key);
 
-  void _place(String key, String content) {
-    File(_flutterAssetPath(key))
+  void placeFile(String key, String content) {
+    File(assetPath(key))
       ..createSync(recursive: true)
       ..writeAsStringSync(content);
   }
 
-  String _manifest() => jsonEncode({
+  String manifestJson() => jsonEncode({
     'files': [
       for (final e in {_asi: _asiBody, _dll: _dllBody}.entries)
         {
@@ -39,7 +39,7 @@ void main() {
   });
 
   /// A release zip laid out the way the real one is.
-  File _package({String asiBody = _asiBody}) {
+  File releaseZip({String asiBody = _asiBody}) {
     final archive = Archive();
     for (final e in {_asi: asiBody, _dll: _dllBody}.entries) {
       final bytes = utf8.encode(e.value);
@@ -54,17 +54,17 @@ void main() {
     return zip;
   }
 
-  IntegrityService _integrity() => IntegrityService(
+  IntegrityService newIntegrity() => IntegrityService(
     installDir: installDir,
-    readManifest: () async => _manifest(),
+    readManifest: () async => manifestJson(),
   );
 
   /// Stands in for the elevated copy step.
   late Map<String, String> placed;
 
-  IntegrityRepair _repair({File? package}) => IntegrityRepair(
-    integrity: _integrity(),
-    fetchPackage: () async => package ?? _package(),
+  IntegrityRepair newRepair({File? package}) => IntegrityRepair(
+    integrity: newIntegrity(),
+    fetchPackage: () async => package ?? releaseZip(),
     placeFiles: (fromTo) async {
       placed = fromTo;
       for (final entry in fromTo.entries) {
@@ -84,67 +84,67 @@ void main() {
   tearDown(() => tmp.deleteSync(recursive: true));
 
   test('a deleted file is put back and the install reads healthy', () async {
-    _place(_dll, _dllBody);
+    placeFile(_dll, _dllBody);
 
-    final report = await _integrity().check();
+    final report = await newIntegrity().check();
     expect(report.broken.single.assetKey, _asi);
 
-    final result = await _repair().run(report);
+    final result = await newRepair().run(report);
 
     expect(result.restored, [_asi]);
-    expect(File(_flutterAssetPath(_asi)).readAsStringSync(), _asiBody);
-    expect((await _integrity().check()).healthy, isTrue);
+    expect(File(assetPath(_asi)).readAsStringSync(), _asiBody);
+    expect((await newIntegrity().check()).healthy, isTrue);
   });
 
   test('only the broken files are touched', () async {
-    _place(_dll, _dllBody);
+    placeFile(_dll, _dllBody);
 
-    await _repair().run(await _integrity().check());
+    await newRepair().run(await newIntegrity().check());
 
     expect(placed.keys.length, 1);
-    expect(placed.values.single, _flutterAssetPath(_asi));
+    expect(placed.values.single, assetPath(_asi));
   });
 
   test('a healthy install downloads nothing', () async {
-    _place(_asi, _asiBody);
-    _place(_dll, _dllBody);
+    placeFile(_asi, _asiBody);
+    placeFile(_dll, _dllBody);
 
     var fetched = false;
     final repair = IntegrityRepair(
-      integrity: _integrity(),
+      integrity: newIntegrity(),
       fetchPackage: () async {
         fetched = true;
-        return _package();
+        return releaseZip();
       },
       placeFiles: (_) async {},
     );
 
-    final result = await repair.run(await _integrity().check());
+    final result = await repair.run(await newIntegrity().check());
 
     expect(result.restored, isEmpty);
     expect(fetched, isFalse);
   });
 
   test('a package whose bytes do not match the manifest is refused', () async {
-    _place(_dll, _dllBody);
+    placeFile(_dll, _dllBody);
 
-    final repair = _repair(package: _package(asiBody: 'tampered-loader'));
+    final repair = newRepair(package: releaseZip(asiBody: 'tampered-loader'));
 
     await expectLater(
-      repair.run(await _integrity().check()),
+      repair.run(await newIntegrity().check()),
       throwsA(isA<IntegrityRepairException>()),
     );
-    expect(File(_flutterAssetPath(_asi)).existsSync(), isFalse);
+    expect(File(assetPath(_asi)).existsSync(), isFalse);
   });
 
   test('a package missing the file fails loudly', () async {
-    _place(_dll, _dllBody);
+    placeFile(_dll, _dllBody);
 
     final empty = File(p.join(tmp.path, 'empty.zip'))
       ..writeAsBytesSync(ZipEncoder().encodeBytes(Archive()));
 
     await expectLater(
-      _repair(package: empty).run(await _integrity().check()),
+      newRepair(package: empty).run(await newIntegrity().check()),
       throwsA(isA<IntegrityRepairException>()),
     );
   });

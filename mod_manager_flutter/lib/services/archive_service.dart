@@ -4,6 +4,7 @@ import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as path;
 
 import 'archive_formats.dart';
+import 'app_log.dart';
 
 class ArchiveExtractionResult {
   final bool success;
@@ -45,7 +46,7 @@ class ArchiveService {
     Directory? destinationDir,
   }) async {
     try {
-      print('ArchiveService: extracting ${archiveFile.path}');
+      AppLog.debug('ArchiveService: extracting ${archiveFile.path}');
 
       final tempExtractDir = destinationDir ??
           await Directory.systemTemp.createTemp('zzz_archive_extract_');
@@ -56,7 +57,7 @@ class ArchiveService {
       );
 
       if (error != null) {
-        print('ArchiveService: error: $error');
+        AppLog.error('ArchiveService: error: $error');
         return ArchiveExtractionResult.failure(error);
       }
 
@@ -66,14 +67,14 @@ class ArchiveService {
       );
 
       if (directories.isEmpty) {
-        print('ArchiveService: archive is empty');
+        AppLog.debug('ArchiveService: archive is empty');
         return ArchiveExtractionResult.failure('archive contains no mod folders');
       }
 
-      print('ArchiveService: found ${directories.length} folders');
+      AppLog.debug('ArchiveService: found ${directories.length} folders');
       return ArchiveExtractionResult.successResult(directories);
     } catch (e) {
-      print('ArchiveService: exception: $e');
+      AppLog.error('ArchiveService: exception: $e');
       return ArchiveExtractionResult.failure('extraction failed: $e');
     }
   }
@@ -90,18 +91,18 @@ class ArchiveService {
     final extension = ArchiveFormats.extensionOf(archiveFile.path);
 
     if (extension == 'zip') {
-      print('ArchiveService: zip archive');
+      AppLog.debug('ArchiveService: zip archive');
       final extracted = await _extractZip(archiveFile, destination);
       return extracted ? null : 'could not extract archive';
     }
 
     if (ArchiveFormats.isNative(archiveFile.path)) {
-      print('ArchiveService: tar archive ($extension)');
+      AppLog.debug('ArchiveService: tar archive ($extension)');
       return (await _extractTar(archiveFile, destination)).error;
     }
 
     if (ArchiveFormats.needsExternalTool(archiveFile.path)) {
-      print('ArchiveService: rar/7z archive');
+      AppLog.debug('ArchiveService: rar/7z archive');
       return (await _extractWith7Zip(archiveFile, destination)).error;
     }
 
@@ -122,10 +123,10 @@ class ArchiveService {
         () => extractZipSync(archivePath, destinationPath),
       );
 
-      print('ArchiveService: zip extracted, files: $extracted');
+      AppLog.debug('ArchiveService: zip extracted, files: $extracted');
       return true;
     } catch (e) {
-      print('ArchiveService: zip extraction failed: $e');
+      AppLog.error('ArchiveService: zip extraction failed: $e');
       return false;
     }
   }
@@ -173,10 +174,10 @@ class ArchiveService {
       await Isolate.run(
         () => extractFileToDisk(archivePath, destinationPath),
       );
-      print('ArchiveService: tar extraction ok');
+      AppLog.debug('ArchiveService: tar extraction ok');
       return const _ExtractionOutcome(true);
     } catch (e) {
-      print('ArchiveService: tar extraction failed: $e');
+      AppLog.error('ArchiveService: tar extraction failed: $e');
       return _ExtractionOutcome(false, 'could not extract archive: $e');
     }
   }
@@ -193,7 +194,7 @@ class ArchiveService {
       );
     }
 
-    print('ArchiveService: using 7-zip: $sevenZipPath');
+    AppLog.debug('ArchiveService: using 7-zip: $sevenZipPath');
 
     final result = await Process.run(sevenZipPath, [
       'x',
@@ -204,14 +205,14 @@ class ArchiveService {
 
     if (result.exitCode != 0) {
       final errorOutput = result.stderr.toString().trim();
-      print('ArchiveService: 7-zip error: $errorOutput');
+      AppLog.error('ArchiveService: 7-zip error: $errorOutput');
       return _ExtractionOutcome(
         false,
         errorOutput.isNotEmpty ? errorOutput : 'could not extract archive',
       );
     }
 
-    print('ArchiveService: 7-zip extraction ok');
+    AppLog.debug('ArchiveService: 7-zip extraction ok');
     return const _ExtractionOutcome(true);
   }
 

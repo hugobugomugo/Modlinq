@@ -18,11 +18,6 @@ void main() {
       }
     });
 
-    test('legacy list stays in sync with data list', () {
-      final dataIds = zzzCharactersData.map((c) => c.id).toSet();
-      expect(zzzCharacters.toSet(), dataIds);
-    });
-
     test('3.1 patch characters present', () {
       final ids = zzzCharactersData.map((c) => c.id).toSet();
       expect(ids, containsAll(['sigrid', 'starlightbilly', 'remielle']));

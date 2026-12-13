@@ -80,16 +80,9 @@ const List<CharacterData> zzzCharactersData = [
   CharacterData(id: 'zhuyuan', displayName: 'Zhu Yuan', assetName: 'zhuyuan'),
 ];
 
-/// Legacy list for backward compatibility
-@deprecated
-const List<String> zzzCharacters = [
-  'alice', 'anby', 'anton', 'aria', 'astra', 'banyue', 'belle', 'ben', 'billy', 'burnice', 'caesar',
-  'cissia', 'claret', 'corin', 'dialyn', 'ellen', 'evelyn', 'grace', 'harumasa', 'hugo', 'jane', 'jufufu',
-  'koleda', 'lighter', 'lucia', 'lucy', 'lycaon', 'manato', 'miyabi', 'nangongyu', 'nekomata', 'nicole',
-  'norma', 'orphie', 'panyinhu', 'phoenix', 'piper', 'promeia', 'pulchra', 'pyrois', 'quinqiy', 'remielle', 'rina', 'roxy', 'seed', 'seth', 'severian', 'sigrid',
-  'solder0anby', 'solder11', 'soukaku', 'starlightbilly', 'sunna', 'trigger', 'velina', 'vivian', 'wise',
-  'yanagi', 'yeshunguang', 'yidhari', 'yixuan', 'yuzuha', 'zhao', 'zhuyuan',
-];
+/// Character ids in roster order.
+final List<String> zzzCharacters =
+    List.unmodifiable([for (final c in zzzCharactersData) c.id]);
 
 /// Get display name for a character by ID
 String getCharacterDisplayName(String id) {

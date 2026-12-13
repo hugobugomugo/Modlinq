@@ -176,69 +176,71 @@ class _MyAppState extends ConsumerState<MyApp> {
                 ? WelcomeScreen(onComplete: _onWelcomeComplete)
                 : const MainScreen()),
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0EA5E9),
-          brightness: isDarkMode ? Brightness.dark : Brightness.light,
+      theme: _appTheme(isDarkMode),
+    );
+  }
+
+  static const _primarySwatch = MaterialColor(0xFF0EA5E9, <int, Color>{
+    50: Color(0xFFE0F7FA),
+    100: Color(0xFFB3ECF2),
+    200: Color(0xFF80E0EA),
+    300: Color(0xFF4DD4E2),
+    400: Color(0xFF26C9DA),
+    500: Color(0xFF0EA5E9),
+    600: Color(0xFF0C94D1),
+    700: Color(0xFF0A82B9),
+    800: Color(0xFF0870A1),
+    900: Color(0xFF064E89),
+  });
+
+  ThemeData _appTheme(bool isDarkMode) => ThemeData(
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: const Color(0xFF0EA5E9),
+      brightness: isDarkMode ? Brightness.dark : Brightness.light,
+    ),
+    useMaterial3: true,
+    scaffoldBackgroundColor: isDarkMode
+        ? const Color(0xFF0F0F0F)
+        : const Color(0xFFF5F5F5),
+    cardColor: isDarkMode ? const Color(0xFF1A1A1A) : Colors.white,
+    primarySwatch: _primarySwatch,
+    brightness: isDarkMode ? Brightness.dark : Brightness.light,
+    cardTheme: CardThemeData(
+      elevation: isDarkMode ? 8 : 4,
+      shadowColor: isDarkMode
+          ? Colors.black.withValues(alpha: 0.3)
+          : Colors.black.withValues(alpha: 0.1),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        elevation: 4,
+        shadowColor: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
         ),
-        useMaterial3: true,
-        scaffoldBackgroundColor: isDarkMode
-            ? const Color(0xFF0F0F0F)
-            : const Color(0xFFF5F5F5),
-        cardColor: isDarkMode ? const Color(0xFF1A1A1A) : Colors.white,
-        primarySwatch: MaterialColor(0xFF0EA5E9, <int, Color>{
-          50: const Color(0xFFE0F7FA),
-          100: const Color(0xFFB3ECF2),
-          200: const Color(0xFF80E0EA),
-          300: const Color(0xFF4DD4E2),
-          400: const Color(0xFF26C9DA),
-          500: const Color(0xFF0EA5E9),
-          600: const Color(0xFF0C94D1),
-          700: const Color(0xFF0A82B9),
-          800: const Color(0xFF0870A1),
-          900: const Color(0xFF064E89),
-        }),
-        brightness: isDarkMode ? Brightness.dark : Brightness.light,
-        cardTheme: CardThemeData(
-          elevation: isDarkMode ? 8 : 4,
-          shadowColor: isDarkMode
-              ? Colors.black.withValues(alpha: 0.3)
-              : Colors.black.withValues(alpha: 0.1),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        elevatedButtonTheme: ElevatedButtonThemeData(
-          style: ElevatedButton.styleFrom(
-            elevation: 4,
-            shadowColor: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(
-              color: isDarkMode
-                  ? Colors.white.withValues(alpha: 0.1)
-                  : Colors.black.withValues(alpha: 0.1),
-            ),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(
-              color: isDarkMode
-                  ? Colors.white.withValues(alpha: 0.1)
-                  : Colors.black.withValues(alpha: 0.1),
-            ),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: Color(0xFF0EA5E9), width: 2),
-          ),
-        ),
+      ),
+    ),
+    inputDecorationTheme: _inputTheme(isDarkMode),
+  );
+
+  InputDecorationTheme _inputTheme(bool isDarkMode) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(8),
+      borderSide: BorderSide(
+        color: isDarkMode
+            ? Colors.white.withValues(alpha: 0.1)
+            : Colors.black.withValues(alpha: 0.1),
+      ),
+    );
+    return InputDecorationTheme(
+      border: border,
+      enabledBorder: border,
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: const BorderSide(color: Color(0xFF0EA5E9), width: 2),
       ),
     );
   }
@@ -333,257 +335,249 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   @override
   Widget build(BuildContext context) {
-    final currentTab = ref.watch(tabIndexProvider);
     final isDarkMode = ref.watch(isDarkModeProvider);
-    final isSidebarCollapsed = ref.watch(sidebarCollapsedProvider);
-    final selectedGame = ref.watch(selectedGameProvider);
-    final loc = context.loc;
 
     return Scaffold(
       body: Column(
         children: [
-          // Custom title bar
           _buildCustomTitleBar(context, isDarkMode),
-          // Main content
           Expanded(
             child: Row(
               children: [
                 // Game rail: one tile per game, grows downwards
                 const GameRailSidebar(),
-                // Sidebar
-                SlideTransition(
-                  position:
-                      Tween<Offset>(
-                        begin: const Offset(-1, 0),
-                        end: Offset.zero,
-                      ).animate(
-                        CurvedAnimation(
-                          parent: _sidebarAnimationController,
-                          curve: Curves.easeOutCubic,
-                        ),
-                      ),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeInOut,
-                    width: isSidebarCollapsed ? 80 : 220,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: isDarkMode
-                            ? [const Color(0xFF1A1A1A), const Color(0xFF0F0F0F)]
-                            : [Colors.white, const Color(0xFFFAFAFA)],
-                      ),
-                      border: Border(
-                        right: BorderSide(
-                          color: isDarkMode
-                              ? Colors.white.withValues(alpha: 0.05)
-                              : Colors.black.withValues(alpha: 0.03),
-                          width: 1,
-                        ),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: isDarkMode
-                              ? Colors.black.withValues(alpha: 0.3)
-                              : Colors.black.withValues(alpha: 0.05),
-                          blurRadius: 15,
-                          offset: const Offset(2, 0),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 24),
-                        // Toggle button
-                        Align(
-                          alignment: isSidebarCollapsed
-                              ? Alignment.center
-                              : Alignment.centerRight,
-                          child: Padding(
-                            padding: EdgeInsets.only(
-                              right: isSidebarCollapsed ? 0 : 16,
-                            ),
-                            child: IconButton(
-                              icon: Icon(
-                                isSidebarCollapsed
-                                    ? Icons.menu
-                                    : Icons.menu_open,
-                                color: Colors.grey[600],
-                              ),
-                              onPressed: () {
-                                ref
-                                        .read(sidebarCollapsedProvider.notifier)
-                                        .setValue(!isSidebarCollapsed);
-                              },
-                              tooltip: isSidebarCollapsed
-                                  ? loc.t('navigation.expand')
-                                  : loc.t('navigation.collapse'),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        // Logo/Title with gradient
-                        if (!isSidebarCollapsed) ...[
-                          AnimatedBuilder(
-                            animation: _logoScaleAnimation,
-                            builder: (context, child) {
-                              return Transform.scale(
-                                scale: _logoScaleAnimation.value,
-                                child: Transform.rotate(
-                                  angle: _logoRotationAnimation.value,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(16),
-                                    decoration: BoxDecoration(
-                                      gradient: const LinearGradient(
-                                        colors: [
-                                          Color(0xFF0EA5E9),
-                                          Color(0xFF06B6D4),
-                                        ],
-                                      ),
-                                      borderRadius: BorderRadius.circular(16),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: const Color(
-                                            0xFF0EA5E9,
-                                          ).withValues(alpha: 0.3),
-                                          blurRadius: 15,
-                                          spreadRadius: 2,
-                                        ),
-                                      ],
-                                    ),
-                                    child: const Icon(
-                                      Icons.games,
-                                      color: Colors.white,
-                                      size: 32,
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 16),
-                          ShaderMask(
-                            shaderCallback: (bounds) => const LinearGradient(
-                              colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-                            ).createShader(bounds),
-                            child: Text(
-                              selectedGame.shortLabel,
-                              style: const TextStyle(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -1,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            loc.t('app.brand_subtitle'),
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey[500],
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: 1,
-                            ),
-                          ),
-                          const SizedBox(height: 40),
-                        ] else ...[
-                          const SizedBox(height: 20),
-                        ],
-                        // The game switcher moved into the rail on the far
-                        // left, which scrolls instead of squeezing every game
-                        // into one row.
-                        const SizedBox(height: 8),
-                        // Navigation
-                        AnimationLimiter(
-                          child: Column(
-                            children: AnimationConfiguration.toStaggeredList(
-                              duration: const Duration(milliseconds: 375),
-                              childAnimationBuilder: (widget) => SlideAnimation(
-                                horizontalOffset: 50.0,
-                                child: FadeInAnimation(child: widget),
-                              ),
-                              children: [
-                                _buildNavItem(
-                                  context: context,
-                                  icon: Icons.dashboard_rounded,
-                                  label: loc.t('navigation.mods'),
-                                  isActive: currentTab == 0,
-                                  onTap: () => ref
-                                      .read(tabIndexProvider.notifier)
-                                      .setValue(0),
-                                ),
-                                const SizedBox(height: 8),
-                                _buildNavItem(
-                                  context: context,
-                                  icon: Icons.store_mall_directory_rounded,
-                                  label: loc.t('navigation.marketplace'),
-                                  isActive: currentTab == 1,
-                                  onTap: () => ref
-                                      .read(tabIndexProvider.notifier)
-                                      .setValue(1),
-                                ),
-                                const SizedBox(height: 8),
-                                _buildNavItem(
-                                  context: context,
-                                  icon: Icons.settings_rounded,
-                                  label: loc.t('navigation.settings'),
-                                  isActive: currentTab == 2,
-                                  onTap: () => ref
-                                      .read(tabIndexProvider.notifier)
-                                      .setValue(2),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const Spacer(),
-                        // Footer with version badge, doubles as the update
-                        // entry point once a check found something
-                        if (!isSidebarCollapsed)
-                          Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: _buildVersionBadge(context, isDarkMode),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                // Content
-                Expanded(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 300),
-                    transitionBuilder:
-                        (Widget child, Animation<double> animation) {
-                          return SlideTransition(
-                            position:
-                                Tween<Offset>(
-                                  begin: const Offset(1.0, 0.0),
-                                  end: Offset.zero,
-                                ).animate(
-                                  CurvedAnimation(
-                                    parent: animation,
-                                    curve: Curves.easeInOut,
-                                  ),
-                                ),
-                            child: child,
-                          );
-                        },
-                    child: switch (currentTab) {
-                      0 => const ModsScreen(key: ValueKey('mods')),
-                      1 => const MarketplaceScreen(
-                        key: ValueKey('marketplace'),
-                      ),
-                      _ => const SettingsScreen(key: ValueKey('settings')),
-                    },
-                  ),
-                ),
+                _buildSidebar(context, isDarkMode),
+                Expanded(child: _buildContent(ref.watch(tabIndexProvider))),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSidebar(BuildContext context, bool isDarkMode) {
+    final isSidebarCollapsed = ref.watch(sidebarCollapsedProvider);
+    final loc = context.loc;
+
+    return SlideTransition(
+      position: Tween<Offset>(
+        begin: const Offset(-1, 0),
+        end: Offset.zero,
+      ).animate(
+        CurvedAnimation(
+          parent: _sidebarAnimationController,
+          curve: Curves.easeOutCubic,
+        ),
+      ),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+        width: isSidebarCollapsed ? 80 : 220,
+        decoration: _sidebarDecoration(isDarkMode),
+        child: Column(
+          children: [
+            const SizedBox(height: 24),
+            _buildSidebarToggle(isSidebarCollapsed, loc),
+            const SizedBox(height: 16),
+            if (!isSidebarCollapsed)
+              ..._buildBrand(ref.watch(selectedGameProvider).shortLabel, loc)
+            else
+              const SizedBox(height: 20),
+            // The game switcher moved into the rail on the far left, which
+            // scrolls instead of squeezing every game into one row.
+            const SizedBox(height: 8),
+            _buildNavigation(context, ref.watch(tabIndexProvider), loc),
+            const Spacer(),
+            // Footer with version badge, doubles as the update entry point
+            // once a check found something
+            if (!isSidebarCollapsed)
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: _buildVersionBadge(context, isDarkMode),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  BoxDecoration _sidebarDecoration(bool isDarkMode) => BoxDecoration(
+    gradient: LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: isDarkMode
+          ? [const Color(0xFF1A1A1A), const Color(0xFF0F0F0F)]
+          : [Colors.white, const Color(0xFFFAFAFA)],
+    ),
+    border: Border(
+      right: BorderSide(
+        color: isDarkMode
+            ? Colors.white.withValues(alpha: 0.05)
+            : Colors.black.withValues(alpha: 0.03),
+        width: 1,
+      ),
+    ),
+    boxShadow: [
+      BoxShadow(
+        color: isDarkMode
+            ? Colors.black.withValues(alpha: 0.3)
+            : Colors.black.withValues(alpha: 0.05),
+        blurRadius: 15,
+        offset: const Offset(2, 0),
+      ),
+    ],
+  );
+
+  Widget _buildSidebarToggle(bool isSidebarCollapsed, AppLocalizations loc) {
+    return Align(
+      alignment: isSidebarCollapsed ? Alignment.center : Alignment.centerRight,
+      child: Padding(
+        padding: EdgeInsets.only(right: isSidebarCollapsed ? 0 : 16),
+        child: IconButton(
+          icon: Icon(
+            isSidebarCollapsed ? Icons.menu : Icons.menu_open,
+            color: Colors.grey[600],
+          ),
+          onPressed: () {
+            ref
+                .read(sidebarCollapsedProvider.notifier)
+                .setValue(!isSidebarCollapsed);
+          },
+          tooltip: isSidebarCollapsed
+              ? loc.t('navigation.expand')
+              : loc.t('navigation.collapse'),
+        ),
+      ),
+    );
+  }
+
+  /// Logo, game name and subtitle at the top of the expanded sidebar.
+  List<Widget> _buildBrand(String gameLabel, AppLocalizations loc) {
+    return [
+      _buildAnimatedLogo(),
+      const SizedBox(height: 16),
+      ShaderMask(
+        shaderCallback: (bounds) => const LinearGradient(
+          colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
+        ).createShader(bounds),
+        child: Text(
+          gameLabel,
+          style: const TextStyle(
+            fontSize: 28,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -1,
+            color: Colors.white,
+          ),
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        loc.t('app.brand_subtitle'),
+        style: TextStyle(
+          fontSize: 12,
+          color: Colors.grey[500],
+          fontWeight: FontWeight.w500,
+          letterSpacing: 1,
+        ),
+      ),
+      const SizedBox(height: 40),
+    ];
+  }
+
+  Widget _buildAnimatedLogo() {
+    return AnimatedBuilder(
+      animation: _logoScaleAnimation,
+      builder: (context, child) {
+        return Transform.scale(
+          scale: _logoScaleAnimation.value,
+          child: Transform.rotate(
+            angle: _logoRotationAnimation.value,
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
+                ),
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
+                    blurRadius: 15,
+                    spreadRadius: 2,
+                  ),
+                ],
+              ),
+              child: const Icon(Icons.games, color: Colors.white, size: 32),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildNavigation(
+    BuildContext context,
+    int currentTab,
+    AppLocalizations loc,
+  ) {
+    return AnimationLimiter(
+      child: Column(
+        children: AnimationConfiguration.toStaggeredList(
+          duration: const Duration(milliseconds: 375),
+          childAnimationBuilder: (widget) => SlideAnimation(
+            horizontalOffset: 50.0,
+            child: FadeInAnimation(child: widget),
+          ),
+          children: [
+            _buildNavItem(
+              context: context,
+              icon: Icons.dashboard_rounded,
+              label: loc.t('navigation.mods'),
+              isActive: currentTab == 0,
+              onTap: () => ref.read(tabIndexProvider.notifier).setValue(0),
+            ),
+            const SizedBox(height: 8),
+            _buildNavItem(
+              context: context,
+              icon: Icons.store_mall_directory_rounded,
+              label: loc.t('navigation.marketplace'),
+              isActive: currentTab == 1,
+              onTap: () => ref.read(tabIndexProvider.notifier).setValue(1),
+            ),
+            const SizedBox(height: 8),
+            _buildNavItem(
+              context: context,
+              icon: Icons.settings_rounded,
+              label: loc.t('navigation.settings'),
+              isActive: currentTab == 2,
+              onTap: () => ref.read(tabIndexProvider.notifier).setValue(2),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContent(int currentTab) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 300),
+      transitionBuilder: (Widget child, Animation<double> animation) {
+        return SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(1.0, 0.0),
+            end: Offset.zero,
+          ).animate(
+            CurvedAnimation(parent: animation, curve: Curves.easeInOut),
+          ),
+          child: child,
+        );
+      },
+      child: switch (currentTab) {
+        0 => const ModsScreen(key: ValueKey('mods')),
+        1 => const MarketplaceScreen(key: ValueKey('marketplace')),
+        _ => const SettingsScreen(key: ValueKey('settings')),
+      },
     );
   }
 
@@ -647,109 +641,121 @@ class _MainScreenState extends ConsumerState<MainScreen>
     return DragToMoveArea(
       child: Container(
         height: 45,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isDarkMode
-                ? [
-                    const Color(0xFF1A1A1A).withValues(alpha: 0.95),
-                    const Color(0xFF0F0F0F).withValues(alpha: 0.95),
-                  ]
-                : [
-                    Colors.white.withValues(alpha: 0.95),
-                    const Color(0xFFF5F5F5).withValues(alpha: 0.95),
-                  ],
-          ),
-          border: Border(
-            bottom: BorderSide(
-              color: isDarkMode
-                  ? Colors.white.withValues(alpha: 0.05)
-                  : Colors.black.withValues(alpha: 0.03),
-              width: 1,
-            ),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: isDarkMode
-                  ? Colors.black.withValues(alpha: 0.3)
-                  : Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
+        decoration: _titleBarDecoration(isDarkMode),
         child: Row(
           children: [
             const SizedBox(width: 20),
-            // App icon/logo with gradient
-            Container(
-              width: 24,
-              height: 24,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-                ),
-                borderRadius: BorderRadius.circular(6),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-                    blurRadius: 8,
-                    spreadRadius: 1,
-                  ),
-                ],
-              ),
-              child: const Icon(Icons.style, color: Colors.white, size: 14),
-            ),
-            const SizedBox(width: 12),
-            // App title with gradient text
-            ShaderMask(
-              shaderCallback: (bounds) => const LinearGradient(
-                colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-              ).createShader(bounds),
-              child: Text(
-                context.loc.t('app.title'),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                  letterSpacing: 0.3,
-                ),
-              ),
-            ),
+            ..._buildTitle(context),
             const Spacer(),
-            // Window controls
-            _buildWindowButton(
-              icon: Icons.remove,
-              onPressed: () async {
-                await windowManager.minimize();
-              },
-              isDarkMode: isDarkMode,
-            ),
-            _buildWindowButton(
-              icon: Icons.crop_square,
-              onPressed: () async {
-                bool isMaximized = await windowManager.isMaximized();
-                if (isMaximized) {
-                  await windowManager.unmaximize();
-                } else {
-                  await windowManager.maximize();
-                }
-              },
-              isDarkMode: isDarkMode,
-            ),
-            _buildWindowButton(
-              icon: Icons.close,
-              onPressed: () async {
-                await windowManager.close();
-              },
-              isDarkMode: isDarkMode,
-              isClose: true,
-            ),
+            ..._buildWindowControls(isDarkMode),
           ],
         ),
       ),
     );
+  }
+
+  BoxDecoration _titleBarDecoration(bool isDarkMode) => BoxDecoration(
+    gradient: LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: isDarkMode
+          ? [
+              const Color(0xFF1A1A1A).withValues(alpha: 0.95),
+              const Color(0xFF0F0F0F).withValues(alpha: 0.95),
+            ]
+          : [
+              Colors.white.withValues(alpha: 0.95),
+              const Color(0xFFF5F5F5).withValues(alpha: 0.95),
+            ],
+    ),
+    border: Border(
+      bottom: BorderSide(
+        color: isDarkMode
+            ? Colors.white.withValues(alpha: 0.05)
+            : Colors.black.withValues(alpha: 0.03),
+        width: 1,
+      ),
+    ),
+    boxShadow: [
+      BoxShadow(
+        color: isDarkMode
+            ? Colors.black.withValues(alpha: 0.3)
+            : Colors.black.withValues(alpha: 0.05),
+        blurRadius: 10,
+        offset: const Offset(0, 2),
+      ),
+    ],
+  );
+
+  /// App icon and name at the left of the title bar.
+  List<Widget> _buildTitle(BuildContext context) {
+    return [
+      Container(
+        width: 24,
+        height: 24,
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
+          ),
+          borderRadius: BorderRadius.circular(6),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
+              blurRadius: 8,
+              spreadRadius: 1,
+            ),
+          ],
+        ),
+        child: const Icon(Icons.style, color: Colors.white, size: 14),
+      ),
+      const SizedBox(width: 12),
+      ShaderMask(
+        shaderCallback: (bounds) => const LinearGradient(
+          colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
+        ).createShader(bounds),
+        child: Text(
+          context.loc.t('app.title'),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: Colors.white,
+            letterSpacing: 0.3,
+          ),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _buildWindowControls(bool isDarkMode) {
+    return [
+      _buildWindowButton(
+        icon: Icons.remove,
+        onPressed: () async {
+          await windowManager.minimize();
+        },
+        isDarkMode: isDarkMode,
+      ),
+      _buildWindowButton(
+        icon: Icons.crop_square,
+        onPressed: () async {
+          bool isMaximized = await windowManager.isMaximized();
+          if (isMaximized) {
+            await windowManager.unmaximize();
+          } else {
+            await windowManager.maximize();
+          }
+        },
+        isDarkMode: isDarkMode,
+      ),
+      _buildWindowButton(
+        icon: Icons.close,
+        onPressed: () async {
+          await windowManager.close();
+        },
+        isDarkMode: isDarkMode,
+        isClose: true,
+      ),
+    ];
   }
 
   Widget _buildWindowButton({

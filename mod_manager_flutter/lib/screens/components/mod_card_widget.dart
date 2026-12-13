@@ -47,6 +47,9 @@ class _ModCardWidgetState extends State<ModCardWidget> {
   @override
   Widget build(BuildContext context) {
     final scale = isHovered ? 1.02 : 1.0;
+    final imagePath = widget.mod.imagePath;
+    final hasImage = imagePath != null && File(imagePath).existsSync();
+
     return MouseRegion(
       onEnter: (_) => setState(() => isHovered = true),
       onExit: (_) => setState(() => isHovered = false),
@@ -68,7 +71,7 @@ class _ModCardWidgetState extends State<ModCardWidget> {
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(19),
-            gradient: isHovered 
+            gradient: isHovered
                 ? LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
@@ -88,244 +91,262 @@ class _ModCardWidgetState extends State<ModCardWidget> {
                 // box this replaces cropped more than half the width off
                 // landscape artwork.
                 aspectRatio: 16 / 9,
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: widget.mod.imagePath != null && File(widget.mod.imagePath!).existsSync()
-                          ? null
-                          : LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                widget.isDarkMode 
-                                    ? const Color(0xFF374151) : const Color(0xFFF3F4F6),
-                                widget.isDarkMode 
-                                    ? const Color(0xFF1F2937) : const Color(0xFFE5E7EB),
-                              ],
-                            ),
-                    ),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (widget.mod.imagePath != null && File(widget.mod.imagePath!).existsSync())
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 300),
-                            child: ModCoverImage.file(
-                              File(widget.mod.imagePath!),
-                              key: ValueKey('${widget.mod.id}_${widget.mod.imagePath}'),
-                            ),
-                          )
-                        else
-                          Center(
-                            child: Container(
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                color: widget.isDarkMode 
-                                    ? Color.fromRGBO(255, 255, 255, 0.05)
-                                    : Color.fromRGBO(0, 0, 0, 0.03),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Icon(
-                                Icons.image_outlined,
-                                size: 40,
-                                color: widget.isDarkMode 
-                                    ? Color.fromRGBO(255, 255, 255, 0.4)
-                                    : Color.fromRGBO(0, 0, 0, 0.4),
-                              ),
-                            ),
-                          ),
-                        
-                        if (widget.mod.imagePath != null && File(widget.mod.imagePath!).existsSync())
-                          Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.transparent,
-                                  Color.fromRGBO(0, 0, 0, 0.1),
-                                ],
-                              ),
-                            ),
-                          ),
-
-                        Positioned(
-                          bottom: 12,
-                          right: 12,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (widget.mod.keybinds != null && widget.mod.keybinds!.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 6),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      gradient: const LinearGradient(
-                                        colors: [
-                                          Color(0xFF1E293B),
-                                          Color(0xFF0F172A),
-                                        ],
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                      ),
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(
-                                        color: const Color(0xFFFBBF24).withValues(alpha: 0.3),
-                                        width: 1.5,
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: const Color(0xFFFBBF24).withValues(alpha: 0.2),
-                                          blurRadius: 8,
-                                          offset: const Offset(0, 2),
-                                        ),
-                                      ],
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.keyboard_outlined,
-                                          size: 14,
-                                          color: Color(0xFFFBBF24),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          '${widget.mod.keybinds!.length}',
-                                          style: const TextStyle(
-                                            color: Color(0xFFFBBF24),
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              Material(
-                                color: Colors.black.withValues(alpha: 0.35),
-                                borderRadius: BorderRadius.circular(12),
-                                child: InkWell(
-                                  onTap: widget.onFavoriteToggle,
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(6),
-                                    child: Icon(
-                                      widget.mod.isFavorite ? Icons.star : Icons.star_border,
-                                      size: 18,
-                                      color: widget.mod.isFavorite
-                                          ? const Color(0xFFFACC15)
-                                          : Colors.white.withValues(alpha: 0.8),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        
-                        Positioned(
-                          top: 12,
-                          right: 12,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: widget.mod.isActive
-                                  ? const Color(0xFF10B981)
-                                  : widget.isDarkMode 
-                                      ? const Color(0xFF374151)
-                                      : const Color(0xFF6B7280),
-                              borderRadius: BorderRadius.circular(12),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: widget.mod.isActive 
-                                      ? Color.fromRGBO(16, 185, 129, 0.3)
-                                      : Color.fromRGBO(0, 0, 0, 0.3),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Icon(
-                              widget.mod.isActive ? Icons.check_rounded : Icons.close_rounded,
-                              size: 18,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                        
-                        if (_badgeCharacterId != null)
-                          Positioned(
-                            top: 12,
-                            left: 12,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF0EA5E9),
-                                borderRadius: BorderRadius.circular(8),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Color.fromRGBO(14, 165, 233, 0.4),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: Text(
-                                widget.getCharacterName(_badgeCharacterId!),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.3,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
+                child: _buildArtwork(hasImage),
               ),
-              
               // Takes whatever the 16:9 block leaves over, so a row a few
               // pixels taller than computed cannot overflow.
-              Expanded(
-                child: Container(
-                padding: const EdgeInsets.all(16),
-                alignment: Alignment.centerLeft,
-                decoration: BoxDecoration(
-                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
-                  color: widget.mod.isActive
-                      ? (widget.isDarkMode 
-                          ? Color.fromRGBO(14, 165, 233, 0.1)
-                          : Color.fromRGBO(14, 165, 233, 0.05))
-                      : (widget.isDarkMode 
-                          ? Color.fromRGBO(255, 255, 255, 0.02)
-                          : Color.fromRGBO(0, 0, 0, 0.01)),
-                ),
-                child: Text(
-                  widget.mod.name,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.2,
-                    color: widget.mod.isActive
-                        ? const Color(0xFF0EA5E9)
-                        : (widget.isDarkMode ? Color.fromRGBO(255, 255, 255, 0.9) : Color.fromRGBO(0, 0, 0, 0.8)),
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                ),
-              ),
+              Expanded(child: _buildNameStrip()),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildArtwork(bool hasImage) {
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: hasImage
+              ? null
+              : LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    widget.isDarkMode
+                        ? const Color(0xFF374151) : const Color(0xFFF3F4F6),
+                    widget.isDarkMode
+                        ? const Color(0xFF1F2937) : const Color(0xFFE5E7EB),
+                  ],
+                ),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _buildCover(hasImage),
+            if (hasImage)
+              Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Color.fromRGBO(0, 0, 0, 0.1),
+                    ],
+                  ),
+                ),
+              ),
+            Positioned(bottom: 12, right: 12, child: _buildCornerActions()),
+            Positioned(top: 12, right: 12, child: _buildActiveBadge()),
+            if (_badgeCharacterId != null)
+              Positioned(
+                top: 12,
+                left: 12,
+                child: _buildCharacterBadge(_badgeCharacterId!),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCornerActions() {
+    final keybinds = widget.mod.keybinds;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (keybinds != null && keybinds.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: _buildKeybindCount(keybinds.length),
+          ),
+        _buildFavoriteButton(),
+      ],
+    );
+  }
+
+  Widget _buildCover(bool hasImage) {
+    if (hasImage) {
+      return AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        child: ModCoverImage.file(
+          File(widget.mod.imagePath!),
+          key: ValueKey('${widget.mod.id}_${widget.mod.imagePath}'),
+        ),
+      );
+    }
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: widget.isDarkMode
+              ? Color.fromRGBO(255, 255, 255, 0.05)
+              : Color.fromRGBO(0, 0, 0, 0.03),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(
+          Icons.image_outlined,
+          size: 40,
+          color: widget.isDarkMode
+              ? Color.fromRGBO(255, 255, 255, 0.4)
+              : Color.fromRGBO(0, 0, 0, 0.4),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildKeybindCount(int count) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [
+            Color(0xFF1E293B),
+            Color(0xFF0F172A),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: const Color(0xFFFBBF24).withValues(alpha: 0.3),
+          width: 1.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFFBBF24).withValues(alpha: 0.2),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.keyboard_outlined,
+            size: 14,
+            color: Color(0xFFFBBF24),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '$count',
+            style: const TextStyle(
+              color: Color(0xFFFBBF24),
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFavoriteButton() {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.35),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: widget.onFavoriteToggle,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Icon(
+            widget.mod.isFavorite ? Icons.star : Icons.star_border,
+            size: 18,
+            color: widget.mod.isFavorite
+                ? const Color(0xFFFACC15)
+                : Colors.white.withValues(alpha: 0.8),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActiveBadge() {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: widget.mod.isActive
+            ? const Color(0xFF10B981)
+            : widget.isDarkMode
+                ? const Color(0xFF374151)
+                : const Color(0xFF6B7280),
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: widget.mod.isActive
+                ? Color.fromRGBO(16, 185, 129, 0.3)
+                : Color.fromRGBO(0, 0, 0, 0.3),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Icon(
+        widget.mod.isActive ? Icons.check_rounded : Icons.close_rounded,
+        size: 18,
+        color: Colors.white,
+      ),
+    );
+  }
+
+  Widget _buildCharacterBadge(String characterId) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0EA5E9),
+        borderRadius: BorderRadius.circular(8),
+        boxShadow: [
+          BoxShadow(
+            color: Color.fromRGBO(14, 165, 233, 0.4),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Text(
+        widget.getCharacterName(characterId),
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNameStrip() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+        color: widget.mod.isActive
+            ? (widget.isDarkMode
+                ? Color.fromRGBO(14, 165, 233, 0.1)
+                : Color.fromRGBO(14, 165, 233, 0.05))
+            : (widget.isDarkMode
+                ? Color.fromRGBO(255, 255, 255, 0.02)
+                : Color.fromRGBO(0, 0, 0, 0.01)),
+      ),
+      child: Text(
+        widget.mod.name,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.2,
+          color: widget.mod.isActive
+              ? const Color(0xFF0EA5E9)
+              : (widget.isDarkMode ? Color.fromRGBO(255, 255, 255, 0.9) : Color.fromRGBO(0, 0, 0, 0.8)),
+        ),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }

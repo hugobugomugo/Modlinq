@@ -50,184 +50,178 @@ class _ModeToggleContent extends ConsumerWidget {
       borderRadius: BorderRadius.circular(19),
       child: Container(
         height: 38,
-        decoration: BoxDecoration(
-          color: isDarkMode 
-              ? const Color(0xFF1F2937).withValues(alpha: 0.6)
-              : const Color(0xFFF3F4F6),
-          borderRadius: BorderRadius.circular(19),
-          border: Border.all(
-            color: isDarkMode 
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.black.withValues(alpha: 0.06),
-            width: 1,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDarkMode ? 0.2 : 0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
+        decoration: _trackDecoration(isDarkMode),
         child: Stack(
           children: [
             // Animated sliding background with liquid wave effect
-            AnimatedPositioned(
-              duration: const Duration(milliseconds: 600),
-              curve: Curves.easeInOutCubic,
-              left: activationMode == ActivationMode.single ? 2 : 76,
-              top: 2,
-              bottom: 2,
-              width: 72,
-              child: AnimatedBuilder(
+            _slidingIndicator(
+              AnimatedBuilder(
                 animation: modeToggleAnimation,
-                builder: (context, child) {
-                  final animProgress = modeToggleAnimation.value;
-                  
-                  return ClipRRect(
-                    borderRadius: BorderRadius.circular(17),
-                    child: Stack(
-                    children: [
-                      // Main gradient background
-                      Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Color.lerp(
-                                const Color(0xFF0EA5E9),
-                                const Color(0xFF06B6D4),
-                                animProgress * 0.3,
-                              )!,
-                              Color.lerp(
-                                const Color(0xFF06B6D4),
-                                const Color(0xFF0EA5E9),
-                                animProgress * 0.3,
-                              )!,
-                            ],
-                          ),
-                        ),
-                      ),
-                      // Liquid wave effect overlay - first layer
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _LiquidWavePainter(
-                            animationValue: animProgress,
-                            waveAmplitude: 3.0,
-                            waveFrequency: 1.5,
-                            color: Colors.white.withValues(alpha: 0.3),
-                          ),
-                        ),
-                      ),
-                      // Additional wave layer for depth - second layer
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _LiquidWavePainter(
-                            animationValue: animProgress,
-                            waveAmplitude: 2.2,
-                            waveFrequency: 2.0,
-                            color: Colors.white.withValues(alpha: 0.2),
-                            phaseShift: pi / 2,
-                          ),
-                        ),
-                      ),
-                      // Third wave layer for even more depth
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _LiquidWavePainter(
-                            animationValue: animProgress,
-                            waveAmplitude: 1.5,
-                            waveFrequency: 2.5,
-                            color: Colors.white.withValues(alpha: 0.15),
-                            phaseShift: pi,
-                          ),
-                        ),
-                      ),
-                      // Shimmer effect that flows with the animation
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment(-1.5 + (animProgress * 3.0), -0.5),
-                              end: Alignment(0.5 + (animProgress * 3.0), 0.5),
-                              colors: [
-                                Colors.transparent,
-                                Colors.white.withValues(alpha: 0.25),
-                                Colors.transparent,
-                              ],
-                              stops: const [0.0, 0.5, 1.0],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  );
-                },
+                builder: (context, child) =>
+                    _buildLiquid(modeToggleAnimation.value),
               ),
             ),
             // Shadow overlay for the background indicator
-            AnimatedPositioned(
-            duration: const Duration(milliseconds: 600),
-            curve: Curves.easeInOutCubic,
-            left: activationMode == ActivationMode.single ? 2 : 76,
-            top: 2,
-            bottom: 2,
-            width: 72,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(17),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF0EA5E9).withValues(alpha: 0.5),
-                    blurRadius: 16,
-                    offset: const Offset(0, 2),
-                    spreadRadius: 1,
-                  ),
-                  BoxShadow(
-                    color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-                    blurRadius: 24,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          // Buttons
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildModeButton(
-                label: 'Single',
-                isActive: activationMode == ActivationMode.single,
-                onTap: () {
-                  if (activationMode != ActivationMode.single) {
-                    unawaited(modeToggleAnimationController.forward(from: 0.0));
-                    onModeChanged(ActivationMode.single);
-                  }
-                },
-                isDarkMode: isDarkMode,
-                animationController: modeToggleAnimationController,
-              ),
-              _buildModeButton(
-                label: 'Multi',
-                isActive: activationMode == ActivationMode.multi,
-                onTap: () {
-                  if (activationMode != ActivationMode.multi) {
-                    unawaited(modeToggleAnimationController.forward(from: 0.0));
-                    onModeChanged(ActivationMode.multi);
-                  }
-                },
-                isDarkMode: isDarkMode,
-                animationController: modeToggleAnimationController,
-                ),
-              ],
-            ),
+            _slidingIndicator(_buildIndicatorShadow()),
+            _buildButtons(isDarkMode),
           ],
         ),
       ),
     );
+  }
+
+  BoxDecoration _trackDecoration(bool isDarkMode) => BoxDecoration(
+    color: isDarkMode
+        ? const Color(0xFF1F2937).withValues(alpha: 0.6)
+        : const Color(0xFFF3F4F6),
+    borderRadius: BorderRadius.circular(19),
+    border: Border.all(
+      color: isDarkMode
+          ? Colors.white.withValues(alpha: 0.08)
+          : Colors.black.withValues(alpha: 0.06),
+      width: 1,
+    ),
+    boxShadow: [
+      BoxShadow(
+        color: Colors.black.withValues(alpha: isDarkMode ? 0.2 : 0.05),
+        blurRadius: 8,
+        offset: const Offset(0, 2),
+      ),
+    ],
+  );
+
+  /// Places [child] under whichever mode is active and slides it across.
+  Widget _slidingIndicator(Widget child) {
+    return AnimatedPositioned(
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeInOutCubic,
+      left: activationMode == ActivationMode.single ? 2 : 76,
+      top: 2,
+      bottom: 2,
+      width: 72,
+      child: child,
+    );
+  }
+
+  Widget _buildLiquid(double animProgress) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(17),
+      child: Stack(
+        children: [
+          // Main gradient background
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.lerp(
+                    const Color(0xFF0EA5E9),
+                    const Color(0xFF06B6D4),
+                    animProgress * 0.3,
+                  )!,
+                  Color.lerp(
+                    const Color(0xFF06B6D4),
+                    const Color(0xFF0EA5E9),
+                    animProgress * 0.3,
+                  )!,
+                ],
+              ),
+            ),
+          ),
+          // Three wave layers, each fainter and finer, for depth
+          _waveLayer(animProgress, 3.0, 1.5, 0.3, 0),
+          _waveLayer(animProgress, 2.2, 2.0, 0.2, pi / 2),
+          _waveLayer(animProgress, 1.5, 2.5, 0.15, pi),
+          // Shimmer effect that flows with the animation
+          Positioned.fill(
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment(-1.5 + (animProgress * 3.0), -0.5),
+                  end: Alignment(0.5 + (animProgress * 3.0), 0.5),
+                  colors: [
+                    Colors.transparent,
+                    Colors.white.withValues(alpha: 0.25),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.5, 1.0],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _waveLayer(
+    double animProgress,
+    double amplitude,
+    double frequency,
+    double alpha,
+    double phaseShift,
+  ) {
+    return Positioned.fill(
+      child: CustomPaint(
+        painter: _LiquidWavePainter(
+          animationValue: animProgress,
+          waveAmplitude: amplitude,
+          waveFrequency: frequency,
+          color: Colors.white.withValues(alpha: alpha),
+          phaseShift: phaseShift,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildIndicatorShadow() {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(17),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0EA5E9).withValues(alpha: 0.5),
+            blurRadius: 16,
+            offset: const Offset(0, 2),
+            spreadRadius: 1,
+          ),
+          BoxShadow(
+            color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
+            blurRadius: 24,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildButtons(bool isDarkMode) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildModeButton(
+          label: 'Single',
+          isActive: activationMode == ActivationMode.single,
+          onTap: () => _switchTo(ActivationMode.single),
+          isDarkMode: isDarkMode,
+          animationController: modeToggleAnimationController,
+        ),
+        _buildModeButton(
+          label: 'Multi',
+          isActive: activationMode == ActivationMode.multi,
+          onTap: () => _switchTo(ActivationMode.multi),
+          isDarkMode: isDarkMode,
+          animationController: modeToggleAnimationController,
+        ),
+      ],
+    );
+  }
+
+  void _switchTo(ActivationMode mode) {
+    if (activationMode == mode) return;
+    unawaited(modeToggleAnimationController.forward(from: 0.0));
+    onModeChanged(mode);
   }
 
   Widget _buildModeButton({

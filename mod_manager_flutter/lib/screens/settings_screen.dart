@@ -775,6 +775,56 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
   }
 
   Widget _buildAutoTagSection(AppLocalizations loc, bool isDarkMode) {
+    final characterCount =
+        GameRoster.of(ref.watch(selectedGameProvider)).characterIds.length;
+
+    return _featureCard(
+      isDarkMode: isDarkMode,
+      children: [
+        _featureHeader(
+          icon: Icons.auto_awesome,
+          gradient: const [Color(0xFF8B5CF6), Color(0xFFA855F7)],
+          title: loc.t('settings.auto_tag.title'),
+          isDarkMode: isDarkMode,
+        ),
+        const SizedBox(height: 16),
+        _featureDescription(loc.t('settings.auto_tag.description')),
+        const SizedBox(height: 16),
+        _buildRequirement('✓', loc.t('settings.auto_tag.import_hint'), Colors.green),
+        const SizedBox(height: 8),
+        _buildRequirement(
+          '✓',
+          loc.t(
+            'settings.auto_tag.characters_supported',
+            params: {'count': '$characterCount'},
+          ),
+          Colors.green,
+        ),
+        const SizedBox(height: 8),
+        _buildRequirement('✓', loc.t('settings.auto_tag.naming_hint'), Colors.blue),
+        const SizedBox(height: 16),
+        _buildAutoTagExample(loc),
+        const SizedBox(height: 16),
+        _buildAutoTagRunButton(loc),
+        const SizedBox(height: 8),
+        Text(
+          loc.t('settings.auto_tag.note'),
+          style: TextStyle(
+            fontSize: 12,
+            color: Colors.grey[500],
+            fontStyle: FontStyle.italic,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ],
+    );
+  }
+
+  /// Rounded panel that frames one feature in the settings list.
+  Widget _featureCard({
+    required bool isDarkMode,
+    required List<Widget> children,
+  }) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -786,115 +836,90 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      ),
+    );
+  }
+
+  Widget _featureHeader({
+    required IconData icon,
+    required List<Color> gradient,
+    required String title,
+    required bool isDarkMode,
+  }) {
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(colors: gradient),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, color: Colors.white, size: 20),
+        ),
+        const SizedBox(width: 12),
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: isDarkMode ? Colors.white : Colors.black87,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _featureDescription(String text) {
+    return Text(
+      text,
+      style: TextStyle(fontSize: 14, color: Colors.grey[600], height: 1.5),
+    );
+  }
+
+  Widget _buildAutoTagExample(AppLocalizations loc) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF8B5CF6), Color(0xFFA855F7)],
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(
-                  Icons.auto_awesome,
-                  color: Colors.white,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                loc.t('settings.auto_tag.title'),
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: isDarkMode ? Colors.white : Colors.black87,
-                ),
-              ),
-            ],
+          const Icon(
+            Icons.lightbulb_outline,
+            color: Color(0xFF8B5CF6),
+            size: 20,
           ),
-          const SizedBox(height: 16),
-          Text(
-            loc.t('settings.auto_tag.description'),
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.grey[600],
-              height: 1.5,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              loc.t('settings.auto_tag.example'),
+              style: TextStyle(fontSize: 13, color: Colors.grey[700]),
             ),
-          ),
-          const SizedBox(height: 16),
-          _buildRequirement('✓', loc.t('settings.auto_tag.import_hint'), Colors.green),
-          const SizedBox(height: 8),
-          _buildRequirement(
-            '✓',
-            loc.t(
-              'settings.auto_tag.characters_supported',
-              params: {
-                'count': '${GameRoster.of(ref.watch(selectedGameProvider)).characterIds.length}',
-              },
-            ),
-            Colors.green,
-          ),
-          const SizedBox(height: 8),
-          _buildRequirement('✓', loc.t('settings.auto_tag.naming_hint'), Colors.blue),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
-              ),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.lightbulb_outline,
-                  color: Color(0xFF8B5CF6),
-                  size: 20,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    loc.t('settings.auto_tag.example'),
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey[700],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _autoTagAllMods,
-              icon: const Icon(Icons.auto_awesome, size: 18),
-              label: Text(loc.t('settings.auto_tag.run_action')),
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF8B5CF6),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            loc.t('settings.auto_tag.note'),
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.grey[500],
-              fontStyle: FontStyle.italic,
-            ),
-            textAlign: TextAlign.center,
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAutoTagRunButton(AppLocalizations loc) {
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        onPressed: _autoTagAllMods,
+        icon: const Icon(Icons.auto_awesome, size: 18),
+        label: Text(loc.t('settings.auto_tag.run_action')),
+        style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xFF8B5CF6),
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
       ),
     );
   }
@@ -1100,104 +1125,70 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
   }
 
   Widget _buildF10Section(AppLocalizations loc, bool isDarkMode) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDarkMode ? Colors.grey[850] : Colors.grey[50],
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDarkMode ? Colors.grey[700]! : Colors.grey[200]!,
+    return _featureCard(
+      isDarkMode: isDarkMode,
+      children: [
+        _featureHeader(
+          icon: Icons.keyboard,
+          gradient: const [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
+          title: loc.t('settings.auto_f10.title'),
+          isDarkMode: isDarkMode,
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(
-                  Icons.keyboard,
-                  color: Colors.white,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                loc.t('settings.auto_f10.title'),
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: isDarkMode ? Colors.white : Colors.black87,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            loc.t('settings.auto_f10.description'),
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.grey[600],
-              height: 1.5,
+        const SizedBox(height: 16),
+        _featureDescription(loc.t('settings.auto_f10.description')),
+        const SizedBox(height: 16),
+        _buildRequirement(
+          '✓',
+          loc.t('settings.auto_f10.requirements.launcher'),
+          Colors.green,
+        ),
+        const SizedBox(height: 8),
+        _buildRequirement(
+          '✓',
+          loc.t('settings.auto_f10.requirements.config'),
+          Colors.green,
+        ),
+        const SizedBox(height: 8),
+        _buildRequirement(
+          '⚡',
+          loc.t('settings.auto_f10.requirements.tools'),
+          Colors.orange,
+        ),
+        const SizedBox(height: 16),
+        // Auto F10 Status
+        _buildAutoF10Status(loc, isDarkMode),
+        const SizedBox(height: 16),
+        _buildF10Actions(loc),
+      ],
+    );
+  }
+
+  Widget _buildF10Actions(AppLocalizations loc) {
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: _installF10Dependencies,
+            icon: const Icon(Icons.download, size: 16),
+            label: Text(loc.t('settings.auto_f10.install_dependencies')),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFF0EA5E9),
+              side: const BorderSide(color: Color(0xFF0EA5E9)),
             ),
           ),
-          const SizedBox(height: 16),
-          _buildRequirement(
-            '✓',
-            loc.t('settings.auto_f10.requirements.launcher'),
-            Colors.green,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: _showF10Instructions,
+            icon: const Icon(Icons.help_outline, size: 16),
+            label: Text(loc.t('settings.auto_f10.show_instructions')),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF0EA5E9),
+            ),
           ),
-          const SizedBox(height: 8),
-          _buildRequirement(
-            '✓',
-            loc.t('settings.auto_f10.requirements.config'),
-            Colors.green,
-          ),
-          const SizedBox(height: 8),
-          _buildRequirement(
-            '⚡',
-            loc.t('settings.auto_f10.requirements.tools'),
-            Colors.orange,
-          ),
-          const SizedBox(height: 16),
-          // Auto F10 Status
-          _buildAutoF10Status(loc, isDarkMode),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _installF10Dependencies,
-                  icon: const Icon(Icons.download, size: 16),
-                  label: Text(loc.t('settings.auto_f10.install_dependencies')),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF0EA5E9),
-                    side: const BorderSide(color: Color(0xFF0EA5E9)),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: _showF10Instructions,
-                  icon: const Icon(Icons.help_outline, size: 16),
-                  label: Text(loc.t('settings.auto_f10.show_instructions')),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF0EA5E9),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -1232,19 +1223,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
 
   Widget _buildAutoF10Status(AppLocalizations loc, bool isDarkMode) {
     final autoF10Enabled = ref.watch(autoF10ReloadProvider);
-    
+    final stateColor =
+        autoF10Enabled ? const Color(0xFF10B981) : const Color(0xFFEF4444);
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: autoF10Enabled 
-            ? const Color(0xFF10B981).withValues(alpha: 0.1)
-            : const Color(0xFFEF4444).withValues(alpha: 0.1),
+        color: stateColor.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: autoF10Enabled 
-              ? const Color(0xFF10B981).withValues(alpha: 0.3)
-              : const Color(0xFFEF4444).withValues(alpha: 0.3),
-        ),
+        border: Border.all(color: stateColor.withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
@@ -1252,13 +1239,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: autoF10Enabled 
-                  ? const Color(0xFF10B981)
-                  : const Color(0xFFEF4444),
+              color: stateColor,
               borderRadius: BorderRadius.circular(20),
               boxShadow: [
                 BoxShadow(
-                  color: (autoF10Enabled ? const Color(0xFF10B981) : const Color(0xFFEF4444)).withValues(alpha: 0.4),
+                  color: stateColor.withValues(alpha: 0.4),
                   blurRadius: 8,
                   spreadRadius: 1,
                 ),
@@ -1271,32 +1256,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
             ),
           ),
           const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  loc.t('settings.auto_f10.status_title'),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: isDarkMode ? Colors.white : Colors.black87,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  autoF10Enabled 
-                      ? loc.t('settings.auto_f10.enabled')
-                      : loc.t('settings.auto_f10.disabled'),
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.grey[600],
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          Expanded(child: _buildAutoF10Label(loc, isDarkMode, autoF10Enabled)),
           Switch(
             value: autoF10Enabled,
             onChanged: (value) {
@@ -1307,6 +1267,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildAutoF10Label(
+    AppLocalizations loc,
+    bool isDarkMode,
+    bool autoF10Enabled,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          loc.t('settings.auto_f10.status_title'),
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: isDarkMode ? Colors.white : Colors.black87,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          autoF10Enabled
+              ? loc.t('settings.auto_f10.enabled')
+              : loc.t('settings.auto_f10.disabled'),
+          style: TextStyle(
+            fontSize: 13,
+            color: Colors.grey[600],
+            height: 1.4,
+          ),
+        ),
+      ],
     );
   }
 
@@ -1338,126 +1329,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  loc.t('settings.auto_f10.instructions.step1_title'),
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Text(loc.t('settings.auto_f10.instructions.step1_link')),
+                ..._buildF10SetupSteps(loc),
                 const SizedBox(height: 16),
-                Text(
-                  loc.t('settings.auto_f10.instructions.step2_title'),
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.grey[100],
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    loc.t('settings.auto_f10.instructions.step2_code'),
-                    style: const TextStyle(fontFamily: 'monospace'),
-                  ),
-                ),
+                _buildF10Warning(loc),
                 const SizedBox(height: 16),
-                Text(
-                  loc.t('settings.auto_f10.instructions.step3_title'),
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Text(loc.t('settings.auto_f10.instructions.step3_platform')),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  margin: const EdgeInsets.only(top: 4, bottom: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.grey[100],
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    loc.t('settings.auto_f10.instructions.step3_code'),
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  loc.t('settings.auto_f10.instructions.step4_title'),
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.grey[100],
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    loc.t('settings.auto_f10.instructions.step4_code'),
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.orange[50],
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.orange[200]!),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.warning_amber, color: Colors.orange[700]),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              loc.t('settings.auto_f10.instructions.warning_title'),
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: Colors.orange[900],
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              loc.t('settings.auto_f10.instructions.warning_body'),
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: Colors.orange[900],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  loc.t('settings.auto_f10.instructions.workflow_title'),
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Text(loc.t('settings.auto_f10.instructions.workflow_step1'), style: const TextStyle(fontSize: 13)),
-                Text(loc.t('settings.auto_f10.instructions.workflow_step2'), style: const TextStyle(fontSize: 13)),
-                Text(loc.t('settings.auto_f10.instructions.workflow_step3'), style: const TextStyle(fontSize: 13)),
-                Text(loc.t('settings.auto_f10.instructions.workflow_step4'), style: const TextStyle(fontSize: 13)),
-                Text(loc.t('settings.auto_f10.instructions.workflow_step5'), style: const TextStyle(fontSize: 13)),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.blue[50],
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.blue[200]!),
-                  ),
-                  child: Text(
-                    loc.t('settings.auto_f10.instructions.details_file'),
-                    style: TextStyle(color: Colors.blue[900], fontSize: 12),
-                  ),
-                ),
+                ..._buildF10Workflow(loc),
               ],
             ),
           ),
@@ -1470,6 +1346,120 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         ],
       ),
     ));
+  }
+
+  Widget _stepTitle(String text) {
+    return Text(text, style: const TextStyle(fontWeight: FontWeight.bold));
+  }
+
+  /// Grey box with something the user is meant to copy.
+  Widget _codeBox(String text, {double? fontSize, EdgeInsets? margin}) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      margin: margin,
+      decoration: BoxDecoration(
+        color: Colors.grey[100],
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(fontFamily: 'monospace', fontSize: fontSize),
+      ),
+    );
+  }
+
+  List<Widget> _buildF10SetupSteps(AppLocalizations loc) {
+    return [
+      _stepTitle(loc.t('settings.auto_f10.instructions.step1_title')),
+      const SizedBox(height: 8),
+      Text(loc.t('settings.auto_f10.instructions.step1_link')),
+      const SizedBox(height: 16),
+      _stepTitle(loc.t('settings.auto_f10.instructions.step2_title')),
+      const SizedBox(height: 8),
+      _codeBox(loc.t('settings.auto_f10.instructions.step2_code')),
+      const SizedBox(height: 16),
+      _stepTitle(loc.t('settings.auto_f10.instructions.step3_title')),
+      const SizedBox(height: 8),
+      Text(loc.t('settings.auto_f10.instructions.step3_platform')),
+      _codeBox(
+        loc.t('settings.auto_f10.instructions.step3_code'),
+        fontSize: 12,
+        margin: const EdgeInsets.only(top: 4, bottom: 8),
+      ),
+      const SizedBox(height: 16),
+      _stepTitle(loc.t('settings.auto_f10.instructions.step4_title')),
+      const SizedBox(height: 8),
+      _codeBox(
+        loc.t('settings.auto_f10.instructions.step4_code'),
+        fontSize: 11,
+      ),
+    ];
+  }
+
+  Widget _buildF10Warning(AppLocalizations loc) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.orange[50],
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.orange[200]!),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.warning_amber, color: Colors.orange[700]),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  loc.t('settings.auto_f10.instructions.warning_title'),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: Colors.orange[900],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  loc.t('settings.auto_f10.instructions.warning_body'),
+                  style: TextStyle(fontSize: 13, color: Colors.orange[900]),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static const _f10WorkflowSteps = [
+    'settings.auto_f10.instructions.workflow_step1',
+    'settings.auto_f10.instructions.workflow_step2',
+    'settings.auto_f10.instructions.workflow_step3',
+    'settings.auto_f10.instructions.workflow_step4',
+    'settings.auto_f10.instructions.workflow_step5',
+  ];
+
+  List<Widget> _buildF10Workflow(AppLocalizations loc) {
+    return [
+      _stepTitle(loc.t('settings.auto_f10.instructions.workflow_title')),
+      const SizedBox(height: 8),
+      for (final step in _f10WorkflowSteps)
+        Text(loc.t(step), style: const TextStyle(fontSize: 13)),
+      const SizedBox(height: 16),
+      Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.blue[50],
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.blue[200]!),
+        ),
+        child: Text(
+          loc.t('settings.auto_f10.instructions.details_file'),
+          style: TextStyle(color: Colors.blue[900], fontSize: 12),
+        ),
+      ),
+    ];
   }
 
   Future<void> _loadHiddenMods() async {
@@ -1595,65 +1585,63 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
             style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _copyDiagnostics,
-                icon: const Icon(Icons.copy_rounded, size: 16),
-                label: const Text('Copy last 200 lines'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _openLogFolder,
-                icon: const Icon(Icons.folder_open_rounded, size: 16),
-                label: const Text('Open log folder'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _exportBusy ? null : _exportDiagnostics,
-                icon: _exportBusy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.description_outlined, size: 16),
-                label: const Text('Export full report'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _defenderBusy ? null : _manageDefenderExclusions,
-                icon: _defenderBusy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.shield_outlined, size: 16),
-                label: const Text('Antivirus exclusions'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _repairBusy ? null : _checkAndRepairInstall,
-                icon: _repairBusy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.healing_rounded, size: 16),
-                label: const Text('Check & repair installation'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () {
-                  AppLog.info('Diagnostics: test entry from settings');
-                  setState(() {});
-                },
-                icon: const Icon(Icons.bug_report_rounded, size: 16),
-                label: const Text('Write test entry'),
-              ),
-            ],
-          ),
+          _buildDiagnosticsActions(),
         ],
       ),
+    );
+  }
+
+  static const _buttonSpinner = SizedBox(
+    width: 16,
+    height: 16,
+    child: CircularProgressIndicator(strokeWidth: 2),
+  );
+
+  Widget _buildDiagnosticsActions() {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        OutlinedButton.icon(
+          onPressed: _copyDiagnostics,
+          icon: const Icon(Icons.copy_rounded, size: 16),
+          label: const Text('Copy last 200 lines'),
+        ),
+        OutlinedButton.icon(
+          onPressed: _openLogFolder,
+          icon: const Icon(Icons.folder_open_rounded, size: 16),
+          label: const Text('Open log folder'),
+        ),
+        OutlinedButton.icon(
+          onPressed: _exportBusy ? null : _exportDiagnostics,
+          icon: _exportBusy
+              ? _buttonSpinner
+              : const Icon(Icons.description_outlined, size: 16),
+          label: const Text('Export full report'),
+        ),
+        OutlinedButton.icon(
+          onPressed: _defenderBusy ? null : _manageDefenderExclusions,
+          icon: _defenderBusy
+              ? _buttonSpinner
+              : const Icon(Icons.shield_outlined, size: 16),
+          label: const Text('Antivirus exclusions'),
+        ),
+        OutlinedButton.icon(
+          onPressed: _repairBusy ? null : _checkAndRepairInstall,
+          icon: _repairBusy
+              ? _buttonSpinner
+              : const Icon(Icons.healing_rounded, size: 16),
+          label: const Text('Check & repair installation'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () {
+            AppLog.info('Diagnostics: test entry from settings');
+            setState(() {});
+          },
+          icon: const Icon(Icons.bug_report_rounded, size: 16),
+          label: const Text('Write test entry'),
+        ),
+      ],
     );
   }
 
@@ -1955,6 +1943,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
 
   /// Names the likely cause and the exclusion, because repairing without one
   /// only buys minutes before the same files are removed again.
+  static const _monoSmall = TextStyle(fontSize: 11, fontFamily: 'monospace');
+
   Future<bool?> _confirmRepair(IntegrityReport report) {
     final mb = (report.brokenBytes / (1024 * 1024)).toStringAsFixed(1);
 
@@ -1964,51 +1954,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         title: const Text('Damaged installation'),
         content: SizedBox(
           width: 520,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '${report.broken.length} of ${report.files.length} files '
-                  'Modlinq ships are missing or altered. The mod loader is a '
-                  'DLL injector, so antivirus removes it on sight.',
-                ),
-                const SizedBox(height: 12),
-                for (final file in report.broken)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: SelectableText(
-                      '${file.state.name}: ${file.assetKey}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontFamily: 'monospace',
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Repair downloads the full release package this build came '
-                  'from and puts only these files back, after checking every '
-                  'byte against this build. Without an exclusion they will be '
-                  'deleted again within minutes.',
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Run in PowerShell as administrator first:',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                SelectableText(
-                  _exclusionCommands(),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontFamily: 'monospace',
-                  ),
-                ),
-              ],
-            ),
-          ),
+          child: SingleChildScrollView(child: _buildRepairDetails(report)),
         ),
         actions: [
           TextButton(
@@ -2027,6 +1973,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildRepairDetails(IntegrityReport report) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '${report.broken.length} of ${report.files.length} files '
+          'Modlinq ships are missing or altered. The mod loader is a '
+          'DLL injector, so antivirus removes it on sight.',
+        ),
+        const SizedBox(height: 12),
+        for (final file in report.broken)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: SelectableText(
+              '${file.state.name}: ${file.assetKey}',
+              style: _monoSmall,
+            ),
+          ),
+        const SizedBox(height: 12),
+        const Text(
+          'Repair downloads the full release package this build came '
+          'from and puts only these files back, after checking every '
+          'byte against this build. Without an exclusion they will be '
+          'deleted again within minutes.',
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Run in PowerShell as administrator first:',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 4),
+        SelectableText(_exclusionCommands(), style: _monoSmall),
+      ],
     );
   }
 
@@ -2105,10 +2088,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     List<String> paths,
     List<String> missing,
   ) {
-    final alreadySet = paths.length - missing.length;
-
-    TextStyle mono() => const TextStyle(fontSize: 11, fontFamily: 'monospace');
-
     return showDialog<_DefenderChoice>(
       context: context,
       barrierDismissible: false,
@@ -2117,69 +2096,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         content: SizedBox(
           width: 560,
           child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Why this is needed',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'The NTE mod loader is a DLL injector. Windows Defender '
-                  'removes that kind of file on sight, both from the game and '
-                  'from Modlinq\'s own folder. Without an exclusion your mods '
-                  'stop loading after the first game start, and every repair '
-                  'is undone within minutes.',
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'What stops being scanned',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 4),
-                for (final path in paths)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 3),
-                    child: SelectableText(
-                      '${missing.contains(path) ? '+ ' : '. '}$path',
-                      style: mono(),
-                    ),
-                  ),
-                if (alreadySet > 0) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    '$alreadySet of ${paths.length} already excluded.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                const Text(
-                  'Possible side effects',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  '• Nothing inside those folders is scanned any more. Real '
-                  'malware placed there would not be caught.\n'
-                  '• The game folder holds executable code, and mods you '
-                  'install land in it. Downloaded mods are therefore never '
-                  'scanned either — only install mods from sources you trust.\n'
-                  '• The change is machine-wide, not just for Modlinq.\n'
-                  '• Changing this needs administrator rights, so Windows '
-                  'will ask for confirmation.\n'
-                  '• Reversible at any time with "Remove exclusions" here, or '
-                  'in Windows Security.',
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Prefer to do it yourself? Copy the commands and run them '
-                  'in PowerShell as administrator.',
-                  style: TextStyle(fontSize: 12),
-                ),
-              ],
-            ),
+            child: _buildDefenderExplanation(paths, missing),
           ),
         ),
         actions: [
@@ -2213,6 +2130,67 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           ),
         ],
       ),
+    );
+  }
+
+  /// Why the exclusions are wanted, which folders they cover, and what the
+  /// user gives up by adding them.
+  Widget _buildDefenderExplanation(List<String> paths, List<String> missing) {
+    final alreadySet = paths.length - missing.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _stepTitle('Why this is needed'),
+        const SizedBox(height: 4),
+        const Text(
+          'The NTE mod loader is a DLL injector. Windows Defender '
+          'removes that kind of file on sight, both from the game and '
+          'from Modlinq\'s own folder. Without an exclusion your mods '
+          'stop loading after the first game start, and every repair '
+          'is undone within minutes.',
+        ),
+        const SizedBox(height: 14),
+        _stepTitle('What stops being scanned'),
+        const SizedBox(height: 4),
+        for (final path in paths)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: SelectableText(
+              '${missing.contains(path) ? '+ ' : '. '}$path',
+              style: _monoSmall,
+            ),
+          ),
+        if (alreadySet > 0) ...[
+          const SizedBox(height: 4),
+          Text(
+            '$alreadySet of ${paths.length} already excluded.',
+            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+          ),
+        ],
+        const SizedBox(height: 14),
+        _stepTitle('Possible side effects'),
+        const SizedBox(height: 4),
+        const Text(
+          '• Nothing inside those folders is scanned any more. Real '
+          'malware placed there would not be caught.\n'
+          '• The game folder holds executable code, and mods you '
+          'install land in it. Downloaded mods are therefore never '
+          'scanned either — only install mods from sources you trust.\n'
+          '• The change is machine-wide, not just for Modlinq.\n'
+          '• Changing this needs administrator rights, so Windows '
+          'will ask for confirmation.\n'
+          '• Reversible at any time with "Remove exclusions" here, or '
+          'in Windows Security.',
+        ),
+        const SizedBox(height: 14),
+        const Text(
+          'Prefer to do it yourself? Copy the commands and run them '
+          'in PowerShell as administrator.',
+          style: TextStyle(fontSize: 12),
+        ),
+      ],
     );
   }
 
@@ -2420,26 +2398,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       ),
       child: Row(
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Installed version v$appVersion',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: isDarkMode ? Colors.grey[200] : Colors.grey[800],
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _checkingUpdate ? 'Checking…' : status,
-                  style: TextStyle(fontSize: 12, color: color, height: 1.4),
-                ),
-              ],
-            ),
-          ),
+          Expanded(child: _buildVersionStatus(status, color, isDarkMode)),
           const SizedBox(width: 12),
           if (result?.hasUpdate ?? false)
             ElevatedButton.icon(
@@ -2458,6 +2417,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
             ),
         ],
       ),
+    );
+  }
+
+  Widget _buildVersionStatus(String status, Color color, bool isDarkMode) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Installed version v$appVersion',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: isDarkMode ? Colors.grey[200] : Colors.grey[800],
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          _checkingUpdate ? 'Checking…' : status,
+          style: TextStyle(fontSize: 12, color: color, height: 1.4),
+        ),
+      ],
     );
   }
 
@@ -2489,14 +2469,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
   }
 
   Future<void> _runNteLoaderAction(
-    Future<void> Function(NteLoaderService loader) action,
-  ) async {
+    _NteLoaderAction action, {
+    bool enable = false,
+    List<String> asiNames = const [],
+  }) async {
     final loader = _nteLoader;
     if (loader == null || _nteLoaderBusy) return;
 
     setState(() => _nteLoaderBusy = true);
     try {
-      await action(loader);
+      await _applyNteLoaderAction(loader, action, enable, asiNames);
     } catch (e, stack) {
       // Only ever shown in a snackbar before, so a user report arrived with
       // an error nobody could look up afterwards.
@@ -2509,6 +2491,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     } finally {
       if (mounted) setState(() => _nteLoaderBusy = false);
       _refreshNteLoader();
+    }
+  }
+
+  Future<void> _applyNteLoaderAction(
+    NteLoaderService loader,
+    _NteLoaderAction action,
+    bool enable,
+    List<String> asiNames,
+  ) async {
+    switch (action) {
+      case _NteLoaderAction.install:
+        await loader.install();
+      case _NteLoaderAction.uninstall:
+        await loader.uninstall();
+      case _NteLoaderAction.clean:
+        await loader.clean(installedAsiNames: asiNames);
+      case _NteLoaderAction.anticensor:
+        final configService = await ApiService.getConfigService();
+        await configService.setNteAnticensor(enable);
+        await loader.setBundledMod(NteBundledMod.anticensor, enable);
+      case _NteLoaderAction.hideUid:
+        final configService = await ApiService.getConfigService();
+        await configService.setNteHideUid(enable);
+        await loader.setBundledMod(NteBundledMod.hideUid, enable);
     }
   }
 
@@ -2551,9 +2557,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     if (confirmed != true) return;
 
     final asiNames = await _nteInstalledAsiNames();
-    await _runNteLoaderAction(
-      (loader) => loader.clean(installedAsiNames: asiNames),
-    );
+    await _runNteLoaderAction(_NteLoaderAction.clean, asiNames: asiNames);
   }
 
   Widget _buildNteLoaderSection(bool isDarkMode) {
@@ -2561,13 +2565,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     final status = _nteLoaderStatus;
 
     if (loader == null) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Text(
-          'Set a valid game folder to manage the mod loader.',
-          style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
-        ),
-      );
+      return _settingNote('Set a valid game folder to manage the mod loader.');
     }
 
     final installed = status?.valid ?? false;
@@ -2592,64 +2590,63 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           ),
         ),
         const SizedBox(height: 16),
-        _buildSettingRow(
-          label: 'Anticensor',
-          isDarkMode: isDarkMode,
-          trailing: Switch(
-            value: _nteAnticensor,
-            onChanged: _nteLoaderBusy
-                ? null
-                : (value) => _runNteLoaderAction(
-                    (loader) async {
-                      final configService = await ApiService.getConfigService();
-                      await configService.setNteAnticensor(value);
-                      await loader.setBundledMod(
-                        NteBundledMod.anticensor,
-                        value,
-                      );
-                    },
-                  ),
-          ),
+        _buildNteBundledSwitch(
+          'Anticensor',
+          _nteAnticensor,
+          _NteLoaderAction.anticensor,
+          isDarkMode,
         ),
         const SizedBox(height: 8),
-        _buildSettingRow(
-          label: 'Hide UID',
-          isDarkMode: isDarkMode,
-          trailing: Switch(
-            value: _nteHideUid,
-            onChanged: _nteLoaderBusy
-                ? null
-                : (value) => _runNteLoaderAction(
-                    (loader) async {
-                      final configService = await ApiService.getConfigService();
-                      await configService.setNteHideUid(value);
-                      await loader.setBundledMod(NteBundledMod.hideUid, value);
-                    },
-                  ),
-          ),
+        _buildNteBundledSwitch(
+          'Hide UID',
+          _nteHideUid,
+          _NteLoaderAction.hideUid,
+          isDarkMode,
         ),
         const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton(
-              onPressed: _nteLoaderBusy
-                  ? null
-                  : () => _runNteLoaderAction((loader) => loader.install()),
-              child: Text(installed ? 'Reinstall loader' : 'Install loader'),
-            ),
-            OutlinedButton(
-              onPressed: _nteLoaderBusy
-                  ? null
-                  : () => _runNteLoaderAction((loader) => loader.uninstall()),
-              child: const Text('Remove loader'),
-            ),
-            OutlinedButton(
-              onPressed: _nteLoaderBusy ? null : _confirmNteClean,
-              child: const Text('Clean game folder'),
-            ),
-          ],
+        _buildNteLoaderButtons(installed),
+      ],
+    );
+  }
+
+  Widget _buildNteBundledSwitch(
+    String label,
+    bool value,
+    _NteLoaderAction action,
+    bool isDarkMode,
+  ) {
+    return _buildSettingRow(
+      label: label,
+      isDarkMode: isDarkMode,
+      trailing: Switch(
+        value: value,
+        onChanged: _nteLoaderBusy
+            ? null
+            : (enable) => _runNteLoaderAction(action, enable: enable),
+      ),
+    );
+  }
+
+  Widget _buildNteLoaderButtons(bool installed) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        OutlinedButton(
+          onPressed: _nteLoaderBusy
+              ? null
+              : () => _runNteLoaderAction(_NteLoaderAction.install),
+          child: Text(installed ? 'Reinstall loader' : 'Install loader'),
+        ),
+        OutlinedButton(
+          onPressed: _nteLoaderBusy
+              ? null
+              : () => _runNteLoaderAction(_NteLoaderAction.uninstall),
+          child: const Text('Remove loader'),
+        ),
+        OutlinedButton(
+          onPressed: _nteLoaderBusy ? null : _confirmNteClean,
+          child: const Text('Clean game folder'),
         ),
       ],
     );
@@ -2813,3 +2810,5 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
 
 /// What the antivirus dialog was answered with.
 enum _DefenderChoice { add, remove }
+
+enum _NteLoaderAction { install, uninstall, clean, anticensor, hideUid }

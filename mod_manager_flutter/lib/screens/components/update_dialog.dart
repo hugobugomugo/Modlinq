@@ -137,38 +137,8 @@ class _UpdateDialogState extends State<UpdateDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (_stage == _Stage.prompt) ...[
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 260),
-                child: SingleChildScrollView(
-                  child: Text(
-                    widget.info.notes.isEmpty
-                        ? loc.t('update.no_notes', fallback: 'No release notes.')
-                        : widget.info.notes,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '${widget.info.assetName}  '
-                '(${(widget.info.assetSize / 1048576).toStringAsFixed(1)} MB)',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-            if (busy) ...[
-              Text(switch (_stage) {
-                _Stage.downloading =>
-                  loc.t('update.downloading', fallback: 'Downloading...'),
-                _Stage.verifying =>
-                  loc.t('update.verifying', fallback: 'Verifying checksum...'),
-                _ => loc.t('update.applying',
-                    fallback: 'Applying update, the app will restart...'),
-              }),
-              const SizedBox(height: 12),
-              LinearProgressIndicator(
-                value: _stage == _Stage.downloading ? _progress : null,
-              ),
-            ],
+            if (_stage == _Stage.prompt) ..._buildPrompt(context, loc),
+            if (busy) ..._buildProgress(loc),
             if (_stage == _Stage.failed)
               Text(
                 _error,
@@ -177,23 +147,65 @@ class _UpdateDialogState extends State<UpdateDialog> {
           ],
         ),
       ),
-      actions: [
-        if (_stage == _Stage.prompt) ...[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(loc.t('update.later', fallback: 'Later')),
-          ),
-          FilledButton(
-            onPressed: _run,
-            child: Text(loc.t('update.install', fallback: 'Update now')),
-          ),
-        ],
-        if (_stage == _Stage.failed)
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(loc.t('common.close', fallback: 'Close')),
-          ),
-      ],
+      actions: _buildActions(context, loc),
     );
+  }
+
+  List<Widget> _buildPrompt(BuildContext context, AppLocalizations loc) {
+    return [
+      ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 260),
+        child: SingleChildScrollView(
+          child: Text(
+            widget.info.notes.isEmpty
+                ? loc.t('update.no_notes', fallback: 'No release notes.')
+                : widget.info.notes,
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Text(
+        '${widget.info.assetName}  '
+        '(${(widget.info.assetSize / 1048576).toStringAsFixed(1)} MB)',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    ];
+  }
+
+  List<Widget> _buildProgress(AppLocalizations loc) {
+    return [
+      Text(switch (_stage) {
+        _Stage.downloading =>
+          loc.t('update.downloading', fallback: 'Downloading...'),
+        _Stage.verifying =>
+          loc.t('update.verifying', fallback: 'Verifying checksum...'),
+        _ => loc.t('update.applying',
+            fallback: 'Applying update, the app will restart...'),
+      }),
+      const SizedBox(height: 12),
+      LinearProgressIndicator(
+        value: _stage == _Stage.downloading ? _progress : null,
+      ),
+    ];
+  }
+
+  List<Widget> _buildActions(BuildContext context, AppLocalizations loc) {
+    return [
+      if (_stage == _Stage.prompt) ...[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(loc.t('update.later', fallback: 'Later')),
+        ),
+        FilledButton(
+          onPressed: _run,
+          child: Text(loc.t('update.install', fallback: 'Update now')),
+        ),
+      ],
+      if (_stage == _Stage.failed)
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(loc.t('common.close', fallback: 'Close')),
+        ),
+    ];
   }
 }

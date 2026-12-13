@@ -166,7 +166,6 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
 
   Widget _buildTile(GameModule module, GameType selected, bool isDarkMode) {
     final isActive = module.type == selected;
-    final iconPath = _icons.effectiveIconPath(module.type);
     final isFavorite = _favorites.contains(module.key);
 
     return Tooltip(
@@ -185,80 +184,8 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
                 duration: const Duration(milliseconds: 200),
                 width: 52,
                 height: 52,
-                decoration: BoxDecoration(
-                  gradient: isActive
-                      ? const LinearGradient(
-                          colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-                        )
-                      : null,
-                  color: isActive
-                      ? null
-                      : isDarkMode
-                      ? Colors.white.withValues(alpha: 0.04)
-                      : Colors.black.withValues(alpha: 0.04),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: isActive
-                        ? Colors.transparent
-                        : isDarkMode
-                        ? Colors.white.withValues(alpha: 0.06)
-                        : Colors.black.withValues(alpha: 0.05),
-                  ),
-                  boxShadow: isActive
-                      ? [
-                          BoxShadow(
-                            color: const Color(0xFF0EA5E9).withValues(alpha: 0.35),
-                            blurRadius: 14,
-                            offset: const Offset(0, 4),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: iconPath == null
-                    ? Center(
-                        child: Text(
-                          module.shortLabel,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.3,
-                            color: isActive ? Colors.white : Colors.grey[500],
-                          ),
-                        ),
-                      )
-                    // Game icons come from GameBanana at 32x32 and there is no
-                    // bigger variant, so they are drawn near their native size
-                    // with the label underneath. Stretching them over the tile
-                    // turned them to mush, and the banner is not the icon.
-                    : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Image.file(
-                            File(iconPath),
-                            width: 30,
-                            height: 30,
-                            fit: BoxFit.contain,
-                            filterQuality: FilterQuality.medium,
-                            // The path is stable per game, so the cache would
-                            // keep showing the previous icon after a change.
-                            key: ValueKey(
-                              '${module.key}-${File(iconPath).lastModifiedSync()}',
-                            ),
-                            errorBuilder: (_, _, _) =>
-                                const SizedBox(width: 30, height: 30),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            module.shortLabel,
-                            style: TextStyle(
-                              fontSize: 8,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.3,
-                              color: isActive ? Colors.white : Colors.grey[500],
-                            ),
-                          ),
-                        ],
-                      ),
+                decoration: _tileDecoration(isActive, isDarkMode),
+                child: _buildTileFace(module, isActive),
               ),
               if (isFavorite)
                 const Positioned(
@@ -270,6 +197,88 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
           ),
         ),
       ),
+    );
+  }
+
+  BoxDecoration _tileDecoration(bool isActive, bool isDarkMode) => BoxDecoration(
+    gradient: isActive
+        ? const LinearGradient(
+            colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
+          )
+        : null,
+    color: isActive
+        ? null
+        : isDarkMode
+        ? Colors.white.withValues(alpha: 0.04)
+        : Colors.black.withValues(alpha: 0.04),
+    borderRadius: BorderRadius.circular(14),
+    border: Border.all(
+      color: isActive
+          ? Colors.transparent
+          : isDarkMode
+          ? Colors.white.withValues(alpha: 0.06)
+          : Colors.black.withValues(alpha: 0.05),
+    ),
+    boxShadow: isActive
+        ? [
+            BoxShadow(
+              color: const Color(0xFF0EA5E9).withValues(alpha: 0.35),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ]
+        : null,
+  );
+
+  Widget _buildTileFace(GameModule module, bool isActive) {
+    final iconPath = _icons.effectiveIconPath(module.type);
+    final labelColor = isActive ? Colors.white : Colors.grey[500];
+
+    if (iconPath == null) {
+      return Center(
+        child: Text(
+          module.shortLabel,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.3,
+            color: labelColor,
+          ),
+        ),
+      );
+    }
+
+    // Game icons come from GameBanana at 32x32 and there is no bigger
+    // variant, so they are drawn near their native size with the label
+    // underneath. Stretching them over the tile turned them to mush, and the
+    // banner is not the icon.
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Image.file(
+          File(iconPath),
+          width: 30,
+          height: 30,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+          // The path is stable per game, so the cache would keep showing the
+          // previous icon after a change.
+          key: ValueKey(
+            '${module.key}-${File(iconPath).lastModifiedSync()}',
+          ),
+          errorBuilder: (_, _, _) => const SizedBox(width: 30, height: 30),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          module.shortLabel,
+          style: TextStyle(
+            fontSize: 8,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.3,
+            color: labelColor,
+          ),
+        ),
+      ],
     );
   }
 
@@ -306,7 +315,6 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
   }
 
   Future<void> _showTileMenu(GameModule module, Offset position) async {
-    final hasCustomIcon = _icons.hasCustomIcon(module.type);
     final isFavorite = _favorites.contains(module.key);
 
     final action = await showMenu<_RailAction>(
@@ -317,40 +325,54 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
         position.dx,
         position.dy,
       ),
-      items: [
-        PopupMenuItem(
-          value: _RailAction.pasteIcon,
-          child: const Text('Icon from clipboard'),
-        ),
-        PopupMenuItem(
-          value: _RailAction.pickIcon,
-          child: const Text('Icon from file…'),
-        ),
-        // Only offered when there is something to undo, so the menu never
-        // shows an action that would do nothing.
-        if (hasCustomIcon)
-          PopupMenuItem(
-            value: _RailAction.resetIcon,
-            child: const Text('Reset icon'),
-          ),
-        const PopupMenuDivider(),
-        PopupMenuItem(
-          value: _RailAction.toggleFavorite,
-          child: Text(isFavorite ? 'Remove from favorites' : 'Add to favorites'),
-        ),
-        PopupMenuItem(
-          value: _RailAction.category,
-          child: const Text('Change category…'),
-        ),
-        PopupMenuItem(
-          value: _RailAction.hide,
-          child: const Text('Hide game'),
-        ),
-      ],
+      items: _tileMenuItems(_icons.hasCustomIcon(module.type), isFavorite),
     );
 
     if (action == null || !mounted) return;
+    await _runTileAction(action, module, isFavorite);
+  }
 
+  List<PopupMenuEntry<_RailAction>> _tileMenuItems(
+    bool hasCustomIcon,
+    bool isFavorite,
+  ) {
+    return [
+      PopupMenuItem(
+        value: _RailAction.pasteIcon,
+        child: const Text('Icon from clipboard'),
+      ),
+      PopupMenuItem(
+        value: _RailAction.pickIcon,
+        child: const Text('Icon from file…'),
+      ),
+      // Only offered when there is something to undo, so the menu never
+      // shows an action that would do nothing.
+      if (hasCustomIcon)
+        PopupMenuItem(
+          value: _RailAction.resetIcon,
+          child: const Text('Reset icon'),
+        ),
+      const PopupMenuDivider(),
+      PopupMenuItem(
+        value: _RailAction.toggleFavorite,
+        child: Text(isFavorite ? 'Remove from favorites' : 'Add to favorites'),
+      ),
+      PopupMenuItem(
+        value: _RailAction.category,
+        child: const Text('Change category…'),
+      ),
+      PopupMenuItem(
+        value: _RailAction.hide,
+        child: const Text('Hide game'),
+      ),
+    ];
+  }
+
+  Future<void> _runTileAction(
+    _RailAction action,
+    GameModule module,
+    bool isFavorite,
+  ) async {
     switch (action) {
       case _RailAction.pasteIcon:
         await _setIconFromClipboard(module);

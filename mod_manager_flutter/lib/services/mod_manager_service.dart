@@ -647,174 +647,129 @@ class ModManagerService {
     'zhuyuan': ['zhuyuan', 'zhu yuan'],
   };
 
-  Future<String?> _detectCharacterFromName(String modName) async {
-    final normalizedName = _normalizeModName(modName);
-    try {
-      final modsPath = _configService.modsPath;
-      if (modsPath != null && modsPath.isNotEmpty) {
-        final modPath = path.join(modsPath, modName);
-        final modDir = Directory(modPath);
-      
-      if (await modDir.exists()) {
-        final iniFiles = await modDir
-            .list(recursive: true)
-            .where((entity) => 
-                entity is File && 
-                path.extension(entity.path).toLowerCase() == '.ini')
-            .cast<File>()
-            .toList();
-        
-        for (final iniFile in iniFiles) {
-          try {
-            final content = await iniFile.readAsString();
-            final charFromIni = _findCharacterInText(content.toLowerCase());
-            if (charFromIni != null) {
-              AppLog.debug('ModManager: detected "$charFromIni" from INI ${path.basename(iniFile.path)} in "$modName"');
-              return charFromIni;
-            }
-          } catch (e) {
-            // ignore unreadable files
-          }
-        }
+  /// Same as [_zzzAliases], for Wuthering Waves.
+  static const Map<String, List<String>> _wwAliases = {
+    'aalto': ['aalto'],
+    'baizhi': ['baizhi'],
+    'brant': ['brant'],
+    'calcharo': ['calcharo'],
+    'camellya': ['camellya'],
+    'cantarella': ['cantarella'],
+    'carlotta': ['carlotta'],
+    'changli': ['changli'],
+    'chixia': ['chixia'],
+    'ciaccona': ['ciaccona'],
+    'danjin': ['danjin'],
+    'encore': ['encore'],
+    'jianxin': ['jianxin'],
+    'jiyan': ['jiyan'],
+    'jinhsi': ['jinhsi'],
+    'lingyang': ['lingyang'],
+    'lumi': ['lumi'],
+    'mortefi': ['mortefi'],
+    'phoebe': ['phoebe'],
+    'roccia': ['roccia'],
+    'rover_spectro': ['rover spectro', 'roverspectro', 'spectro rover'],
+    'rover_havoc': ['rover havoc', 'roverhavoc', 'havoc rover'],
+    'sanhua': ['sanhua'],
+    'shorekeeper': ['shorekeeper'],
+    'taoqi': ['taoqi'],
+    'verina': ['verina'],
+    'xiangliyao': ['xiangliyao', 'xiangli yao'],
+    'yinlin': ['yinlin'],
+    'youhu': ['youhu'],
+    'yuanwu': ['yuanwu'],
+    'zani': ['zani'],
+    'zhezhi': ['zhezhi'],
+  };
 
-        final subdirs = await modDir
-            .list(recursive: false)
-            .where((entity) => entity is Directory)
-            .cast<Directory>()
-            .toList();
-        
-        for (final subdir in subdirs) {
-          final subdirName = _normalizeModName(path.basename(subdir.path));
-          final charFromSubdir = _findCharacterInText(subdirName);
-          if (charFromSubdir != null) {
-            AppLog.debug('ModManager: detected "$charFromSubdir" from subdir "$subdirName" in "$modName"');
-            return charFromSubdir;
-          }
-        }
-      }
+  /// Every alias as a whole-word match, compiled once, in table order: ZZZ
+  /// before WW, and "starlight billy" before "billy".
+  static final List<(String, String, RegExp)> _aliasPatterns = [
+    for (final table in [_zzzAliases, _wwAliases])
+      for (final entry in table.entries)
+        for (final alias in entry.value)
+          (
+            entry.key,
+            alias,
+            RegExp(r'\b' + RegExp.escape(alias) + r'\b', caseSensitive: false),
+          ),
+  ];
+
+  Future<String?> _detectCharacterFromName(String modName) async {
+    final fromFiles = await _detectCharacterFromFiles(modName);
+    if (fromFiles != null) return fromFiles;
+
+    final match = _matchAlias(_normalizeModName(modName));
+    if (match == null) {
+      AppLog.debug('ModManager: no character detected for "$modName"');
+      return null;
     }
+    final (charId, alias) = match;
+    AppLog.debug('ModManager: detected "$charId" (alias: "$alias") in "$modName"');
+    return charId;
+  }
+
+  /// Looks inside the mod's folder: its ini files first, then the names of
+  /// its direct subfolders.
+  Future<String?> _detectCharacterFromFiles(String modName) async {
+    final modsPath = _configService.modsPath;
+    if (modsPath == null || modsPath.isEmpty) return null;
+
+    final modDir = Directory(path.join(modsPath, modName));
+    try {
+      if (!await modDir.exists()) return null;
+      return await _characterFromIniFiles(modDir, modName) ??
+          await _characterFromSubdirs(modDir, modName);
     } catch (e) {
       AppLog.error('ModManager: error scanning mod files for "$modName": $e');
+      return null;
     }
+  }
 
-    for (final entry in _zzzAliases.entries) {
-      final charId = entry.key;
-      for (final alias in entry.value) {
-        final pattern = RegExp(r'\b' + RegExp.escape(alias) + r'\b', caseSensitive: false);
-        if (pattern.hasMatch(normalizedName)) {
-          AppLog.debug('ModManager: detected "$charId" (alias: "$alias") in "$modName"');
-          return charId;
-        }
+  Future<String?> _characterFromIniFiles(Directory modDir, String modName) async {
+    await for (final entity in modDir.list(recursive: true)) {
+      if (entity is! File) continue;
+      if (path.extension(entity.path).toLowerCase() != '.ini') continue;
+
+      final String content;
+      try {
+        content = await entity.readAsString();
+      } catch (e) {
+        continue; // unreadable or not text
+      }
+      final charId = _findCharacterInText(content);
+      if (charId != null) {
+        AppLog.debug('ModManager: detected "$charId" from INI ${path.basename(entity.path)} in "$modName"');
+        return charId;
       }
     }
-
-    // Wuthering Waves character aliases
-    final wwCharacterAliases = <String, List<String>>{
-      'aalto': ['aalto'],
-      'baizhi': ['baizhi'],
-      'brant': ['brant'],
-      'calcharo': ['calcharo'],
-      'camellya': ['camellya'],
-      'cantarella': ['cantarella'],
-      'carlotta': ['carlotta'],
-      'changli': ['changli'],
-      'chixia': ['chixia'],
-      'ciaccona': ['ciaccona'],
-      'danjin': ['danjin'],
-      'encore': ['encore'],
-      'jianxin': ['jianxin'],
-      'jiyan': ['jiyan'],
-      'jinhsi': ['jinhsi'],
-      'lingyang': ['lingyang'],
-      'lumi': ['lumi'],
-      'mortefi': ['mortefi'],
-      'phoebe': ['phoebe'],
-      'roccia': ['roccia'],
-      'rover_spectro': ['rover spectro', 'roverspectro', 'spectro rover'],
-      'rover_havoc': ['rover havoc', 'roverhavoc', 'havoc rover'],
-      'sanhua': ['sanhua'],
-      'shorekeeper': ['shorekeeper'],
-      'taoqi': ['taoqi'],
-      'verina': ['verina'],
-      'xiangliyao': ['xiangliyao', 'xiangli yao'],
-      'yinlin': ['yinlin'],
-      'youhu': ['youhu'],
-      'yuanwu': ['yuanwu'],
-      'zani': ['zani'],
-      'zhezhi': ['zhezhi'],
-    };
-
-    for (final entry in wwCharacterAliases.entries) {
-      final charId = entry.key;
-      for (final alias in entry.value) {
-        final pattern = RegExp(r'\b' + RegExp.escape(alias) + r'\b', caseSensitive: false);
-        if (pattern.hasMatch(normalizedName)) {
-          AppLog.debug('ModManager: detected WW "$charId" (alias: "$alias") in "$modName"');
-          return charId;
-        }
-      }
-    }
-
-    AppLog.debug('ModManager: no character detected for "$modName"');
     return null;
   }
 
-  String? _findCharacterInText(String text) {
-    final textLower = text.toLowerCase();
-    
-    for (final entry in _zzzAliases.entries) {
-      final charId = entry.key;
-      for (final alias in entry.value) {
-        final pattern = RegExp(r'\b' + RegExp.escape(alias) + r'\b', caseSensitive: false);
-        if (pattern.hasMatch(textLower)) return charId;
+  Future<String?> _characterFromSubdirs(Directory modDir, String modName) async {
+    await for (final entity in modDir.list(recursive: false)) {
+      if (entity is! Directory) continue;
+
+      final subdirName = _normalizeModName(path.basename(entity.path));
+      final charId = _findCharacterInText(subdirName);
+      if (charId != null) {
+        AppLog.debug('ModManager: detected "$charId" from subdir "$subdirName" in "$modName"');
+        return charId;
       }
     }
-
-    // Wuthering Waves aliases
-    const wwAliases = <String, List<String>>{
-      'aalto': ['aalto'],
-      'baizhi': ['baizhi'],
-      'brant': ['brant'],
-      'calcharo': ['calcharo'],
-      'camellya': ['camellya'],
-      'cantarella': ['cantarella'],
-      'carlotta': ['carlotta'],
-      'changli': ['changli'],
-      'chixia': ['chixia'],
-      'ciaccona': ['ciaccona'],
-      'danjin': ['danjin'],
-      'encore': ['encore'],
-      'jianxin': ['jianxin'],
-      'jiyan': ['jiyan'],
-      'jinhsi': ['jinhsi'],
-      'lingyang': ['lingyang'],
-      'lumi': ['lumi'],
-      'mortefi': ['mortefi'],
-      'phoebe': ['phoebe'],
-      'roccia': ['roccia'],
-      'rover_spectro': ['rover spectro', 'roverspectro'],
-      'rover_havoc': ['rover havoc', 'roverhavoc'],
-      'sanhua': ['sanhua'],
-      'shorekeeper': ['shorekeeper'],
-      'taoqi': ['taoqi'],
-      'verina': ['verina'],
-      'xiangliyao': ['xiangliyao', 'xiangli yao'],
-      'yinlin': ['yinlin'],
-      'youhu': ['youhu'],
-      'yuanwu': ['yuanwu'],
-      'zani': ['zani'],
-      'zhezhi': ['zhezhi'],
-    };
-
-    for (final entry in wwAliases.entries) {
-      for (final alias in entry.value) {
-        final pattern = RegExp(r'\b' + RegExp.escape(alias) + r'\b', caseSensitive: false);
-        if (pattern.hasMatch(textLower)) return entry.key;
-      }
-    }
-
     return null;
   }
+
+  /// First alias found in [text] as (character id, alias), or null.
+  (String, String)? _matchAlias(String text) {
+    for (final (charId, alias, pattern) in _aliasPatterns) {
+      if (pattern.hasMatch(text)) return (charId, alias);
+    }
+    return null;
+  }
+
+  String? _findCharacterInText(String text) => _matchAlias(text)?.$1;
 
   Future<Map<String, String>> autoTagAllMods() async {
     try {

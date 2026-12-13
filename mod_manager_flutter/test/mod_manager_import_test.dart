@@ -65,6 +65,40 @@ void main() {
     expect(Directory(p.join(copy, 'empty')).existsSync(), isTrue);
   });
 
+  group('character detection on import', () {
+    Future<String?> tagOf(String name, {Map<String, String> files = const {}}) async {
+      final source = p.join(tmp.path, 'download', name);
+      Directory(source).createSync(recursive: true);
+      for (final entry in files.entries) {
+        writeFile(p.join(source, entry.key), entry.value);
+      }
+      final (_, tags) = await manager.importMods([source]);
+      return tags[name];
+    }
+
+    test('an ini naming the agent wins over the folder name', () async {
+      final tag = await tagOf('Billy Outfit', files: {'mod.ini': '; Ellen Joe swimsuit'});
+      expect(tag, 'ellen');
+    });
+
+    test('a subfolder name is used when no ini names anyone', () async {
+      final tag = await tagOf('Outfit', files: {'Zhu Yuan/body.dds': 'dds'});
+      expect(tag, 'zhuyuan');
+    });
+
+    test('the longer alias wins over the one it contains', () async {
+      expect(await tagOf('Starlight Billy Jacket'), 'starlightbilly');
+    });
+
+    test('Wuthering Waves aliases are matched as words', () async {
+      expect(await tagOf('Spectro Rover Coat'), 'rover_spectro');
+    });
+
+    test('a name with no known agent stays untagged', () async {
+      expect(await tagOf('Generic UI Tweak'), isNull);
+    });
+  });
+
   test('a folder holding the mods folder is not copied into itself', () async {
     writeFile(p.join(modsPath, 'Existing', 'mod.ini'), 'ini');
 

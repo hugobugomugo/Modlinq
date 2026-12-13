@@ -324,14 +324,16 @@ class NteGameDetection {
   /// Walks up from [gamePath] to the prefix root that owns its `drive_c`.
   static String? _winePrefixContaining(String gamePath) {
     var current = p.normalize(gamePath);
+    final depth = p.split(current).length;
 
-    while (true) {
+    for (var i = 0; i < depth; i++) {
       final parent = p.dirname(current);
       if (parent == current) return null; // reached the filesystem root
 
       if (p.basename(current) == 'drive_c') return parent;
       current = parent;
     }
+    return null;
   }
 
   /// Reads `appmanifest_*.acf` files to find the app id whose `installdir`

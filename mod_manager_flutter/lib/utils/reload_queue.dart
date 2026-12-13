@@ -17,6 +17,10 @@ import 'cancellation_token.dart';
 /// newer request arrives, so the outgoing load can abandon its remaining work
 /// rather than making the user sit through it.
 class ReloadQueue {
+  /// Most requests replayed back to back. Nobody clicks that fast, so
+  /// reaching it means a task keeps queuing itself.
+  static const int maxReplays = 10000;
+
   bool _running = false;
   CancellationToken? _token;
   Future<void> Function(CancellationToken)? _pending;
@@ -44,7 +48,7 @@ class ReloadQueue {
     _running = true;
     try {
       var next = task;
-      while (true) {
+      for (var i = 0; i < maxReplays; i++) {
         final token = CancellationToken();
         _token = token;
 
@@ -61,6 +65,7 @@ class ReloadQueue {
         _pending = null;
         next = queued;
       }
+      throw StateError('reload queue replayed $maxReplays requests in a row');
     } finally {
       _running = false;
       _pending = null;

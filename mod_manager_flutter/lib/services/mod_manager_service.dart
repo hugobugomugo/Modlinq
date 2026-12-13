@@ -838,22 +838,28 @@ class ModManagerService {
     }
   }
 
+  /// Copies [source] into [destination]. The listing reports a symlink that
+  /// loops back up as a link instead of descending into it again.
   Future<void> _copyDirectory(Directory source, Directory destination) async {
+    if (!await source.exists()) {
+      throw FileSystemException('source folder is gone', source.path);
+    }
+    // Would keep listing its own fresh copies.
+    if (path.isWithin(source.path, destination.path)) {
+      throw FileSystemException('destination is inside source', destination.path);
+    }
     await destination.create(recursive: true);
-    
-    await for (final entity in source.list(recursive: false)) {
+
+    await for (final entity in source.list(recursive: true)) {
+      final target = path.join(
+        destination.path,
+        path.relative(entity.path, from: source.path),
+      );
       if (entity is Directory) {
-        final newDirectory = Directory(path.join(
-          destination.path,
-          path.basename(entity.path),
-        ));
-        await _copyDirectory(entity, newDirectory);
+        await Directory(target).create(recursive: true);
       } else if (entity is File) {
-        final newFile = File(path.join(
-          destination.path,
-          path.basename(entity.path),
-        ));
-        await entity.copy(newFile.path);
+        await Directory(path.dirname(target)).create(recursive: true);
+        await entity.copy(target);
       }
     }
   }

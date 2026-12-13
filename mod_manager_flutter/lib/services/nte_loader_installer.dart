@@ -211,16 +211,20 @@ class NteLoaderInstaller {
   }
 
   static bool _sameContents(File a, File b) {
-    if (a.lengthSync() != b.lengthSync()) return false;
+    final length = a.lengthSync();
+    if (length != b.lengthSync()) return false;
 
     // Chunked: the loader is 30 MB+, reading both into memory to compare them
     // is not worth it.
     const chunkSize = 1 << 20;
+    final chunks = length ~/ chunkSize + 1;
     final readerA = a.openSync();
     final readerB = b.openSync();
 
     try {
-      while (true) {
+      // One partial chunk plus the empty read that ends it. A file that grew
+      // while being read runs past this and counts as different.
+      for (var c = 0; c <= chunks; c++) {
         final chunkA = readerA.readSync(chunkSize);
         final chunkB = readerB.readSync(chunkSize);
 
@@ -231,6 +235,7 @@ class NteLoaderInstaller {
           if (chunkA[i] != chunkB[i]) return false;
         }
       }
+      return false;
     } finally {
       readerA.closeSync();
       readerB.closeSync();

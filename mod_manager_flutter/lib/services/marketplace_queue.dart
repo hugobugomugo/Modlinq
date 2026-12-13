@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'app_log.dart';
 import 'gamebanana_client.dart';
 
 enum MarketplaceJobStatus { queued, running, done, failed }
@@ -98,6 +99,10 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
 
   bool _isProcessing = false;
 
+  /// Most jobs one drain works through. Far above any real session, so
+  /// reaching it means a job never left the queued state.
+  static const int maxJobsPerDrain = 10000;
+
   MarketplaceQueue({required this.worker}) : super(const []);
 
   /// Jobs that are queued or running, oldest first.
@@ -170,15 +175,16 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
     _isProcessing = true;
 
     try {
-      while (true) {
+      for (var i = 0; i < maxJobsPerDrain; i++) {
         final next = value.firstWhere(
           (job) => job.status == MarketplaceJobStatus.queued,
           orElse: () => _noJob,
         );
-        if (identical(next, _noJob)) break;
+        if (identical(next, _noJob)) return;
 
         await _run(next);
       }
+      AppLog.error('MarketplaceQueue: stopped after $maxJobsPerDrain jobs');
     } finally {
       _isProcessing = false;
     }

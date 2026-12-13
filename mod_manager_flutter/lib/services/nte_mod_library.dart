@@ -184,15 +184,20 @@ class NteModLibrary {
   }
 
   /// Unwraps directories that contain nothing but a single subdirectory.
+  ///
+  /// Stops after [_maxWrapperDepth] levels; real archives nest a handful.
   static String _flattenedRoot(String dirPath) {
     var current = dirPath;
 
-    while (true) {
+    for (var i = 0; i < _maxWrapperDepth; i++) {
       final entries = Directory(current).listSync();
       if (entries.length != 1 || entries.first is! Directory) return current;
       current = entries.first.path;
     }
+    return current;
   }
+
+  static const int _maxWrapperDepth = 64;
 
   /// Swaps [name]'s files for those of [replacement], which disappears.
   ///

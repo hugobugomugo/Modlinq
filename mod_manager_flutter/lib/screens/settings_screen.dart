@@ -256,365 +256,431 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
 
     return Column(
       children: [
-        // Header
-        Container(
-          padding: EdgeInsets.all(AppConstants.defaultPadding * 1.5),
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardColor,
-            border: Border(
-              bottom: BorderSide(
-                color: isDarkMode ? Colors.white.withValues(alpha: 0.1) : Colors.black.withValues(alpha: 0.05),
-              ),
-            ),
-          ),
-          child: Row(
-            children: [
-              Text(
-                loc.t('settings.title'),
-                style: TextStyle(
-                  fontSize: AppConstants.headerTextSize + 4,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
+        _buildHeader(loc, isDarkMode),
         // Content
         Expanded(
           child: isLoading
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      AnimatedBuilder(
-                        animation: _loadingAnimation,
-                        builder: (context, child) {
-                          return Transform.scale(
-                            scale: 0.8 + (_loadingAnimation.value * 0.2),
-                            child: Container(
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-                                ),
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-                                    blurRadius: 20,
-                                    spreadRadius: 5,
-                                  ),
-                                ],
-                              ),
-                              child: const CircularProgressIndicator(
-                                strokeWidth: 3,
-                                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 24),
-                      AnimatedBuilder(
-                        animation: _loadingAnimation,
-                        builder: (context, child) {
-                          return Opacity(
-                            opacity: _loadingAnimation.value,
-                            child: Text(
-                              loc.t('settings.loading'),
-                              style: TextStyle(
-                                fontSize: 16,
-                                color: Colors.grey[600],
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          );
-                        },
+              ? _buildLoading(loc)
+              : _buildSettingsList(loc, isDarkMode, selectedGame),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHeader(AppLocalizations loc, bool isDarkMode) {
+    return Container(
+      padding: EdgeInsets.all(AppConstants.defaultPadding * 1.5),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        border: Border(
+          bottom: BorderSide(
+            color: isDarkMode ? Colors.white.withValues(alpha: 0.1) : Colors.black.withValues(alpha: 0.05),
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Text(
+            loc.t('settings.title'),
+            style: TextStyle(
+              fontSize: AppConstants.headerTextSize + 4,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLoading(AppLocalizations loc) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          AnimatedBuilder(
+            animation: _loadingAnimation,
+            builder: (context, child) {
+              return Transform.scale(
+                scale: 0.8 + (_loadingAnimation.value * 0.2),
+                child: Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
+                    ),
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
+                        blurRadius: 20,
+                        spreadRadius: 5,
                       ),
                     ],
                   ),
-                )
-              : AnimationLimiter(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: AnimationConfiguration.toStaggeredList(
-                        duration: const Duration(milliseconds: 375),
-                        childAnimationBuilder: (widget) => SlideAnimation(
-                          verticalOffset: 50.0,
-                          child: FadeInAnimation(child: widget),
-                        ),
-                        children: [
-                          _buildCollapsibleSection(
-                            title: GameType.zzz.displayName,
-                            subtitle: loc.t('settings.sections.paths'),
-                            isDarkMode: isDarkMode,
-                            initiallyExpanded: selectedGame == GameType.zzz,
-                            children: [
-                              _buildPathField(
-                                label: loc.t('settings.paths.mods'),
-                                hint: loc.t('settings.paths.mods_hint'),
-                                controller: _modsPathController,
-                                onBrowse: pickModsPath,
-                                isDarkMode: isDarkMode,
-                                loc: loc,
-                              ),
-                              const SizedBox(height: 16),
-                              _buildPathField(
-                                label: loc.t('settings.paths.save_mods'),
-                                hint: loc.t('settings.paths.save_mods_hint'),
-                                controller: _saveModsPathController,
-                                onBrowse: pickSaveModsPath,
-                                isDarkMode: isDarkMode,
-                                loc: loc,
-                              ),
-                              const SizedBox(height: 24),
-                              // F10 reload drives 3DMigoto through the ZZZ
-                              // launcher, so it is offered for ZZZ only.
-                              _buildSectionTitle(loc.t('settings.sections.auto_f10')),
-                              const SizedBox(height: 16),
-                              _buildF10Section(loc, isDarkMode),
-                              const SizedBox(height: 24),
-                              _buildSectionTitle('Hidden mods'),
-                              const SizedBox(height: 16),
-                              _buildHiddenMods(GameType.zzz, isDarkMode),
-                            ],
-                          ),
-                          _buildCollapsibleSection(
-                            title: GameType.wutheringWaves.displayName,
-                            subtitle: loc.t('settings.sections.paths'),
-                            isDarkMode: isDarkMode,
-                            initiallyExpanded: selectedGame == GameType.wutheringWaves,
-                            children: [
-                              _buildPathField(
-                                label: loc.t('settings.paths.mods'),
-                                hint: loc.t('settings.paths.mods_hint'),
-                                controller: _wwModsPathController,
-                                onBrowse: pickWwModsPath,
-                                isDarkMode: isDarkMode,
-                                loc: loc,
-                              ),
-                              const SizedBox(height: 16),
-                              _buildPathField(
-                                label: loc.t('settings.paths.save_mods'),
-                                hint: loc.t('settings.paths.save_mods_hint'),
-                                controller: _wwSaveModsPathController,
-                                onBrowse: pickWwSaveModsPath,
-                                isDarkMode: isDarkMode,
-                                loc: loc,
-                              ),
-                              const SizedBox(height: 24),
-                              _buildSectionTitle('Hidden mods'),
-                              const SizedBox(height: 16),
-                              _buildHiddenMods(GameType.wutheringWaves, isDarkMode),
-                            ],
-                          ),
-                          _buildCollapsibleSection(
-                            title: GameType.nte.displayName,
-                            subtitle: loc.t('settings.sections.paths'),
-                            isDarkMode: isDarkMode,
-                            initiallyExpanded: selectedGame == GameType.nte,
-                            children: [
-                              _buildPathField(
-                                label: loc.t('settings.paths.nte_game'),
-                                hint: loc.t('settings.paths.nte_game_hint'),
-                                controller: _nteGamePathController,
-                                onBrowse: pickNteGamePath,
-                                isDarkMode: isDarkMode,
-                                loc: loc,
-                              ),
-                              const SizedBox(height: 16),
-                              _buildPathField(
-                                label: loc.t('settings.paths.nte_library'),
-                                hint: loc.t('settings.paths.nte_library_hint'),
-                                controller: _nteLibraryPathController,
-                                onBrowse: pickNteLibraryPath,
-                                isDarkMode: isDarkMode,
-                                loc: loc,
-                              ),
-                              const SizedBox(height: 24),
-                              _buildNteLoaderSection(isDarkMode),
-                              const SizedBox(height: 24),
-                              _buildSectionTitle('Hidden mods'),
-                              const SizedBox(height: 16),
-                              _buildHiddenMods(GameType.nte, isDarkMode),
-                            ],
-                          ),
-                          _buildCollapsibleSection(
-                            title: GameType.deadlock.displayName,
-                            subtitle: loc.t('settings.sections.paths'),
-                            isDarkMode: isDarkMode,
-                            initiallyExpanded: selectedGame == GameType.deadlock,
-                            children: [
-                              _buildPathField(
-                                label: 'Deadlock folder',
-                                hint: r'...\steamapps\common\Deadlock',
-                                controller: _deadlockGamePathController,
-                                onBrowse: pickDeadlockGamePath,
-                                isDarkMode: isDarkMode,
-                                loc: loc,
-                              ),
-                              const SizedBox(height: 16),
-                              _buildPathField(
-                                label: 'Mod library',
-                                hint: '~/.local/share/modlinq/deadlock_mods',
-                                controller: _deadlockLibraryPathController,
-                                onBrowse: pickDeadlockLibraryPath,
-                                isDarkMode: isDarkMode,
-                                loc: loc,
-                              ),
-                              const SizedBox(height: 16),
-                              _buildDeadlockTools(isDarkMode),
-                              const SizedBox(height: 24),
-                              _buildSectionTitle('Hidden mods'),
-                              const SizedBox(height: 16),
-                              _buildHiddenMods(GameType.deadlock, isDarkMode),
-                            ],
-                          ),
-                          _buildCollapsibleSection(
-                            title: loc.t('settings.sections.general'),
-                            isDarkMode: isDarkMode,
-                            children: [
-                              _buildSectionTitle(loc.t('settings.sections.language')),
-                              const SizedBox(height: 16),
-                              _buildLanguageSelector(loc, isDarkMode),
-                              const SizedBox(height: 24),
-                              _buildSectionTitle(loc.t('settings.sections.auto_tag')),
-                              const SizedBox(height: 16),
-                              _buildAutoTagSection(loc, isDarkMode),
-                              const SizedBox(height: 24),
-                              _buildSectionTitle('Mod Settings Persistence'),
-                              const SizedBox(height: 16),
-                              _buildSettingRow(
-                                label: 'Persist settings across skin swaps',
-                                isDarkMode: isDarkMode,
-                                trailing: Switch(
-                                  value: _persistModSettings,
-                                  onChanged: (value) async {
-                                    setState(() => _persistModSettings = value);
-                                    final configService = await ApiService.getConfigService();
-                                    await configService.setPersistModSettings(value);
-                                  },
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4),
-                                child: Text(
-                                  'When enabled (default), in-game settings changed via keybinds are saved by 3DMigoto and restored when you switch back to a mod. Disable to always reset to defaults on deactivation.',
-                                  style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
-                                ),
-                              ),
-                              const SizedBox(height: 24),
-                              _buildSectionTitle('Updates'),
-                              const SizedBox(height: 16),
-                              _buildSettingRow(
-                                label: 'Receive test builds',
-                                isDarkMode: isDarkMode,
-                                trailing: Switch(
-                                  value: _testChannel,
-                                  onChanged: (value) async {
-                                    setState(() => _testChannel = value);
-                                    final configService = await ApiService.getConfigService();
-                                    await configService.setTestChannel(value);
-                                  },
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4),
-                                child: Text(
-                                  'Off by default, which means only stable releases. Enable to also receive prerelease dev builds published from the test branch. Dev builds are less tested and a stable release always supersedes them.',
-                                  style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
-                                ),
-                              ),
-                              const SizedBox(height: 20),
-                              _buildUpdateCheck(isDarkMode),
-                              const SizedBox(height: 24),
-                              _buildSectionTitle('Diagnostics'),
-                              const SizedBox(height: 16),
-                              _buildDiagnostics(isDarkMode),
-                              const SizedBox(height: 24),
-                              _buildSectionTitle('Hidden games'),
-                              const SizedBox(height: 16),
-                              _buildHiddenGames(isDarkMode),
-                              const SizedBox(height: 24),
-                              _buildSectionTitle('Uninstall'),
-                              const SizedBox(height: 16),
-                              _buildUninstall(isDarkMode),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          // Appearance Section
-                          _buildSectionTitle(loc.t('settings.sections.appearance')),
-                          const SizedBox(height: 16),
-                          _buildSettingRow(
-                            label: loc.t('settings.appearance.dark_mode'),
-                            trailing: Switch(
-                              value: isDarkMode,
-                              onChanged: (value) {
-                                ref.read(isDarkModeProvider.notifier).setValue(value);
-                              },
-                              activeThumbColor: const Color(0xFF0EA5E9),
-                            ),
-                            isDarkMode: isDarkMode,
-                          ),
-                          const SizedBox(height: 32),
-                          // Save Button
-                          SizedBox(
-                            width: double.infinity,
-                            child: FilledButton.icon(
-                              onPressed: saveConfig,
-                              icon: const Icon(Icons.save_outlined, size: 18),
-                              label: Text(loc.t('settings.actions.save_configuration')),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF0EA5E9),
-                                padding: const EdgeInsets.symmetric(vertical: 16),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          // Info Card
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0EA5E9).withValues(alpha: 0.05),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: const Color(0xFF0EA5E9).withValues(alpha: 0.1),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.info_outline,
-                                  size: 20,
-                                  color: const Color(0xFF0EA5E9),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    loc.t('settings.info.symlinks'),
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: Colors.grey[600],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  child: const CircularProgressIndicator(
+                    strokeWidth: 3,
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                   ),
                 ),
+              );
+            },
+          ),
+          const SizedBox(height: 24),
+          AnimatedBuilder(
+            animation: _loadingAnimation,
+            builder: (context, child) {
+              return Opacity(
+                opacity: _loadingAnimation.value,
+                child: Text(
+                  loc.t('settings.loading'),
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: Colors.grey[600],
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSettingsList(
+    AppLocalizations loc,
+    bool isDarkMode,
+    GameType selectedGame,
+  ) {
+    return AnimationLimiter(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: AnimationConfiguration.toStaggeredList(
+            duration: const Duration(milliseconds: 375),
+            childAnimationBuilder: (widget) => SlideAnimation(
+              verticalOffset: 50.0,
+              child: FadeInAnimation(child: widget),
+            ),
+            children: [
+              _buildZzzSection(loc, isDarkMode, selectedGame),
+              _buildWwSection(loc, isDarkMode, selectedGame),
+              _buildNteSection(loc, isDarkMode, selectedGame),
+              _buildDeadlockSection(loc, isDarkMode, selectedGame),
+              _buildGeneralSection(loc, isDarkMode),
+              const SizedBox(height: 16),
+              // Appearance Section
+              _buildSectionTitle(loc.t('settings.sections.appearance')),
+              const SizedBox(height: 16),
+              _buildSettingRow(
+                label: loc.t('settings.appearance.dark_mode'),
+                trailing: Switch(
+                  value: isDarkMode,
+                  onChanged: (value) {
+                    ref.read(isDarkModeProvider.notifier).setValue(value);
+                  },
+                  activeThumbColor: const Color(0xFF0EA5E9),
+                ),
+                isDarkMode: isDarkMode,
+              ),
+              const SizedBox(height: 32),
+              _buildSaveButton(loc),
+              const SizedBox(height: 16),
+              _buildSymlinkInfo(loc),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildZzzSection(
+    AppLocalizations loc,
+    bool isDarkMode,
+    GameType selectedGame,
+  ) {
+    return _buildCollapsibleSection(
+      title: GameType.zzz.displayName,
+      subtitle: loc.t('settings.sections.paths'),
+      isDarkMode: isDarkMode,
+      initiallyExpanded: selectedGame == GameType.zzz,
+      children: [
+        _buildPathField(
+          label: loc.t('settings.paths.mods'),
+          hint: loc.t('settings.paths.mods_hint'),
+          controller: _modsPathController,
+          onBrowse: pickModsPath,
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+        const SizedBox(height: 16),
+        _buildPathField(
+          label: loc.t('settings.paths.save_mods'),
+          hint: loc.t('settings.paths.save_mods_hint'),
+          controller: _saveModsPathController,
+          onBrowse: pickSaveModsPath,
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+        const SizedBox(height: 24),
+        // F10 reload drives 3DMigoto through the ZZZ
+        // launcher, so it is offered for ZZZ only.
+        _buildSectionTitle(loc.t('settings.sections.auto_f10')),
+        const SizedBox(height: 16),
+        _buildF10Section(loc, isDarkMode),
+        const SizedBox(height: 24),
+        _buildSectionTitle('Hidden mods'),
+        const SizedBox(height: 16),
+        _buildHiddenMods(GameType.zzz, isDarkMode),
       ],
+    );
+  }
+
+  Widget _buildWwSection(
+    AppLocalizations loc,
+    bool isDarkMode,
+    GameType selectedGame,
+  ) {
+    return _buildCollapsibleSection(
+      title: GameType.wutheringWaves.displayName,
+      subtitle: loc.t('settings.sections.paths'),
+      isDarkMode: isDarkMode,
+      initiallyExpanded: selectedGame == GameType.wutheringWaves,
+      children: [
+        _buildPathField(
+          label: loc.t('settings.paths.mods'),
+          hint: loc.t('settings.paths.mods_hint'),
+          controller: _wwModsPathController,
+          onBrowse: pickWwModsPath,
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+        const SizedBox(height: 16),
+        _buildPathField(
+          label: loc.t('settings.paths.save_mods'),
+          hint: loc.t('settings.paths.save_mods_hint'),
+          controller: _wwSaveModsPathController,
+          onBrowse: pickWwSaveModsPath,
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+        const SizedBox(height: 24),
+        _buildSectionTitle('Hidden mods'),
+        const SizedBox(height: 16),
+        _buildHiddenMods(GameType.wutheringWaves, isDarkMode),
+      ],
+    );
+  }
+
+  Widget _buildNteSection(
+    AppLocalizations loc,
+    bool isDarkMode,
+    GameType selectedGame,
+  ) {
+    return _buildCollapsibleSection(
+      title: GameType.nte.displayName,
+      subtitle: loc.t('settings.sections.paths'),
+      isDarkMode: isDarkMode,
+      initiallyExpanded: selectedGame == GameType.nte,
+      children: [
+        _buildPathField(
+          label: loc.t('settings.paths.nte_game'),
+          hint: loc.t('settings.paths.nte_game_hint'),
+          controller: _nteGamePathController,
+          onBrowse: pickNteGamePath,
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+        const SizedBox(height: 16),
+        _buildPathField(
+          label: loc.t('settings.paths.nte_library'),
+          hint: loc.t('settings.paths.nte_library_hint'),
+          controller: _nteLibraryPathController,
+          onBrowse: pickNteLibraryPath,
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+        const SizedBox(height: 24),
+        _buildNteLoaderSection(isDarkMode),
+        const SizedBox(height: 24),
+        _buildSectionTitle('Hidden mods'),
+        const SizedBox(height: 16),
+        _buildHiddenMods(GameType.nte, isDarkMode),
+      ],
+    );
+  }
+
+  Widget _buildDeadlockSection(
+    AppLocalizations loc,
+    bool isDarkMode,
+    GameType selectedGame,
+  ) {
+    return _buildCollapsibleSection(
+      title: GameType.deadlock.displayName,
+      subtitle: loc.t('settings.sections.paths'),
+      isDarkMode: isDarkMode,
+      initiallyExpanded: selectedGame == GameType.deadlock,
+      children: [
+        _buildPathField(
+          label: 'Deadlock folder',
+          hint: r'...\steamapps\common\Deadlock',
+          controller: _deadlockGamePathController,
+          onBrowse: pickDeadlockGamePath,
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+        const SizedBox(height: 16),
+        _buildPathField(
+          label: 'Mod library',
+          hint: '~/.local/share/modlinq/deadlock_mods',
+          controller: _deadlockLibraryPathController,
+          onBrowse: pickDeadlockLibraryPath,
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+        const SizedBox(height: 16),
+        _buildDeadlockTools(isDarkMode),
+        const SizedBox(height: 24),
+        _buildSectionTitle('Hidden mods'),
+        const SizedBox(height: 16),
+        _buildHiddenMods(GameType.deadlock, isDarkMode),
+      ],
+    );
+  }
+
+  Widget _buildGeneralSection(AppLocalizations loc, bool isDarkMode) {
+    return _buildCollapsibleSection(
+      title: loc.t('settings.sections.general'),
+      isDarkMode: isDarkMode,
+      children: [
+        _buildSectionTitle(loc.t('settings.sections.language')),
+        const SizedBox(height: 16),
+        _buildLanguageSelector(loc, isDarkMode),
+        const SizedBox(height: 24),
+        _buildSectionTitle(loc.t('settings.sections.auto_tag')),
+        const SizedBox(height: 16),
+        _buildAutoTagSection(loc, isDarkMode),
+        const SizedBox(height: 24),
+        _buildSectionTitle('Mod Settings Persistence'),
+        const SizedBox(height: 16),
+        _buildSettingRow(
+          label: 'Persist settings across skin swaps',
+          isDarkMode: isDarkMode,
+          trailing: Switch(
+            value: _persistModSettings,
+            onChanged: (value) async {
+              setState(() => _persistModSettings = value);
+              final configService = await ApiService.getConfigService();
+              await configService.setPersistModSettings(value);
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+        _settingNote(
+          'When enabled (default), in-game settings changed via keybinds are saved by 3DMigoto and restored when you switch back to a mod. Disable to always reset to defaults on deactivation.',
+        ),
+        const SizedBox(height: 24),
+        _buildSectionTitle('Updates'),
+        const SizedBox(height: 16),
+        _buildSettingRow(
+          label: 'Receive test builds',
+          isDarkMode: isDarkMode,
+          trailing: Switch(
+            value: _testChannel,
+            onChanged: (value) async {
+              setState(() => _testChannel = value);
+              final configService = await ApiService.getConfigService();
+              await configService.setTestChannel(value);
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+        _settingNote(
+          'Off by default, which means only stable releases. Enable to also receive prerelease dev builds published from the test branch. Dev builds are less tested and a stable release always supersedes them.',
+        ),
+        const SizedBox(height: 20),
+        ..._buildGeneralTail(isDarkMode),
+      ],
+    );
+  }
+
+  List<Widget> _buildGeneralTail(bool isDarkMode) {
+    return [
+      _buildUpdateCheck(isDarkMode),
+      const SizedBox(height: 24),
+      _buildSectionTitle('Diagnostics'),
+      const SizedBox(height: 16),
+      _buildDiagnostics(isDarkMode),
+      const SizedBox(height: 24),
+      _buildSectionTitle('Hidden games'),
+      const SizedBox(height: 16),
+      _buildHiddenGames(isDarkMode),
+      const SizedBox(height: 24),
+      _buildSectionTitle('Uninstall'),
+      const SizedBox(height: 16),
+      _buildUninstall(isDarkMode),
+    ];
+  }
+
+  /// Small grey explanation under a setting.
+  Widget _settingNote(String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
+      ),
+    );
+  }
+
+  Widget _buildSaveButton(AppLocalizations loc) {
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        onPressed: saveConfig,
+        icon: const Icon(Icons.save_outlined, size: 18),
+        label: Text(loc.t('settings.actions.save_configuration')),
+        style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xFF0EA5E9),
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSymlinkInfo(AppLocalizations loc) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0EA5E9).withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: const Color(0xFF0EA5E9).withValues(alpha: 0.1),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.info_outline,
+            size: 20,
+            color: Color(0xFF0EA5E9),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              loc.t('settings.info.symlinks'),
+              style: TextStyle(
+                fontSize: 13,
+                color: Colors.grey[600],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -836,181 +902,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
   Future<void> _autoTagAllMods() async {
     final loc = context.loc;
     setState(() => isLoading = true);
+    var dialogShown = false;
 
     try {
-      bool dialogShown = false;
       if (mounted) {
         dialogShown = true;
-        unawaited(showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) => PopScope(
-            canPop: false,
-            child: AlertDialog(
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(
-                    width: 50,
-                    height: 50,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 4,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        Color(0xFF8B5CF6),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    loc.t('settings.auto_tag.dialog_title'),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    loc.t('settings.auto_tag.dialog_message'),
-                    style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ));
+        unawaited(_showAutoTagProgress(loc));
       }
 
       final autoTags = await ApiService.autoTagAllMods();
 
       if (mounted && dialogShown) {
         Navigator.of(context).pop();
+        dialogShown = false;
       }
 
+      if (!mounted) return;
       if (autoTags.isEmpty) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(loc.t('settings.auto_tag.no_mods')),
-              backgroundColor: Colors.orange,
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(loc.t('settings.auto_tag.no_mods')),
+            backgroundColor: Colors.orange,
+            duration: const Duration(seconds: 2),
+          ),
+        );
       } else {
-        if (mounted) {
-          final tagLabel = autoTags.length == 1
-              ? loc.t('settings.auto_tag.tag_single')
-              : loc.t('settings.auto_tag.tag_plural');
-          final summaryText = loc.t(
-            'settings.auto_tag.summary',
-            params: {
-              'count': '${autoTags.length}',
-              'plural': tagLabel,
-            },
-          );
-
-          unawaited(showDialog(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: Row(
-                children: [
-                  const Icon(Icons.auto_awesome, color: Color(0xFF8B5CF6), size: 28),
-                  const SizedBox(width: 8),
-                  Text(loc.t('settings.auto_tag.success_title')),
-                ],
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    summaryText,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.label,
-                              color: Color(0xFF8B5CF6),
-                              size: 18,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              loc.t('settings.auto_tag.list_title'),
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF8B5CF6),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        ...autoTags.entries.take(5).map(
-                              (entry) => Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 2,
-                                ),
-                                child: Text(
-                                  '• ${entry.key} → ${GameRoster.of(ref.read(selectedGameProvider)).displayNameOf(entry.value)}',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ),
-                            ),
-                        if (autoTags.length > 5)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              loc.t(
-                                'mods.import.auto_tag_and_more',
-                                params: {'count': '${autoTags.length - 5}'},
-                              ),
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.grey[600],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    loc.t('settings.auto_tag.success_message'),
-                    style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-                  ),
-                ],
-              ),
-              actions: [
-                FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF8B5CF6),
-                  ),
-                  child: Text(loc.t('settings.auto_tag.ok')),
-                ),
-              ],
-            ),
-          ));
-        }
+        unawaited(_showAutoTagSummary(loc, autoTags));
       }
     } catch (e) {
+      // The progress dialog cannot be dismissed by hand, so leaving it up
+      // would lock the whole window.
+      if (mounted && dialogShown) {
+        Navigator.of(context).pop();
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -1027,6 +951,152 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         setState(() => isLoading = false);
       }
     }
+  }
+
+  Future<void> _showAutoTagProgress(AppLocalizations loc) {
+    return showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(
+                width: 50,
+                height: 50,
+                child: CircularProgressIndicator(
+                  strokeWidth: 4,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    Color(0xFF8B5CF6),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                loc.t('settings.auto_tag.dialog_title'),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                loc.t('settings.auto_tag.dialog_message'),
+                style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showAutoTagSummary(
+    AppLocalizations loc,
+    Map<String, String> autoTags,
+  ) {
+    final tagLabel = autoTags.length == 1
+        ? loc.t('settings.auto_tag.tag_single')
+        : loc.t('settings.auto_tag.tag_plural');
+    final summaryText = loc.t(
+      'settings.auto_tag.summary',
+      params: {'count': '${autoTags.length}', 'plural': tagLabel},
+    );
+
+    return showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.auto_awesome, color: Color(0xFF8B5CF6), size: 28),
+            const SizedBox(width: 8),
+            Text(loc.t('settings.auto_tag.success_title')),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              summaryText,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            _buildAutoTagList(loc, autoTags),
+            const SizedBox(height: 12),
+            Text(
+              loc.t('settings.auto_tag.success_message'),
+              style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF8B5CF6),
+            ),
+            child: Text(loc.t('settings.auto_tag.ok')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The first five tags handed out, and how many more there were.
+  Widget _buildAutoTagList(AppLocalizations loc, Map<String, String> autoTags) {
+    final roster = GameRoster.of(ref.read(selectedGameProvider));
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.label, color: Color(0xFF8B5CF6), size: 18),
+              const SizedBox(width: 6),
+              Text(
+                loc.t('settings.auto_tag.list_title'),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF8B5CF6),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final entry in autoTags.entries.take(5))
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Text(
+                '• ${entry.key} → ${roster.displayNameOf(entry.value)}',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          if (autoTags.length > 5)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                loc.t(
+                  'mods.import.auto_tag_and_more',
+                  params: {'count': '${autoTags.length - 5}'},
+                ),
+                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _buildF10Section(AppLocalizations loc, bool isDarkMode) {

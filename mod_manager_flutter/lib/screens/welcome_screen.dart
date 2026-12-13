@@ -355,36 +355,11 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0EA5E9).withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Icon(
-                Icons.language,
-                size: 64,
-                color: const Color(0xFF0EA5E9),
-              ),
-            ),
-            const SizedBox(height: 32),
-            Text(
+            ..._stepHeader(
+              Icons.language,
               loc.t('welcome.language.title'),
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                color: isDarkMode ? Colors.white : Colors.black87,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            Text(
               loc.t('welcome.language.description'),
-              style: TextStyle(
-                fontSize: 16,
-                color: Colors.grey[600],
-              ),
-              textAlign: TextAlign.center,
+              isDarkMode,
             ),
             const SizedBox(height: 48),
             AnimationLimiter(
@@ -395,80 +370,122 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
                     verticalOffset: 50.0,
                     child: FadeInAnimation(child: widget),
                   ),
-                  children: languageOptions.entries.map((entry) {
-                    final isSelected = _selectedLanguage == entry.key;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: InkWell(
-                        onTap: () {
-                          setState(() => _selectedLanguage = entry.key);
-                          ref.read(localeProvider.notifier).setValue(Locale(entry.key));
-                        },
-                        borderRadius: BorderRadius.circular(16),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 300),
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                            gradient: isSelected
-                                ? const LinearGradient(
-                                    colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-                                  )
-                                : null,
-                            color: isSelected
-                                ? null
-                                : (isDarkMode
-                                    ? const Color(0xFF1A1A1A)
-                                    : Colors.white),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: isSelected
-                                  ? Colors.transparent
-                                  : (isDarkMode
-                                      ? Colors.white.withValues(alpha: 0.1)
-                                      : Colors.black.withValues(alpha: 0.1)),
-                              width: 2,
-                            ),
-                            boxShadow: isSelected
-                                ? [
-                                    BoxShadow(
-                                      color: const Color(0xFF0EA5E9).withValues(alpha: 0.4),
-                                      blurRadius: 20,
-                                      spreadRadius: 2,
-                                    ),
-                                  ]
-                                : null,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                isSelected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                                color: isSelected ? Colors.white : Colors.grey[600],
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Text(
-                                  entry.value,
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w600,
-                                    color: isSelected
-                                        ? Colors.white
-                                        : (isDarkMode ? Colors.white : Colors.black87),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
+                  children: [
+                    for (final entry in languageOptions.entries)
+                      _buildLanguageOption(entry.key, entry.value, isDarkMode),
+                  ],
                 ),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  /// Icon tile, title and one line of explanation at the top of a step.
+  List<Widget> _stepHeader(
+    IconData icon,
+    String title,
+    String description,
+    bool isDarkMode,
+  ) {
+    return [
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0EA5E9).withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Icon(icon, size: 64, color: const Color(0xFF0EA5E9)),
+      ),
+      const SizedBox(height: 32),
+      Text(
+        title,
+        style: TextStyle(
+          fontSize: 28,
+          fontWeight: FontWeight.bold,
+          color: isDarkMode ? Colors.white : Colors.black87,
+        ),
+        textAlign: TextAlign.center,
+      ),
+      const SizedBox(height: 16),
+      Text(
+        description,
+        style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+        textAlign: TextAlign.center,
+      ),
+    ];
+  }
+
+  Widget _buildLanguageOption(String code, String name, bool isDarkMode) {
+    final isSelected = _selectedLanguage == code;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: InkWell(
+        onTap: () {
+          setState(() => _selectedLanguage = code);
+          ref.read(localeProvider.notifier).setValue(Locale(code));
+        },
+        borderRadius: BorderRadius.circular(16),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          padding: const EdgeInsets.all(20),
+          decoration: _languageOptionDecoration(isSelected, isDarkMode),
+          child: Row(
+            children: [
+              Icon(
+                isSelected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                color: isSelected ? Colors.white : Colors.grey[600],
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(
+                  name,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: isSelected
+                        ? Colors.white
+                        : (isDarkMode ? Colors.white : Colors.black87),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  BoxDecoration _languageOptionDecoration(bool isSelected, bool isDarkMode) {
+    return BoxDecoration(
+      gradient: isSelected
+          ? const LinearGradient(
+              colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
+            )
+          : null,
+      color: isSelected
+          ? null
+          : (isDarkMode ? const Color(0xFF1A1A1A) : Colors.white),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(
+        color: isSelected
+            ? Colors.transparent
+            : (isDarkMode
+                ? Colors.white.withValues(alpha: 0.1)
+                : Colors.black.withValues(alpha: 0.1)),
+        width: 2,
+      ),
+      boxShadow: isSelected
+          ? [
+              BoxShadow(
+                color: const Color(0xFF0EA5E9).withValues(alpha: 0.4),
+                blurRadius: 20,
+                spreadRadius: 2,
+              ),
+            ]
+          : null,
     );
   }
 
@@ -481,36 +498,11 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Icon(
-                  Icons.folder_special,
-                  size: 64,
-                  color: const Color(0xFF0EA5E9),
-                ),
-              ),
-              const SizedBox(height: 32),
-              Text(
+              ..._stepHeader(
+                Icons.folder_special,
                 loc.t('welcome.directories.title'),
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  color: isDarkMode ? Colors.white : Colors.black87,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 16),
-              Text(
                 loc.t('welcome.directories.description'),
-                style: TextStyle(
-                  fontSize: 16,
-                  color: Colors.grey[600],
-                ),
-                textAlign: TextAlign.center,
+                isDarkMode,
               ),
               const SizedBox(height: 16),
               Text(
@@ -519,33 +511,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 24),
-              TabBar(
-                controller: _gameTabController,
-                labelColor: const Color(0xFF0EA5E9),
-                unselectedLabelColor: Colors.grey[600],
-                indicatorColor: const Color(0xFF0EA5E9),
-                tabs: [
-                  for (final game in GameType.values)
-                    Tab(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            _isConfigured(game)
-                                ? Icons.check_circle
-                                : Icons.circle_outlined,
-                            size: 14,
-                            color: _isConfigured(game)
-                                ? Colors.green
-                                : Colors.grey[500],
-                          ),
-                          const SizedBox(width: 6),
-                          Text(game.shortLabel),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
+              _buildGameTabBar(),
               const SizedBox(height: 24),
               SizedBox(
                 height: 260,
@@ -563,6 +529,37 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
           ),
         ),
       ),
+    );
+  }
+
+  /// One tab per game, ticked once its folders are filled in.
+  Widget _buildGameTabBar() {
+    return TabBar(
+      controller: _gameTabController,
+      labelColor: const Color(0xFF0EA5E9),
+      unselectedLabelColor: Colors.grey[600],
+      indicatorColor: const Color(0xFF0EA5E9),
+      tabs: [
+        for (final game in GameType.values)
+          Tab(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  _isConfigured(game)
+                      ? Icons.check_circle
+                      : Icons.circle_outlined,
+                  size: 14,
+                  color: _isConfigured(game)
+                      ? Colors.green
+                      : Colors.grey[500],
+                ),
+                const SizedBox(width: 6),
+                Text(game.shortLabel),
+              ],
+            ),
+          ),
+      ],
     );
   }
 
@@ -586,63 +583,70 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
   }
 
   Widget _buildGameTab(GameType game, AppLocalizations loc, bool isDarkMode) {
-    if (game == GameType.deadlock) {
-      return Column(
-        children: [
-          _buildPathField(
-            label: 'Deadlock folder',
-            hint: r'...\steamapps\common\Deadlock',
-            controller: _deadlockGamePathController,
-            onBrowse: () => _pickInto(_deadlockGamePathController),
-            isDarkMode: isDarkMode,
-            loc: loc,
-          ),
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _detectDeadlockInstall,
-              icon: const Icon(Icons.search, size: 18),
-              label: Text(loc.t('welcome.directories.detect')),
-            ),
-          ),
-        ],
-      );
-    }
+    return switch (game) {
+      GameType.deadlock => _buildDeadlockTab(loc, isDarkMode),
+      GameType.nte => _buildNteTab(loc, isDarkMode),
+      GameType.zzz ||
+      GameType.wutheringWaves => _buildMigotoTab(game, loc, isDarkMode),
+    };
+  }
 
-    if (game == GameType.nte) {
-      return Column(
-        children: [
-          _buildPathField(
-            label: loc.t('welcome.directories.nte_game_label'),
-            hint: loc.t('welcome.directories.nte_game_hint'),
-            controller: _nteGamePathController,
-            onBrowse: () => _pickInto(_nteGamePathController),
-            isDarkMode: isDarkMode,
-            loc: loc,
-          ),
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _detectNteInstall,
-              icon: const Icon(Icons.search, size: 18),
-              label: Text(loc.t('welcome.directories.detect')),
-            ),
-          ),
-          const SizedBox(height: 12),
-          _buildPathField(
-            label: loc.t('welcome.directories.nte_library_label'),
-            hint: loc.t('welcome.directories.nte_library_hint'),
-            controller: _nteLibraryPathController,
-            onBrowse: () => _pickInto(_nteLibraryPathController),
-            isDarkMode: isDarkMode,
-            loc: loc,
-          ),
-        ],
-      );
-    }
+  Widget _detectButton(AppLocalizations loc, VoidCallback onPressed) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: onPressed,
+        icon: const Icon(Icons.search, size: 18),
+        label: Text(loc.t('welcome.directories.detect')),
+      ),
+    );
+  }
 
+  Widget _buildDeadlockTab(AppLocalizations loc, bool isDarkMode) {
+    return Column(
+      children: [
+        _buildPathField(
+          label: 'Deadlock folder',
+          hint: r'...\steamapps\common\Deadlock',
+          controller: _deadlockGamePathController,
+          onBrowse: () => _pickInto(_deadlockGamePathController),
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+        const SizedBox(height: 12),
+        _detectButton(loc, _detectDeadlockInstall),
+      ],
+    );
+  }
+
+  Widget _buildNteTab(AppLocalizations loc, bool isDarkMode) {
+    return Column(
+      children: [
+        _buildPathField(
+          label: loc.t('welcome.directories.nte_game_label'),
+          hint: loc.t('welcome.directories.nte_game_hint'),
+          controller: _nteGamePathController,
+          onBrowse: () => _pickInto(_nteGamePathController),
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+        const SizedBox(height: 12),
+        _detectButton(loc, _detectNteInstall),
+        const SizedBox(height: 12),
+        _buildPathField(
+          label: loc.t('welcome.directories.nte_library_label'),
+          hint: loc.t('welcome.directories.nte_library_hint'),
+          controller: _nteLibraryPathController,
+          onBrowse: () => _pickInto(_nteLibraryPathController),
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+      ],
+    );
+  }
+
+  /// ZZZ and Wuthering Waves: a 3DMigoto mods folder and a library folder.
+  Widget _buildMigotoTab(GameType game, AppLocalizations loc, bool isDarkMode) {
     final isZzz = game == GameType.zzz;
     return Column(
       children: [
@@ -838,30 +842,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
             )
           else
             const SizedBox(),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                loc.t('welcome.step_of', params: {
-                  'current': '${_currentStep + 1}',
-                  'total': '$_totalSteps',
-                }),
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Colors.grey[600],
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(width: 16),
-              TextButton(
-                onPressed: _completeSetup,
-                child: Text(
-                  loc.t('welcome.actions.skip'),
-                  style: TextStyle(color: Colors.grey[600]),
-                ),
-              ),
-            ],
-          ),
+          _buildStepCounter(loc),
           FilledButton.icon(
             onPressed: _nextStep,
             icon: Icon(_currentStep == _totalSteps - 1 ? Icons.check : Icons.arrow_forward),
@@ -880,6 +861,34 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
           ),
         ],
       ),
+    );
+  }
+
+  /// "Step n of m" with the skip link beside it.
+  Widget _buildStepCounter(AppLocalizations loc) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          loc.t('welcome.step_of', params: {
+            'current': '${_currentStep + 1}',
+            'total': '$_totalSteps',
+          }),
+          style: TextStyle(
+            fontSize: 14,
+            color: Colors.grey[600],
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(width: 16),
+        TextButton(
+          onPressed: _completeSetup,
+          child: Text(
+            loc.t('welcome.actions.skip'),
+            style: TextStyle(color: Colors.grey[600]),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
@@ -6,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../games/deadlock/deadlock_manager.dart';
 import '../models/game_type.dart';
+import '../models/nte_mod.dart';
 import '../utils/game_roster.dart';
 import '../utils/mod_name.dart';
 import '../utils/path_helper.dart';
@@ -13,6 +15,7 @@ import 'api_service.dart';
 import 'app_log.dart';
 import 'archive_service.dart';
 import 'config_service.dart';
+import 'file_download.dart';
 import 'gamebanana_client.dart';
 import 'marketplace_queue.dart';
 import 'nte_mod_manager.dart';
@@ -37,77 +40,226 @@ class MarketplaceInstaller {
     final started = DateTime.now();
     AppLog.info('Installing "${job.mod.name}" for ${job.gameKey}');
 
-    final archive = await _download(job.file, onProgress);
+    // Removed whatever happens: the system temp is RAM on most Linux setups,
+    // and an update run used to leave every archive behind in it.
+    final temp = await Directory.systemTemp.createTemp('modlinq-marketplace');
+    try {
+      final archive = await _download(job.file, temp, onProgress);
 
-    if (!await _checksumMatches(archive, job.file)) {
-      await archive.delete();
-      throw StateError('Checksum mismatch, install aborted');
+      final config = await ApiService.getConfigService();
+      final game = GameTypeX.fromKey(job.gameKey);
+
+      final replaces = job.replaces;
+      final installedName = replaces == null
+          ? await _importArchive(
+              archive,
+              game,
+              config,
+              ModName.sanitize(job.mod.name),
+            )
+          : await replaceInLibrary(
+              _fileManagerFor(game, config) ??
+                  (throw StateError('Set the game folder in settings first')),
+              archive.path,
+              replaces,
+            );
+
+      await config.setMarketplaceInstalled(
+        job.gameKey,
+        job.mod.id,
+        true,
+        name: installedName,
+      );
+
+      // An update keeps the category and preview the user already has.
+      if (replaces == null) {
+        await _applyCategory(job.mod, installedName, game, config);
+        await _savePreview(job.mod, installedName, game, config);
+      }
+
+      AppLog.info(
+        'Installed "$installedName" in '
+        '${DateTime.now().difference(started).inMilliseconds} ms',
+      );
+
+      return installedName;
+    } finally {
+      await temp.delete(recursive: true).catchError((_) => temp);
     }
-
-    final config = await ApiService.getConfigService();
-    final game = GameTypeX.fromKey(job.gameKey);
-
-    final installedName = await _importArchive(
-      archive,
-      game,
-      config,
-      ModName.sanitize(job.mod.name),
-    );
-
-    await config.setMarketplaceInstalled(
-      job.gameKey,
-      job.mod.id,
-      true,
-      name: installedName,
-    );
-    await _applyCategory(job.mod, installedName, game, config);
-    await _savePreview(job.mod, installedName, game, config);
-
-    AppLog.info(
-      'Installed "$installedName" in '
-      '${DateTime.now().difference(started).inMilliseconds} ms',
-    );
-
-    return installedName;
   }
 
+  /// Downloads [file] into [dir] in an isolate of its own (see
+  /// [downloadFile]) and checks the md5 GameBanana publishes, so a truncated
+  /// download fails here instead of producing a broken mod folder.
   Future<File> _download(
     GameBananaFile file,
+    Directory dir,
     void Function(double) onProgress,
   ) async {
-    final dir = await Directory.systemTemp.createTemp('modlinq-marketplace');
-    final target = File(p.join(dir.path, file.name));
+    // The name comes from GameBanana; it must not climb out of the folder.
+    final path = p.join(dir.path, p.basename(file.name));
+    final progress = ReceivePort();
+    progress.listen((value) => onProgress(value as double));
 
-    final request = http.Request('GET', Uri.parse(file.downloadUrl));
-    request.headers['User-Agent'] = 'modlinq-marketplace';
+    try {
+      final digest = await _fetch(file.downloadUrl, path, progress.sendPort);
 
-    final response = await _client.send(request);
-    if (response.statusCode != 200) {
-      throw http.ClientException('Download failed (${response.statusCode})');
+      final expected = file.md5;
+      if (expected != null &&
+          expected.isNotEmpty &&
+          digest.toLowerCase() != expected.toLowerCase()) {
+        throw StateError('Checksum mismatch, install aborted');
+      }
+    } finally {
+      progress.close();
     }
 
-    final total = response.contentLength ?? file.size;
-    var received = 0;
-    final sink = target.openWrite();
-
-    await for (final chunk in response.stream) {
-      received += chunk.length;
-      sink.add(chunk);
-      if (total > 0) onProgress(received / total);
-    }
-    await sink.close();
-
-    return target;
+    return File(path);
   }
 
-  /// GameBanana publishes an md5 per file; a truncated download fails here
-  /// instead of producing a broken mod folder.
-  Future<bool> _checksumMatches(File archive, GameBananaFile file) async {
-    final expected = file.md5;
-    if (expected == null || expected.isEmpty) return true;
+  /// Downloads and hashes in a fresh isolate. Static and fed only strings and
+  /// a port, so the closure cannot drag anything unsendable along.
+  static Future<String> _fetch(String url, String path, SendPort port) =>
+      Isolate.run(() async {
+        // One message per whole percent: a covered window reads them about
+        // once a second, and the result queues behind them.
+        var percent = -1;
+        await downloadFile(url, path, (value) {
+          final now = (value * 100).floor();
+          if (now == percent) return;
+          percent = now;
+          port.send(value);
+        });
+        return '${await md5.bind(File(path).openRead()).first}';
+      });
 
-    final digest = await md5.bind(archive.openRead()).first;
-    return digest.toString().toLowerCase() == expected.toLowerCase();
+  /// Puts a newer download of an installed mod in place of the old files.
+  ///
+  /// The library name stays, and with it everything keyed by it: Deadlock's
+  /// load-order slot, the category, the favourite. An enabled mod is copied
+  /// into the game again.
+  static Future<String> replaceInLibrary(
+    FileModManager manager,
+    String archivePath,
+    String name,
+  ) async {
+    final mods = manager.listMods();
+    final current = mods.where((mod) => mod.name == name).firstOrNull;
+    if (current == null) {
+      throw StateError('"$name" is no longer in the library');
+    }
+
+    final skipped = <String, String>{};
+    final imported = await manager.import(
+      [archivePath],
+      skipped: skipped,
+      nameOverride: ModName.unique(
+        '$name (update)',
+        mods.map((mod) => mod.name).toSet(),
+      ),
+    );
+    if (imported.isEmpty) {
+      throw StateError(skipped.values.firstOrNull ?? 'Nothing imported');
+    }
+    final fresh = imported.first.name;
+
+    // NTE skips a mod whose files are already in the game, so its old copy has
+    // to go first. Deadlock copies into the same slot again on enable, and
+    // disabling it there would give that slot away.
+    if (current.enabled && manager.gameType == GameType.nte) {
+      try {
+        _throwOnFailure(await manager.setEnabled(name, false));
+      } catch (_) {
+        manager.library.deleteMod(fresh);
+        rethrow;
+      }
+    }
+
+    manager.library.replaceMod(name, fresh);
+
+    if (current.enabled) {
+      _throwOnFailure(await manager.setEnabled(name, true));
+    }
+
+    return name;
+  }
+
+  static void _throwOnFailure(NteApplyResult result) {
+    if (result.errors.isNotEmpty) throw StateError(result.errors.values.first);
+    if (result.locked.isNotEmpty) {
+      throw StateError('The game has the mod open, close it and update again');
+    }
+  }
+
+  /// Archives uploaded after [installedAt], in GameBanana's order.
+  ///
+  /// More than one means variants, and which of them the user had is not
+  /// recorded, so the caller has to ask.
+  static List<GameBananaFile> newerFiles(
+    List<GameBananaFile> files,
+    DateTime installedAt,
+  ) => files
+      .where((file) => ArchiveService.isArchiveFile(file.name))
+      .where((file) => file.addedAt?.isAfter(installedAt) ?? false)
+      .toList();
+
+  /// Mods installed from the marketplace that have a newer upload.
+  ///
+  /// Pak games only: their library keeps each mod's files as they were
+  /// downloaded, so the newest file's age is the installed version.
+  static Future<
+    List<({GameBananaMod mod, List<GameBananaFile> files, String name})>
+  >
+  findUpdates(GameType game, GameBananaClient client) async {
+    final config = await ApiService.getConfigService();
+    final manager = _fileManagerFor(game, config);
+    if (manager == null) return const [];
+
+    final library = {for (final mod in manager.listMods()) mod.name: mod};
+    final installed = [
+      for (final MapEntry(key: id, value: name)
+          in config.marketplaceInstalls(game.key).entries)
+        if (int.tryParse(id) case final modId?)
+          if (library[name] case final mod? when mod.files.isNotEmpty)
+            (id: modId, mod: mod),
+    ];
+
+    final updates =
+        <({GameBananaMod mod, List<GameBananaFile> files, String name})>[];
+
+    // A handful at a time: one request per mod, and GameBanana is a free API.
+    for (var start = 0; start < installed.length; start += 6) {
+      final batch = installed.skip(start).take(6);
+      final found = await Future.wait(
+        batch.map((entry) async {
+          try {
+            final installedAt = entry.mod.files
+                .map((path) => File(path).lastModifiedSync())
+                .reduce((a, b) => a.isAfter(b) ? a : b);
+            final files = newerFiles(await client.files(entry.id), installedAt);
+            if (files.isEmpty) return null;
+
+            return (
+              mod: GameBananaMod(
+                id: entry.id,
+                name: entry.mod.name,
+                author: '',
+                profileUrl: 'https://gamebanana.com/mods/${entry.id}',
+                hasFiles: true,
+              ),
+              files: files,
+              name: entry.mod.name,
+            );
+          } catch (e) {
+            AppLog.warn('Update check failed for "${entry.mod.name}": $e');
+            return null;
+          }
+        }),
+      );
+      updates.addAll(found.nonNulls);
+    }
+
+    return updates;
   }
 
   /// Routes the archive to whichever installer the game uses.
@@ -145,7 +297,9 @@ class MarketplaceInstaller {
     }
 
     // 3DMigoto games: unpack, then hand the folders to the existing importer.
-    final extraction = await ArchiveService.extractArchive(archiveFile: archive);
+    final extraction = await ArchiveService.extractArchive(
+      archiveFile: archive,
+    );
     if (!extraction.success) {
       throw StateError(extraction.error ?? 'Archive format not supported');
     }
@@ -154,26 +308,67 @@ class MarketplaceInstaller {
     if (folders.isEmpty) throw StateError('The archive held no mod folder');
 
     final modManager = await ApiService.getModManagerService();
-    final (imported, _) = await modManager.importMods(folders);
+
+    // The library name *is* the folder name, so the staged folders are named
+    // before the import copies them in. Renaming afterwards left the
+    // uploader's folder name on the card whenever the rename failed - and the
+    // card is where the user looks for the title they clicked on.
+    final staged = desiredName == null
+        ? folders
+        : stageForLibrary(
+            folders,
+            desiredName,
+            (await modManager.scanMods()).toSet(),
+          );
+
+    final (imported, _) = await modManager.importMods(staged);
 
     if (imported.isEmpty) throw StateError('Mod was already there');
 
-    // 3DMigoto mods arrive folder by folder, so the title is applied after the
-    // fact. A failed rename is not worth losing the install over: the mod then
-    // simply keeps its folder name.
-    final installed = imported.first;
-    if (desiredName == null) return installed;
+    return imported.first;
+  }
 
-    // The mod that was just imported is in that list too, so it has to come
-    // out before the collision check: an archive whose folder already carries
-    // the store title would otherwise be renamed to "Title (2)" against
-    // itself.
-    final taken = (await modManager.scanMods()).toSet()..remove(installed);
+  /// Renames the staged folders so the import files them under [title].
+  ///
+  /// Public because this is the whole of the naming rule, and it is worth a
+  /// test of its own without a download in front of it.
+  ///
+  /// An archive holding several mod folders cannot give them all the same
+  /// name, so the first takes the title and the rest keep their own name
+  /// behind it: "Yamato Skin - Blue" next to "Yamato Skin". [taken] is the
+  /// library as it is before this install, which is what stops the title
+  /// colliding with a mod that is already there.
+  static List<String> stageForLibrary(
+    List<String> folders,
+    String title,
+    Set<String> taken,
+  ) {
+    // Moved aside rather than renamed in place, so two staged folders cannot
+    // collide with each other on the way.
+    final staging = Directory(p.join(p.dirname(folders.first), '.modlinq'))
+      ..createSync(recursive: true);
 
-    final unique = ModName.unique(desiredName, taken);
-    if (unique == installed) return installed;
+    final staged = <String>[];
 
-    return await modManager.renameMod(installed, unique) ? unique : installed;
+    for (final (index, folder) in folders.indexed) {
+      final original = p.basename(folder);
+      final wanted = index == 0 ? title : '$title - $original';
+      final name = ModName.unique(ModName.sanitize(wanted) ?? original, taken);
+      taken.add(name);
+
+      try {
+        staged.add(
+          Directory(folder).renameSync(p.join(staging.path, name)).path,
+        );
+      } catch (e) {
+        // Not worth losing an install over: the mod then keeps the folder
+        // name the uploader gave it, the way it used to.
+        AppLog.warn('Could not stage "$original" as "$name": $e');
+        staged.add(folder);
+      }
+    }
+
+    return staged;
   }
 
   /// Files the fresh mod under the character GameBanana already tagged it
@@ -251,7 +446,7 @@ class MarketplaceInstaller {
     }
   }
 
-  FileModManager? _fileManagerFor(GameType game, ConfigService config) =>
+  static FileModManager? _fileManagerFor(GameType game, ConfigService config) =>
       switch (game) {
         GameType.deadlock => DeadlockModManager.fromConfig(config),
         GameType.nte => NteModManager.fromConfig(config),

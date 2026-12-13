@@ -349,6 +349,8 @@ void main() {
           '_sDownloadUrl': 'https://gamebanana.com/dl/1823738',
           '_sMd5Checksum': '12293c0446949cb941e8f8573df0a9ee',
           '_sAnalysisResult': 'ok',
+          '_tsDateAdded': 1793656678,
+          '_sDescription': 'Dark shirt + white hair',
         },
         {
           '_sFile': 'sketchy.7z',
@@ -372,6 +374,25 @@ void main() {
       expect(files.first.md5, '12293c0446949cb941e8f8573df0a9ee');
       expect(files.first.isScanClean, isTrue);
       expect(files.last.isScanClean, isFalse);
+    });
+
+    test('carries the upload time, which is what an update compares', () async {
+      final client = GameBananaClient(
+        client: MockClient(
+          (_) async => http.Response(jsonEncode(downloadPage()), 200),
+        ),
+      );
+
+      final files = await client.files(719772);
+      final stored = GameBananaFile.fromStored(files.first.toStored());
+
+      expect(
+        files.first.addedAt,
+        DateTime.fromMillisecondsSinceEpoch(1793656678 * 1000),
+      );
+      expect(stored.addedAt, files.first.addedAt);
+      expect(stored.description, 'Dark shirt + white hair');
+      expect(files.last.addedAt, isNull);
     });
 
     test('a mod without files returns an empty list', () async {

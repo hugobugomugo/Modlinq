@@ -17,9 +17,11 @@ import 'services/api_service.dart';
 import 'core/app_version.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/components/game_rail_sidebar.dart';
+import 'screens/components/resume_queue_dialog.dart';
 import 'screens/components/update_dialog.dart';
 import 'services/app_log.dart';
 import 'services/elevated_file_copy.dart';
+import 'services/marketplace_queue_store.dart';
 import 'services/nte_loader_task.dart';
 import 'services/ui_stall_watchdog.dart';
 
@@ -282,6 +284,15 @@ class _MainScreenState extends ConsumerState<MainScreen>
         testChannel: config.testChannel,
       );
       if (mounted) ref.read(updateCheckProvider.notifier).setValue(result);
+
+      // After the update question, so two dialogs never fight over the screen
+      // on the first frame.
+      if (!mounted) return;
+      await ResumeQueueDialog.maybeShow(
+        context,
+        store: MarketplaceQueueStore(config),
+        queue: ref.read(marketplaceQueueProvider),
+      );
     });
   }
 

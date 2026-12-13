@@ -33,6 +33,7 @@ class GameBananaMod {
   final String name;
   final String author;
   final String profileUrl;
+
   /// Grid-sized art, 530px wide where GameBanana has it.
   final String? thumbnailUrl;
 
@@ -109,6 +110,44 @@ class GameBananaMod {
     );
   }
 
+  /// The mod as the app stores it, for a queue that has to survive a restart.
+  ///
+  /// Not the API's shape: that one is GameBanana's `_sName`/`_idRow` record
+  /// and only exists while a response is being parsed.
+  Map<String, dynamic> toStored() => {
+    'id': id,
+    'name': name,
+    'author': author,
+    'profileUrl': profileUrl,
+    'hasFiles': hasFiles,
+    'thumbnailUrl': thumbnailUrl,
+    'previewUrl': previewUrl,
+    'category': category,
+    'subCategory': subCategory,
+    'updatedAt': updatedAt?.millisecondsSinceEpoch,
+    'likes': likes,
+    'views': views,
+    'isAdult': isAdult,
+  };
+
+  static GameBananaMod fromStored(Map<String, dynamic> json) => GameBananaMod(
+    id: (json['id'] ?? 0) as int,
+    name: (json['name'] ?? '') as String,
+    author: (json['author'] ?? '') as String,
+    profileUrl: (json['profileUrl'] ?? '') as String,
+    hasFiles: (json['hasFiles'] ?? true) as bool,
+    thumbnailUrl: json['thumbnailUrl'] as String?,
+    previewUrl: json['previewUrl'] as String?,
+    category: json['category'] as String?,
+    subCategory: json['subCategory'] as String?,
+    updatedAt: json['updatedAt'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(json['updatedAt'] as int),
+    likes: (json['likes'] ?? 0) as int,
+    views: (json['views'] ?? 0) as int,
+    isAdult: (json['isAdult'] ?? false) as bool,
+  );
+
   /// First variant in [keys] the record actually carries.
   static String? _imageUrl(Map<String, dynamic>? image, List<String> keys) {
     if (image == null) return null;
@@ -139,15 +178,45 @@ class GameBananaFile {
   /// GameBanana's own scan verdict, `ok` when it found nothing.
   final String? analysisResult;
 
+  /// Upload time. A file newer than the library copy is an update.
+  final DateTime? addedAt;
+
+  /// The uploader's label, which is what tells variants apart.
+  final String? description;
+
   const GameBananaFile({
     required this.name,
     required this.size,
     required this.downloadUrl,
     this.md5,
     this.analysisResult,
+    this.addedAt,
+    this.description,
   });
 
   bool get isScanClean => analysisResult == null || analysisResult == 'ok';
+
+  Map<String, dynamic> toStored() => {
+    'name': name,
+    'size': size,
+    'downloadUrl': downloadUrl,
+    'md5': md5,
+    'analysisResult': analysisResult,
+    'addedAt': addedAt?.millisecondsSinceEpoch,
+    'description': description,
+  };
+
+  static GameBananaFile fromStored(Map<String, dynamic> json) => GameBananaFile(
+    name: (json['name'] ?? '') as String,
+    size: (json['size'] ?? 0) as int,
+    downloadUrl: (json['downloadUrl'] ?? '') as String,
+    md5: json['md5'] as String?,
+    analysisResult: json['analysisResult'] as String?,
+    addedAt: json['addedAt'] is int
+        ? DateTime.fromMillisecondsSinceEpoch(json['addedAt'] as int)
+        : null,
+    description: json['description'] as String?,
+  );
 
   static GameBananaFile fromJson(Map<String, dynamic> json) => GameBananaFile(
     name: (json['_sFile'] ?? '') as String,
@@ -155,6 +224,8 @@ class GameBananaFile {
     downloadUrl: (json['_sDownloadUrl'] ?? '') as String,
     md5: json['_sMd5Checksum'] as String?,
     analysisResult: json['_sAnalysisResult'] as String?,
+    addedAt: GameBananaMod._dateOf(json['_tsDateAdded']),
+    description: json['_sDescription'] as String?,
   );
 }
 

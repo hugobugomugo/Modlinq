@@ -27,6 +27,10 @@ class MarketplaceJob {
   /// Name the mod ended up with in the library, once installed.
   final String? installedAs;
 
+  /// Library name of the mod this job updates in place; null for a fresh
+  /// install.
+  final String? replaces;
+
   const MarketplaceJob({
     required this.mod,
     required this.file,
@@ -35,11 +39,29 @@ class MarketplaceJob {
     this.progress,
     this.error,
     this.installedAs,
+    this.replaces,
   });
 
   bool get isFinished =>
       status == MarketplaceJobStatus.done ||
       status == MarketplaceJobStatus.failed;
+
+  /// The job as it is written to disk, so an install interrupted by closing
+  /// the app can be offered again on the next start. Progress is not kept:
+  /// a resumed job starts its download over.
+  Map<String, dynamic> toStored() => {
+    'mod': mod.toStored(),
+    'file': file.toStored(),
+    'gameKey': gameKey,
+    'replaces': replaces,
+  };
+
+  static MarketplaceJob fromStored(Map<String, dynamic> json) => MarketplaceJob(
+    mod: GameBananaMod.fromStored(json['mod'] as Map<String, dynamic>),
+    file: GameBananaFile.fromStored(json['file'] as Map<String, dynamic>),
+    gameKey: (json['gameKey'] ?? '') as String,
+    replaces: json['replaces'] as String?,
+  );
 
   MarketplaceJob copyWith({
     MarketplaceJobStatus? status,
@@ -54,6 +76,7 @@ class MarketplaceJob {
     progress: progress ?? this.progress,
     error: error ?? this.error,
     installedAs: installedAs ?? this.installedAs,
+    replaces: replaces,
   );
 }
 
@@ -89,17 +112,53 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
   }
 
   /// Adds a job unless the same mod is already queued or running.
-  bool enqueue(GameBananaMod mod, GameBananaFile file, String gameKey) {
+  bool enqueue(
+    GameBananaMod mod,
+    GameBananaFile file,
+    String gameKey, {
+    String? replaces,
+  }) {
     final existing = jobFor(mod.id, gameKey);
     if (existing != null && !existing.isFinished) return false;
 
     value = [
       ...value.where((job) => !(job.mod.id == mod.id && job.gameKey == gameKey)),
-      MarketplaceJob(mod: mod, file: file, gameKey: gameKey),
+      MarketplaceJob(
+        mod: mod,
+        file: file,
+        gameKey: gameKey,
+        replaces: replaces,
+      ),
     ];
 
     _drain();
     return true;
+  }
+
+  /// Puts interrupted jobs back in the queue and starts working through them.
+  ///
+  /// Used on start-up, after the user says yes to picking up where the app
+  /// left off. Jobs already in the queue for the same mod and game win, so
+  /// this can never duplicate a download.
+  void restore(List<MarketplaceJob> jobs) {
+    final fresh = jobs.where((job) {
+      final existing = jobFor(job.mod.id, job.gameKey);
+      return existing == null || existing.isFinished;
+    }).toList();
+
+    if (fresh.isEmpty) return;
+
+    value = [
+      ...value.where(
+        (job) => !fresh.any(
+          (restored) =>
+              restored.mod.id == job.mod.id && restored.gameKey == job.gameKey,
+        ),
+      ),
+      ...fresh,
+    ];
+
+    _drain();
   }
 
   /// Forgets finished jobs, so the list does not grow for a whole session.
@@ -128,8 +187,18 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
   Future<void> _run(MarketplaceJob job) async {
     _update(job, job.copyWith(status: MarketplaceJobStatus.running));
 
+    // The download arrives in ~8 KB chunks, so a 200 MB archive reports
+    // progress around 25,000 times. Every report used to rebuild the whole
+    // marketplace grid, which ate the main isolate and starved the socket
+    // that was feeding it. Whole percent steps are all the UI can show.
+    var lastPercent = -1;
+
     try {
       final name = await worker(job, (progress) {
+        final percent = (progress * 100).floor();
+        if (percent == lastPercent) return;
+        lastPercent = percent;
+
         final current = jobFor(job.mod.id, job.gameKey);
         if (current == null) return;
         _update(current, current.copyWith(progress: progress));

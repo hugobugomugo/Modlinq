@@ -194,6 +194,38 @@ class NteModLibrary {
     }
   }
 
+  /// Swaps [name]'s files for those of [replacement], which disappears.
+  ///
+  /// The folder name is the mod's id, so keeping it keeps everything keyed by
+  /// it: load-order slot, category, favourite. The old preview stays when the
+  /// new files bring none. Does not touch the game folder.
+  void replaceMod(String name, String replacement) {
+    final target = p.join(rootPath, name);
+    final fresh = Directory(p.join(rootPath, replacement));
+    if (!Directory(target).existsSync()) {
+      throw StateError('"$name" is no longer in the library');
+    }
+    if (!fresh.existsSync()) {
+      throw StateError('"$replacement" is not in the library');
+    }
+
+    final oldPreview = previewImageFor(name);
+    if (oldPreview != null && previewImageFor(replacement) == null) {
+      File(oldPreview).copySync(p.join(fresh.path, p.basename(oldPreview)));
+    }
+
+    // Parked rather than deleted until the new files are in place, so a crash
+    // in between leaves both copies on disk instead of neither. A leftover from
+    // such a crash is an older copy of a mod that is still there.
+    final parkedPath = '$target.modlinq-old';
+    if (Directory(parkedPath).existsSync()) {
+      Directory(parkedPath).deleteSync(recursive: true);
+    }
+    final parked = Directory(target).renameSync(parkedPath);
+    fresh.renameSync(target);
+    parked.deleteSync(recursive: true);
+  }
+
   /// Removes a mod from the library. Does not touch the game folder.
   void deleteMod(String name) {
     final dir = Directory(p.join(rootPath, name));

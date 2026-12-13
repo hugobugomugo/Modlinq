@@ -8,6 +8,7 @@ import '../services/api_service.dart';
 import '../services/app_log.dart';
 import '../services/archive_service.dart';
 import '../services/gamebanana_client.dart';
+import '../services/marketplace_installer.dart';
 import '../services/marketplace_queue.dart';
 import '../utils/state_providers.dart';
 import 'components/mod_cover_image.dart';
@@ -46,6 +47,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   int? _categoryId;
   String _query = '';
   bool _hideAdult = false;
+  bool _hideInstalled = false;
+  bool _checkingUpdates = false;
 
   /// Resolved once, while the widget is still mounted: `ref` is unusable
   /// from dispose(), and the listener has to come off there.
@@ -76,8 +79,25 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     super.dispose();
   }
 
+  /// What the queue looks like ignoring progress, so a download does not make
+  /// the screen re-read the config a hundred times on its way to 100%.
+  String _queueSignature() => _queue.value
+      .map((job) => '${job.gameKey}/${job.mod.id}:${job.status.name}')
+      .join(',');
+
+  String _lastQueueSignature = '';
+
   Future<void> _onQueueChanged() async {
     if (!mounted) return;
+
+    final signature = _queueSignature();
+    if (signature == _lastQueueSignature) {
+      // Progress only: the tiles and the queue window read it straight off
+      // the queue, so a plain rebuild is enough.
+      setState(() {});
+      return;
+    }
+    _lastQueueSignature = signature;
 
     final config = await ApiService.getConfigService();
     if (!mounted) return;
@@ -122,6 +142,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         _isLoading = false;
       });
 
+      await _fillScreen();
+
       AppLog.info(
         'Marketplace loaded ${page.mods.length} of ${page.totalCount} mods '
         'for ${_game.key} in ${DateTime.now().difference(started).inMilliseconds} ms',
@@ -158,11 +180,30 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         _hasMore = page.hasMore;
         _isLoadingMore = false;
       });
+
+      await _fillScreen();
     } catch (e, stack) {
       AppLog.warn('Marketplace next page failed', details: '$e\n$stack');
       if (mounted) setState(() => _isLoadingMore = false);
     }
   }
+
+  /// Keeps pulling pages while the local filters leave too little on screen
+  /// to scroll with.
+  ///
+  /// "Hide installed" can empty a whole page, and without this the grid would
+  /// stop there: loading the next page is driven by scrolling, and a short
+  /// grid never scrolls.
+  Future<void> _fillScreen() async {
+    if (!mounted || !_hasMore || _isLoadingMore) return;
+    if (_visibleMods.length >= _minimumVisible) return;
+
+    await _loadMore();
+  }
+
+  /// Roughly two rows at the widest window, so there is always something to
+  /// scroll before the next page is needed.
+  static const int _minimumVisible = 14;
 
   Future<GameBananaPage> _fetchPage(int page) => _query.isEmpty
       ? _client.index(
@@ -187,6 +228,12 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     var mods = _mods;
 
     if (_hideAdult) mods = mods.where((mod) => !mod.isAdult).toList();
+
+    // Browsing for something new is the normal case, and a page of cards that
+    // all read "Installed" is noise.
+    if (_hideInstalled) {
+      mods = mods.where((mod) => !_isInstalled(mod)).toList();
+    }
 
     if (_query.isNotEmpty) {
       final category = _categoryNameOf(_categoryId);
@@ -250,6 +297,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
 
   Widget _buildHeader(bool isDarkMode) {
     final pending = _queue.pending.length;
+    final hasHistory = _queue.value.isNotEmpty;
 
     return Row(
       children: [
@@ -267,17 +315,45 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
                       color: isDarkMode ? Colors.grey[100] : Colors.grey[900],
                     ),
                   ),
-                  if (pending > 0) ...[
+                  if (hasHistory) ...[
                     const SizedBox(width: 10),
-                    Chip(
+                    ActionChip(
                       visualDensity: VisualDensity.compact,
-                      avatar: const SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
+                      onPressed: () => _showQueue(isDarkMode),
+                      tooltip: 'Show the download queue',
+                      avatar: pending > 0
+                          ? const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.history_rounded, size: 14),
                       label: Text(
-                        '$pending in queue',
+                        pending > 0 ? '$pending in queue' : 'Queue',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                  ],
+                  if (_game.caps.usesPakMods && _isConfigured) ...[
+                    const SizedBox(width: 10),
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _checkingUpdates ? null : _updateAll,
+                      tooltip:
+                          'Download newer uploads of every mod installed '
+                          'from here',
+                      avatar: _checkingUpdates
+                          ? const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(
+                              Icons.system_update_alt_rounded,
+                              size: 14,
+                            ),
+                      label: Text(
+                        _checkingUpdates ? 'Checking…' : 'Update all',
                         style: const TextStyle(fontSize: 11),
                       ),
                     ),
@@ -362,6 +438,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     final activeFilters = [
       if (_categoryId != null) _categoryNameOf(_categoryId),
       if (_hideAdult) 'no 18+',
+      if (_hideInstalled) 'not installed',
     ].whereType<String>().toList();
 
     return Row(
@@ -403,6 +480,10 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
               value: 'adult',
               child: _checkableRow('Hide 18+', _hideAdult),
             ),
+            PopupMenuItem(
+              value: 'installed',
+              child: _checkableRow('Hide installed', _hideInstalled),
+            ),
           ],
           child: _controlChip(
             icon: Icons.filter_list_rounded,
@@ -426,6 +507,13 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   void _onFilterSelected(String value) {
     if (value == 'adult') {
       setState(() => _hideAdult = !_hideAdult);
+      return;
+    }
+
+    if (value == 'installed') {
+      setState(() => _hideInstalled = !_hideInstalled);
+      // Hiding can leave the page nearly empty, which would stall paging.
+      if (_hideInstalled) _fillScreen();
       return;
     }
 
@@ -671,6 +759,169 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   /// list, so config alone is both correct and up to date.
   bool _isInstalled(GameBananaMod mod) => _installedIds.contains('${mod.id}');
 
+  /// Everything the queue is working on, or already finished this session.
+  ///
+  /// The chip in the header only says how many are left; this says which, how
+  /// far along each one is and what went wrong with the ones that failed.
+  Future<void> _showQueue(bool isDarkMode) {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: isDarkMode ? const Color(0xFF111114) : Colors.white,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 560),
+          child: ListenableBuilder(
+            listenable: _queue,
+            builder: (context, _) => _buildQueueBody(isDarkMode),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQueueBody(bool isDarkMode) {
+    final jobs = _queue.value.reversed.toList();
+    final finished = jobs.where((job) => job.isFinished).length;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 10, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Download queue',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: isDarkMode ? Colors.grey[100] : Colors.grey[900],
+                  ),
+                ),
+              ),
+              if (finished > 0)
+                TextButton(
+                  onPressed: _queue.clearFinished,
+                  child: const Text(
+                    'Clear finished',
+                    style: TextStyle(fontSize: 11),
+                  ),
+                ),
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close_rounded, size: 18),
+                tooltip: 'Close',
+              ),
+            ],
+          ),
+        ),
+        if (jobs.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
+            child: Text(
+              'Nothing queued.',
+              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+            ),
+          )
+        else
+          Flexible(
+            child: ListView.separated(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 14),
+              itemCount: jobs.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 2),
+              itemBuilder: (context, index) =>
+                  _buildQueueRow(jobs[index], isDarkMode),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildQueueRow(MarketplaceJob job, bool isDarkMode) {
+    final thumbnail = job.mod.thumbnailUrl;
+
+    return ListTile(
+      dense: true,
+      leading: SizedBox(
+        width: 54,
+        height: 34,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(5),
+          child: thumbnail == null
+              ? Container(color: Colors.black.withValues(alpha: 0.25))
+              : ModCoverImage.network(
+                  thumbnail,
+                  errorBuilder: (_, _, _) =>
+                      Container(color: Colors.black.withValues(alpha: 0.25)),
+                ),
+        ),
+      ),
+      title: Text(
+        job.mod.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: isDarkMode ? Colors.grey[200] : Colors.grey[900],
+        ),
+      ),
+      subtitle: Text(
+        _queueStatusOf(job),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 11,
+          color: job.status == MarketplaceJobStatus.failed
+              ? Colors.red[400]
+              : Colors.grey[600],
+        ),
+      ),
+      trailing: switch (job.status) {
+        MarketplaceJobStatus.running => SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(strokeWidth: 2, value: job.progress),
+        ),
+        MarketplaceJobStatus.queued => const Icon(
+          Icons.schedule_rounded,
+          size: 16,
+        ),
+        MarketplaceJobStatus.done => const Icon(
+          Icons.check_rounded,
+          size: 16,
+          color: Color(0xFF10B981),
+        ),
+        MarketplaceJobStatus.failed => IconButton(
+          onPressed: () => _retry(job),
+          icon: const Icon(Icons.refresh_rounded, size: 16),
+          tooltip: 'Retry',
+        ),
+      },
+    );
+  }
+
+  /// One line per job: which game it is for, and where it got to.
+  String _queueStatusOf(MarketplaceJob job) {
+    final game = GameRegistry.of(GameTypeX.fromKey(job.gameKey)).displayName;
+
+    return switch (job.status) {
+      MarketplaceJobStatus.queued => '$game · waiting',
+      MarketplaceJobStatus.running =>
+        job.progress == null
+            ? '$game · downloading'
+            : '$game · ${(job.progress! * 100).round()}%',
+      MarketplaceJobStatus.done =>
+        '$game · installed as "${job.installedAs ?? job.mod.name}"',
+      MarketplaceJobStatus.failed => '$game · ${job.error ?? 'failed'}',
+    };
+  }
+
   /// The mod at full size, because a grid tile cannot show either the art or
   /// the title properly.
   ///
@@ -878,9 +1129,9 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
       );
     }
 
-    if (status == MarketplaceJobStatus.failed) {
+    if (job != null && status == MarketplaceJobStatus.failed) {
       return OutlinedButton.icon(
-        onPressed: () => _enqueue(mod),
+        onPressed: () => _retry(job),
         icon: const Icon(Icons.refresh_rounded, size: 15),
         label: const Text('Retry', style: TextStyle(fontSize: 11)),
         style: OutlinedButton.styleFrom(foregroundColor: Colors.red[400]),
@@ -941,6 +1192,174 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     } catch (e) {
       _snack('$e', isError: true);
     }
+  }
+
+  /// A failed update is retried as an update; a fresh install would land next
+  /// to the old copy as "Name (2)".
+  void _retry(MarketplaceJob job) {
+    final replaces = job.replaces;
+    if (replaces == null) {
+      _enqueue(job.mod);
+      return;
+    }
+
+    _queue.enqueue(job.mod, job.file, job.gameKey, replaces: replaces);
+    setState(() {});
+  }
+
+  /// Queues a newer upload of every marketplace mod that has one.
+  ///
+  /// Old Deadlock skins broke the camera after a game update and the fix was
+  /// a newer upload of the same mod, so checking 90 mods by hand is not an
+  /// option. A mod with several new files has variants, and which one the
+  /// user had is not recorded, so those are picked in one dialog. Flagged
+  /// files are left out: each would need a confirmation of its own.
+  Future<void> _updateAll() async {
+    setState(() => _checkingUpdates = true);
+
+    try {
+      final gameKey = _game.key;
+      final updates = await MarketplaceInstaller.findUpdates(
+        _game.type,
+        _client,
+      );
+
+      final ready = <(GameBananaMod, GameBananaFile, String)>[];
+      final variants =
+          <({GameBananaMod mod, List<GameBananaFile> files, String name})>[];
+      var flagged = 0;
+
+      for (final update in updates) {
+        final clean = update.files.where((file) => file.isScanClean).toList();
+        flagged += update.files.length - clean.length;
+
+        if (clean.length == 1) {
+          ready.add((update.mod, clean.single, update.name));
+        } else if (clean.length > 1) {
+          variants.add((mod: update.mod, files: clean, name: update.name));
+        }
+      }
+
+      if (variants.isNotEmpty) {
+        final picked = await _pickVariants(variants);
+        for (final variant in variants) {
+          final file = picked[variant.name];
+          if (file != null) ready.add((variant.mod, file, variant.name));
+        }
+      }
+
+      for (final (mod, file, name) in ready) {
+        _queue.enqueue(mod, file, gameKey, replaces: name);
+      }
+
+      AppLog.info(
+        'Update check for $gameKey: ${updates.length} with newer files, '
+        '${ready.length} queued',
+        details: ready.map((r) => '${r.$3}: ${r.$2.name}').join('\n'),
+      );
+
+      final n = ready.length;
+      _snack(switch ((n, flagged)) {
+        _ when updates.isEmpty => 'Every marketplace mod is up to date',
+        (_, 0) => 'Updating $n mod${n == 1 ? '' : 's'}',
+        _ =>
+          'Updating $n mod${n == 1 ? '' : 's'}, $flagged file'
+              '${flagged == 1 ? '' : 's'} skipped: flagged by GameBanana',
+      });
+    } catch (e) {
+      _snack('Update check failed: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _checkingUpdates = false);
+    }
+  }
+
+  /// One dropdown per mod with several new files, first file preselected.
+  ///
+  /// Returns the chosen file per library name; null means skip that mod, and
+  /// cancelling skips them all.
+  Future<Map<String, GameBananaFile?>> _pickVariants(
+    List<({GameBananaMod mod, List<GameBananaFile> files, String name})>
+    variants,
+  ) async {
+    if (!mounted) return const {};
+
+    final choice = <String, GameBananaFile?>{
+      for (final variant in variants) variant.name: variant.files.first,
+    };
+
+    String labelOf(GameBananaFile file) {
+      final description = file.description?.trim() ?? '';
+      return description.isEmpty ? file.name : '$description (${file.name})';
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Pick variants to update'),
+          content: SizedBox(
+            width: 640,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                const Text(
+                  'These mods have several new files. Which variant you had is '
+                  'not recorded, so check each pick.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                for (final variant in variants) ...[
+                  Text(
+                    variant.name,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  DropdownButton<GameBananaFile?>(
+                    isExpanded: true,
+                    value: choice[variant.name],
+                    onChanged: (file) =>
+                        setDialogState(() => choice[variant.name] = file),
+                    items: [
+                      for (final file in variant.files)
+                        DropdownMenuItem(
+                          value: file,
+                          child: Text(
+                            labelOf(file),
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      const DropdownMenuItem(
+                        value: null,
+                        child: Text(
+                          'Skip this mod',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Skip these'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Update'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return confirmed == true ? choice : const {};
   }
 
   /// GameBanana scans uploads; a non-ok verdict is worth a stop, not a block.

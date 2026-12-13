@@ -1,0 +1,163 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+
+/// Connections per file. GameBanana's file caches cap each connection well
+/// below a home downlink: filecache42 gave 157 KB/s to one connection and
+/// about 550 KB/s to four at once. DMM settled on four as well.
+const int downloadSegments = 4;
+
+/// Below this one connection is done before more would have warmed up.
+const int minSegmentedSize = 8 * 1024 * 1024;
+
+/// A connection that sends nothing for this long is dropped and its range is
+/// asked for again.
+const Duration stallTimeout = Duration(seconds: 20);
+
+const int _maxReconnects = 3;
+
+/// Fetches [url] into [path], several ranges at once when the server allows.
+///
+/// Pure dart:io, so it runs in an isolate of its own. On Linux the main
+/// isolate shares its thread with GTK, and while the window is covered every
+/// frame waits about a second for the compositor: a download there moved one
+/// 8 KB chunk per frame. [onProgress] gets 0..1 when the size is known.
+Future<void> downloadFile(
+  String url,
+  String path,
+  void Function(double progress) onProgress, {
+  int segments = downloadSegments,
+  int minSegmented = minSegmentedSize,
+}) async {
+  final client = HttpClient()..userAgent = 'modlinq-marketplace';
+  final file = await File(path).open(mode: FileMode.write);
+
+  // A RandomAccessFile takes one operation at a time and has one position,
+  // so the connections queue their writes here.
+  var writes = Future<void>.value();
+  Future<void> writeAt(int position, List<int> bytes) =>
+      writes = writes.then((_) async {
+        await file.setPosition(position);
+        await file.writeFrom(bytes);
+      });
+
+  var received = 0;
+  var total = 0;
+  void count(int bytes) {
+    received += bytes;
+    if (total > 0) onProgress(received / total);
+  }
+
+  try {
+    // The first request asks for everything as a range: a server that
+    // honours ranges answers 206 with the size, one that does not sends the
+    // whole file with 200 and gets one connection.
+    final uri = Uri.parse(url);
+    final first = await _open(client, uri, 0, null);
+    if (first.statusCode == HttpStatus.ok) {
+      total = first.contentLength;
+      await _fill(client, null, first, 0, null, writeAt, count);
+      return;
+    }
+
+    total = _totalOf(first);
+    // The other ranges go to the cache node the redirects ended on, so every
+    // part comes from the same copy of the file.
+    final node = first.redirects.isEmpty
+        ? uri
+        : uri.resolveUri(first.redirects.last.location);
+    final part = (total / (total < minSegmented ? 1 : segments)).ceil();
+
+    await Future.wait(eagerError: true, [
+      _fill(client, node, first, 0, min(part, total), writeAt, count),
+      for (var start = part; start < total; start += part)
+        _fill(
+          client,
+          node,
+          null,
+          start,
+          min(start + part, total),
+          writeAt,
+          count,
+        ),
+    ]);
+  } finally {
+    await writes.catchError((_) {});
+    await file.close();
+    client.close(force: true);
+  }
+}
+
+/// Writes bytes [start] up to [end] (the whole body when null), reconnecting
+/// from where it stopped when a ranged connection drops or stalls.
+Future<void> _fill(
+  HttpClient client,
+  Uri? node,
+  HttpClientResponse? response,
+  int start,
+  int? end,
+  Future<void> Function(int position, List<int> bytes) writeAt,
+  void Function(int bytes) count,
+) async {
+  var position = start;
+  for (var attempt = 0; ; attempt++) {
+    try {
+      response ??= await _open(client, node!, position, end! - 1);
+      await for (final chunk in response.timeout(stallTimeout)) {
+        final bytes = end != null && chunk.length > end - position
+            ? chunk.sublist(0, end - position)
+            : chunk;
+        await writeAt(position, bytes);
+        position += bytes.length;
+        count(bytes.length);
+        // Leaving the loop drops the rest of an open-ended first response.
+        if (position == end) break;
+      }
+      if (end == null || position == end) return;
+      throw HttpException('Connection closed at byte $position of $end');
+    } on Exception catch (e) {
+      // Only a ranged part can pick up where it stopped, and a disk error
+      // would only fail again.
+      if (e is FileSystemException || node == null || end == null) rethrow;
+      if (attempt >= _maxReconnects) rethrow;
+      response = null;
+    }
+  }
+}
+
+/// Sends a GET for bytes [from] to [to] (to the end when null).
+///
+/// Anything but the range asked for is an error, except a plain 200 for an
+/// open-ended request from the start: a server without ranges sends that.
+Future<HttpClientResponse> _open(
+  HttpClient client,
+  Uri uri,
+  int from,
+  int? to,
+) async {
+  final request = await client.getUrl(uri);
+  request.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-${to ?? ''}');
+  final response = await request.close();
+
+  final whole = response.statusCode == HttpStatus.ok && from == 0 && to == null;
+  final ranged =
+      response.statusCode == HttpStatus.partialContent &&
+      (response.headers.value(HttpHeaders.contentRangeHeader) ?? '').startsWith(
+        'bytes $from-',
+      );
+  if (whole || ranged) return response;
+
+  // Cancelling closes the connection instead of reading a body nobody wants.
+  await response.listen(null).cancel();
+  throw HttpException('Download failed (${response.statusCode})', uri: uri);
+}
+
+/// The full size from a 206's `Content-Range: bytes 0-N/TOTAL`.
+int _totalOf(HttpClientResponse response) {
+  final range = response.headers.value(HttpHeaders.contentRangeHeader)!;
+  final total = int.tryParse(range.substring(range.indexOf('/') + 1));
+  if (total == null || total <= 0) {
+    throw HttpException('Download failed (no size in "$range")');
+  }
+  return total;
+}

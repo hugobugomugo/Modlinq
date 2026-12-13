@@ -298,6 +298,21 @@ class ConfigService {
     return _writeMarketplaceInstalls(gameKey, installs);
   }
 
+  /// Installs that were still queued or running when the app was closed.
+  ///
+  /// Each entry is one encoded [MarketplaceJob]. Kept so the next start can
+  /// offer to pick them up instead of silently dropping a download.
+  List<String> get interruptedInstalls =>
+      _prefs.getStringList('marketplace_queue') ?? const [];
+
+  Future<bool> setInterruptedInstalls(List<String> jobs) async {
+    try {
+      return await _prefs.setStringList('marketplace_queue', jobs);
+    } catch (e) {
+      return false;
+    }
+  }
+
   /// Mods the user does not want to see, per game.
   ///
   /// Hiding is display-only: an installed mod stays installed, so the list can

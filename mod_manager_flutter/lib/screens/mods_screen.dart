@@ -10,6 +10,7 @@ import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/constants.dart';
 import '../models/character_info.dart';
 import '../models/keybind_info.dart';
@@ -298,6 +299,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
     if (sync.locked.isNotEmpty) {
       _showSnack(loc.t('nte.mods.locked'), isError: true);
+    }
+
+    if (sync.errors.isNotEmpty) {
+      _showSnack(sync.errors.values.first, isError: true);
     }
 
     // A game patch takes the loader with it and leaves the mods in place, so
@@ -1397,6 +1402,35 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     );
   }
 
+  /// The GameBanana page the mod was installed from, or null when it did not
+  /// come from the marketplace.
+  ///
+  /// The install record is the only link back: a mod folder keeps no trace of
+  /// where it came from, so a hand-dropped mod simply has no page to open.
+  /// Read straight from the config because it is already in memory, which
+  /// lets the context menu decide synchronously whether to offer the item.
+  Uri? _storePageFor(ModInfo mod) {
+    final config = _cachedConfigService;
+    if (config == null) return null;
+
+    final installs = config.marketplaceInstalls(
+      ref.read(selectedGameProvider).key,
+    );
+
+    for (final entry in installs.entries) {
+      if (entry.value == mod.id) {
+        return Uri.parse('https://gamebanana.com/mods/${entry.key}');
+      }
+    }
+
+    return null;
+  }
+
+  Future<void> _openStorePage(Uri page) async {
+    final opened = await launchUrl(page, mode: LaunchMode.externalApplication);
+    if (!opened) _showSnack('Could not open the browser', isError: true);
+  }
+
   /// Keeps that link pointing at the mod after it is renamed.
   Future<void> _followMarketplaceRename(String oldName, String newName) async {
     final config = await ApiService.getConfigService();
@@ -1928,6 +1962,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   }
 
   void _showContextMenu(BuildContext context, ModInfo mod, Offset position) {
+    final storePage = _storePageFor(mod);
+
     showMenu(
       context: context,
       position: RelativeRect.fromLTRB(
@@ -2027,6 +2063,19 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
             Future.delayed(Duration.zero, () => _toggleFavorite(mod));
           },
         ),
+        if (storePage != null)
+          PopupMenuItem(
+            child: const Row(
+              children: [
+                Icon(Icons.open_in_new_rounded, size: 18),
+                SizedBox(width: 8),
+                Text('GameBanana page'),
+              ],
+            ),
+            onTap: () {
+              Future.delayed(Duration.zero, () => _openStorePage(storePage));
+            },
+          ),
         PopupMenuItem(
           child: Row(
             children: [

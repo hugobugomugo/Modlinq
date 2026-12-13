@@ -6,6 +6,7 @@ import '../services/api_service.dart';
 import '../services/mod_manager_service.dart';
 import '../services/marketplace_installer.dart';
 import '../services/marketplace_queue.dart';
+import '../services/marketplace_queue_store.dart';
 import '../services/update_service.dart';
 
 export '../models/game_type.dart';
@@ -227,6 +228,21 @@ final updateCheckProvider =
 final marketplaceQueueProvider = Provider<MarketplaceQueue>((ref) {
   final installer = MarketplaceInstaller();
   final queue = MarketplaceQueue(worker: installer.install);
+
+  // Keep the outstanding jobs on disk so closing the app mid-download leaves
+  // something to offer on the next start. Progress ticks fire this listener
+  // many times a second, so only a change in *which* jobs are outstanding is
+  // worth a write.
+  var signature = '';
+  queue.addListener(() async {
+    final pending = queue.pending;
+    final next = MarketplaceQueueStore.signatureOf(pending);
+    if (next == signature) return;
+
+    signature = next;
+    final config = await ApiService.getConfigService();
+    await MarketplaceQueueStore(config).write(pending);
+  });
 
   ref.onDispose(queue.dispose);
   return queue;

@@ -77,6 +77,50 @@ void main() {
     });
   });
 
+  group('replaceMod', () {
+    test('swaps the files and keeps the name', () {
+      addMod('Skin', ['old_dir.vpk']);
+      addMod('Skin (update)', ['new_dir.vpk']);
+
+      library.replaceMod('Skin', 'Skin (update)');
+
+      expect(
+        library.findMod('Skin')!.files.map(p.basename),
+        ['new_dir.vpk'],
+      );
+      expect(library.findMod('Skin (update)'), isNull);
+      expect(library.listMods().map((m) => m.name), ['Skin']);
+    });
+
+    test('keeps the old preview when the new files bring none', () {
+      addMod('Skin', ['old_dir.vpk', 'preview.jpg']);
+      addMod('Skin (update)', ['new_dir.vpk']);
+
+      library.replaceMod('Skin', 'Skin (update)');
+
+      expect(p.basename(library.previewImageFor('Skin')!), 'preview.jpg');
+    });
+
+    test('the new preview wins when there is one', () {
+      addMod('Skin', ['old_dir.vpk', 'preview.jpg']);
+      addMod('Skin (update)', ['new_dir.vpk', 'cover.png']);
+
+      library.replaceMod('Skin', 'Skin (update)');
+
+      expect(p.basename(library.previewImageFor('Skin')!), 'cover.png');
+    });
+
+    test('a missing mod is refused and nothing moves', () {
+      addMod('Skin (update)', ['new_dir.vpk']);
+
+      expect(
+        () => library.replaceMod('Ghost', 'Skin (update)'),
+        throwsStateError,
+      );
+      expect(library.findMod('Skin (update)'), isNotNull);
+    });
+  });
+
   group('preview images', () {
     test('returns null when the mod has no preview', () {
       addMod('Plain', ['a.pak']);

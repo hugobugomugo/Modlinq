@@ -275,10 +275,26 @@ class ArchiveService {
     return null;
   }
 
+  /// Folder names the library hides when it scans, so importing them only
+  /// creates clutter nobody can see.
+  ///
+  /// `__MACOSX` rides along in every archive packed on a Mac. A marketplace
+  /// install names the first folder it imports after the store page, so a
+  /// junk folder coming back first is enough to leave the real mod under
+  /// whatever the uploader called it.
+  static bool isJunkFolder(String name) =>
+      name.startsWith('.') || name.startsWith('__');
+
   static Future<List<String>> _prepareDirectoriesForImport(
     Directory extractDir,
     File archiveFile,
   ) async {
+    for (final entry in extractDir.listSync().whereType<Directory>()) {
+      if (isJunkFolder(path.basename(entry.path))) {
+        entry.deleteSync(recursive: true);
+      }
+    }
+
     final entries = extractDir.listSync();
     final directories = <String>[];
 
@@ -286,7 +302,10 @@ class ArchiveService {
       return directories;
     }
 
-    final dirEntries = entries.whereType<Directory>().toList();
+    // Sorted, because the order the file system happens to list them in
+    // otherwise decides which folder an install names after the store page.
+    final dirEntries = entries.whereType<Directory>().toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
     if (dirEntries.isEmpty) {
       final baseName = ArchiveFormats.baseNameOf(archiveFile.path);
       final wrapperDir = Directory(path.join(extractDir.path, baseName));

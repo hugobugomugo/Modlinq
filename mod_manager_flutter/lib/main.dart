@@ -343,8 +343,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
       }
     }
 
-    final selected = ref.read(selectedGameProvider).key;
-    if (next.statuses.isNotEmpty && !next.statuses.containsKey(selected)) {
+    if (next.needsGamePick(previous, ref.read(selectedGameProvider).key)) {
       unawaited(_selectInstalledGame());
     }
   }

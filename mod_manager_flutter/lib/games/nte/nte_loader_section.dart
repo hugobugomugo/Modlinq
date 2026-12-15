@@ -70,8 +70,7 @@ class _NteLoaderSectionState extends ConsumerState<NteLoaderSection> {
     if (!text.contains('Unable to load asset')) return text;
 
     return 'A file Modlinq ships is missing, which almost always means '
-        'antivirus removed it. Use "Check & repair installation" under '
-        'Diagnostics.';
+        'antivirus removed it. Use "Check files" under Maintenance.';
   }
 
   Future<void> _run(

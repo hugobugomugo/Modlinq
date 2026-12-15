@@ -12,7 +12,7 @@ import 'games/game_registry.dart';
 import 'packs/pack_store.dart';
 import 'packs/packs_provider.dart';
 import 'screens/mods_screen.dart';
-import 'screens/settings_screen.dart';
+import 'screens/settings/settings_screen.dart';
 import 'screens/welcome_screen.dart';
 import 'screens/marketplace_screen.dart';
 import 'utils/state_providers.dart';

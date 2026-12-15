@@ -60,6 +60,17 @@ class PacksState {
     return true;
   }
 
+  /// Whether the selection has to move onto an installed game, coming from
+  /// [previous]: once when the start-up pass is done, so the stored game
+  /// replaces the built-in default, and whenever [selected] is not installed.
+  bool needsGamePick(PacksState? previous, String selected) {
+    if (selected.isEmpty) throw ArgumentError.value(selected, 'selected');
+    if (statuses.length > packKeys.length) throw StateError('more pack states than packs');
+    if (!ready || statuses.isEmpty) return false;
+    final firstReady = previous == null || !previous.ready;
+    return firstReady || !statuses.containsKey(selected);
+  }
+
   PacksState copyWith({
     Map<String, PackStatus>? statuses,
     Map<String, PackJob>? jobs,

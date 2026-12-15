@@ -202,4 +202,22 @@ void main() {
       isFalse,
     );
   });
+
+  test('the first ready state picks a game even when the default one is installed', () {
+    const statuses = {
+      'zzz': PackStatus(PackState.ok),
+      'deadlock': PackStatus(PackState.ok),
+    };
+    const starting = PacksState();
+    const ready = PacksState(ready: true, statuses: statuses);
+
+    // Start-up: the stored game has to win over the built-in zzz default.
+    expect(ready.needsGamePick(starting, 'zzz'), isTrue);
+    expect(ready.needsGamePick(null, 'zzz'), isTrue);
+    // Later changes only move a selection that is no longer installed.
+    expect(ready.needsGamePick(ready, 'zzz'), isFalse);
+    expect(ready.needsGamePick(ready, 'sp'), isTrue);
+    expect(starting.needsGamePick(null, 'zzz'), isFalse);
+    expect(const PacksState(ready: true).needsGamePick(starting, 'zzz'), isFalse);
+  });
 }

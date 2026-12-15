@@ -38,6 +38,12 @@ class ZzzModule extends GameModule {
       const ['mods_path', 'mod_character_tags', 'favorite_mods', 'marketplace_installed_zzz'];
 
   @override
+  String? gameFolder(ConfigService config) {
+    final path = config.zzzSaveModsPath;
+    return path == null || path.trim().isEmpty ? null : path;
+  }
+
+  @override
   String? libraryPath(ConfigService config) {
     final path = config.zzzModsPath;
     return path == null || path.isEmpty ? null : path;

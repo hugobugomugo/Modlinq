@@ -43,6 +43,12 @@ class DeadlockModule extends GameModule {
   ];
 
   @override
+  String? gameFolder(ConfigService config) {
+    final path = config.deadlockGamePath;
+    return path == null || path.trim().isEmpty ? null : path;
+  }
+
+  @override
   String? libraryPath(ConfigService config) => DeadlockModManager.resolveLibraryPath(config);
 
   /// Takes the vpks out of `citadel/addons`, then restores `gameinfo.gi`

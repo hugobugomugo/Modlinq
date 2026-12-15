@@ -47,6 +47,12 @@ class SilverPalaceModule extends GameModule {
   ];
 
   @override
+  String? gameFolder(ConfigService config) {
+    final path = config.gamePathOf(key);
+    return path == null || path.trim().isEmpty ? null : path;
+  }
+
+  @override
   String? libraryPath(ConfigService config) => SilverPalaceModManager.resolveLibraryPath(config);
 
   /// Takes Modlinq's paks back out of `~mods`.

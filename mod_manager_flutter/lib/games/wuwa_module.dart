@@ -36,6 +36,12 @@ class WuwaModule extends GameModule {
       const ['mods_path_ww', 'mod_character_tags_ww', 'favorite_mods_ww', 'marketplace_installed_ww'];
 
   @override
+  String? gameFolder(ConfigService config) {
+    final path = config.wwSaveModsPath;
+    return path == null || path.trim().isEmpty ? null : path;
+  }
+
+  @override
   String? libraryPath(ConfigService config) {
     final path = config.wwModsPath;
     return path == null || path.isEmpty ? null : path;

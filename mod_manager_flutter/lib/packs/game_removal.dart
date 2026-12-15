@@ -30,7 +30,9 @@ class GameRemoval {
   final String? _home;
 
   /// [protectedPaths] are folders a library may never be or contain: the app
-  /// data folder and the install folder. [home] overrides `$HOME` in tests.
+  /// data folder and the install folder. Every game's folder and every
+  /// other library are added on top. [home] overrides `$HOME` and
+  /// `$USERPROFILE` in tests.
   GameRemoval({
     required ConfigService config,
     required PackStore store,
@@ -65,8 +67,9 @@ class GameRemoval {
     return RemovalReport(done: done, failed: failed, refusedRunning: false);
   }
 
-  /// False for an empty path, a filesystem root, the home folder, any of
-  /// [protectedPaths], and any folder that contains one of them.
+  /// False for an empty path, a filesystem root, the home folder (both
+  /// `$HOME` and `$USERPROFILE`), any of [protectedPaths], and any folder
+  /// that contains one of them.
   static bool isSafeToDelete(String path, List<String> protectedPaths, {String? home}) {
     if (path.trim().isEmpty) return false;
     if (protectedPaths.length > 64) return false;
@@ -74,8 +77,9 @@ class GameRemoval {
     final target = p.normalize(p.absolute(path));
     if (p.rootPrefix(target) == target || p.split(target).length < 2) return false;
 
-    final homeDir = home ?? Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
-    final guarded = [?homeDir, ...protectedPaths];
+    final env = Platform.environment;
+    final homes = home != null ? [home] : [?env['HOME'], ?env['USERPROFILE']];
+    final guarded = [...homes, ...protectedPaths];
     for (final guard in guarded) {
       if (guard.trim().isEmpty) continue;
       final folder = p.normalize(p.absolute(guard));
@@ -121,8 +125,9 @@ class GameRemoval {
       if (!await dir.exists()) return null;
 
       final resolved = await dir.resolveSymbolicLinks();
-      final safe = isSafeToDelete(path, _protectedPaths, home: _home) &&
-          isSafeToDelete(resolved, _protectedPaths, home: _home);
+      final guarded = [..._protectedPaths, ..._gameFolders(module, path)];
+      final safe = isSafeToDelete(path, guarded, home: _home) &&
+          isSafeToDelete(resolved, guarded, home: _home);
       if (!safe) return 'refused: $path';
 
       final _ = await dir.delete(recursive: true);
@@ -130,6 +135,27 @@ class GameRemoval {
     } catch (e) {
       return '$e';
     }
+  }
+
+  /// What deleting [library] must not take along: every other game's
+  /// library and game folder, and [module]'s own game folder unless it is
+  /// the library itself.
+  List<String> _gameFolders(GameModule module, String library) {
+    if (library.trim().isEmpty) throw ArgumentError.value(library, 'library');
+    if (GameRegistry.modules.length > 16) throw StateError('too many games');
+    final own = p.normalize(p.absolute(library));
+
+    final folders = <String>[];
+    for (final other in GameRegistry.modules) {
+      final isSelf = other.key == module.key;
+      final otherLibrary = isSelf ? null : other.libraryPath(_config);
+      final game = other.gameFolder(_config);
+      if (otherLibrary != null && otherLibrary.trim().isNotEmpty) folders.add(otherLibrary);
+      if (game == null || game.trim().isEmpty) continue;
+      if (isSelf && p.equals(p.normalize(p.absolute(game)), own)) continue;
+      folders.add(game);
+    }
+    return folders;
   }
 
   Future<String?> _removeSettings(GameModule module, bool keepMods) async {

@@ -50,6 +50,12 @@ class NteModule extends GameModule {
   ];
 
   @override
+  String? gameFolder(ConfigService config) {
+    final path = config.nteGamePath;
+    return path == null || path.trim().isEmpty ? null : path;
+  }
+
+  @override
   String? libraryPath(ConfigService config) => NteModManager.resolveLibraryPath(config);
 
   /// Removes the loader, the bundled extras and every installed mod. The

@@ -137,6 +137,34 @@ void main() {
     expect(Directory(store.dirOf('sp')).existsSync(), isFalse);
   });
 
+  test('a library holding another game\'s library is refused and that one survives', () async {
+    final zzzLibrary = p.join(tmp.path, 'Mods');
+    final wwLibrary = p.join(zzzLibrary, 'WW');
+    final wwMod = File(p.join(wwLibrary, 'Wave', 'wave.ini'))..createSync(recursive: true);
+    final prefs = await SharedPreferences.getInstance();
+    final ok = await config.setInstalledGames(['zzz', 'ww']) &&
+        await prefs.setString('mods_path', zzzLibrary) &&
+        await prefs.setString('mods_path_ww', wwLibrary);
+    expect(ok, isTrue);
+
+    final report = await removal().remove(GameRegistry.of(GameType.zzz), keepMods: false);
+
+    expect(report.failed['library'], 'refused: $zzzLibrary');
+    expect(wwMod.existsSync(), isTrue);
+    expect(config.installedGames, ['ww']);
+  });
+
+  test('a library holding a game folder is refused', () async {
+    final gameFolder = p.join(library, 'Game');
+    Directory(gameFolder).createSync();
+    expect(await config.setGamePathOf('sp', gameFolder), isTrue);
+
+    final report = await removal().remove(sp(), keepMods: false);
+
+    expect(report.failed['library'], 'refused: $library');
+    expect(Directory(gameFolder).existsSync(), isTrue);
+  });
+
   test('removing the last game leaves no selection behind', () async {
     final _ = await config.setInstalledGames(['sp']);
 

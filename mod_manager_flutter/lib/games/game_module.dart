@@ -75,6 +75,11 @@ abstract class GameModule {
   /// Folder holding this game's mod library, or null when none is set.
   String? libraryPath(ConfigService config);
 
+  /// The game folder Modlinq writes into (XXMI's Mods folder for the XXMI
+  /// games), or null when none is set. Deleting another game's library
+  /// must never take it along.
+  String? gameFolder(ConfigService config);
+
   /// Undoes everything Modlinq wrote into the game folder, and nothing else.
   Future<void> removeGameChanges(ConfigService config);
 

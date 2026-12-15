@@ -63,6 +63,11 @@ void main() {
     File(p.join(installDir, 'packs', 'SHA256SUMS.txt')).writeAsStringSync(
       '${'0' * 64}  modlinq-9.9.9-pack-sp.zip\n',
     );
+    // What a crashed earlier attempt left behind.
+    File(p.join(store.root, '.staging-sp', 'characters_sp', 'half.png'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('half');
+    File(p.join(store.root, '.download-sp.zip')).writeAsStringSync('partial');
 
     await expectLater(installer().install('sp'), throwsStateError);
 

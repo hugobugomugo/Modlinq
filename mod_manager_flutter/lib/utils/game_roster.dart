@@ -2,6 +2,7 @@ import '../models/game_type.dart';
 import 'deadlock_characters.dart';
 import 'mod_categories.dart';
 import 'nte_characters.dart';
+import 'silver_palace_characters.dart';
 import 'ww_characters.dart';
 import 'zzz_characters.dart';
 
@@ -40,6 +41,11 @@ class GameRoster {
       characterIds: deadlockCharacters,
       assetFolder: 'assets/characters_deadlock',
       displayNameOf: getDeadlockCharacterDisplayName,
+    ),
+    GameType.silverPalace => GameRoster(
+      characterIds: silverPalaceCharacters,
+      assetFolder: 'assets/characters_sp',
+      displayNameOf: getSilverPalaceCharacterDisplayName,
     ),
   };
 

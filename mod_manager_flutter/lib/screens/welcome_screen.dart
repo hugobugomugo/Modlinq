@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import '../services/api_service.dart';
 import '../games/deadlock/deadlock_detection.dart';
+import '../games/silver_palace/silver_palace_detection.dart';
 import '../services/nte_game_detection.dart';
 import '../utils/state_providers.dart';
 import '../l10n/app_localizations.dart';
@@ -30,6 +31,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
   final _wwSaveModsPathController = TextEditingController();
   final _nteGamePathController = TextEditingController();
   final _deadlockGamePathController = TextEditingController();
+  final _spGamePathController = TextEditingController();
   final _nteLibraryPathController = TextEditingController();
   late TabController _gameTabController;
 
@@ -77,6 +79,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
     _wwSaveModsPathController.dispose();
     _nteGamePathController.dispose();
     _deadlockGamePathController.dispose();
+    _spGamePathController.dispose();
     _nteLibraryPathController.dispose();
     super.dispose();
   }
@@ -139,6 +142,13 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
       }
       if (_deadlockGamePathController.text.isNotEmpty) {
         await config.setDeadlockGamePath(_deadlockGamePathController.text);
+      }
+      if (_spGamePathController.text.isNotEmpty) {
+        final saved = await config.setGamePathOf(
+          GameType.silverPalace.key,
+          _spGamePathController.text,
+        );
+        if (!saved) throw StateError('could not save the Silver Palace folder');
       }
 
       widget.onComplete();
@@ -207,6 +217,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
         _wwSaveModsPathController.text.isNotEmpty,
     GameType.nte => _nteGamePathController.text.isNotEmpty,
     GameType.deadlock => _deadlockGamePathController.text.isNotEmpty,
+    GameType.silverPalace => _spGamePathController.text.isNotEmpty,
   };
 
   @override
@@ -585,6 +596,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
   Widget _buildGameTab(GameType game, AppLocalizations loc, bool isDarkMode) {
     return switch (game) {
       GameType.deadlock => _buildDeadlockTab(loc, isDarkMode),
+      GameType.silverPalace => _buildSilverPalaceTab(loc, isDarkMode),
       GameType.nte => _buildNteTab(loc, isDarkMode),
       GameType.zzz ||
       GameType.wutheringWaves => _buildMigotoTab(game, loc, isDarkMode),
@@ -615,6 +627,41 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
         ),
         const SizedBox(height: 12),
         _detectButton(loc, _detectDeadlockInstall),
+      ],
+    );
+  }
+
+  /// Probes the launcher's fixed install folder, inside every Wine / Proton
+  /// prefix on Linux.
+  Future<void> _detectSilverPalaceInstall() async {
+    final loc = context.loc;
+    final install = SilverPalaceDetection.autoDetect();
+    if (!mounted) return;
+
+    final message = install.valid
+        ? install.path
+        : loc.t('welcome.directories.detect_none');
+    if (install.valid) {
+      setState(() => _spGamePathController.text = install.path);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Widget _buildSilverPalaceTab(AppLocalizations loc, bool isDarkMode) {
+    return Column(
+      children: [
+        _buildPathField(
+          label: 'Silver Palace folder',
+          hint: r'...\SilverPalaceLauncherGlobal\Silver Palace',
+          controller: _spGamePathController,
+          onBrowse: () => _pickInto(_spGamePathController),
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+        const SizedBox(height: 12),
+        _detectButton(loc, _detectSilverPalaceInstall),
       ],
     );
   }

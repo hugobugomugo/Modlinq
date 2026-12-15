@@ -16,6 +16,7 @@ import '../utils/game_roster.dart';
 import '../games/deadlock/deadlock_detection.dart';
 import '../games/game_registry.dart';
 import '../games/deadlock/deadlock_manager.dart';
+import '../games/silver_palace/silver_palace_detection.dart';
 import '../services/app_log.dart';
 import '../services/integrity_repair.dart';
 import '../services/defender_exclusions.dart';
@@ -49,6 +50,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
   final _nteLibraryPathController = TextEditingController();
   final _deadlockGamePathController = TextEditingController();
   final _deadlockLibraryPathController = TextEditingController();
+  final _spGamePathController = TextEditingController();
   bool isLoading = false;
   String _selectedLanguage = 'en';
   bool _isUpdatingLanguage = false;
@@ -97,6 +99,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     _nteLibraryPathController.dispose();
     _deadlockGamePathController.dispose();
     _deadlockLibraryPathController.dispose();
+    _spGamePathController.dispose();
     super.dispose();
   }
 
@@ -115,6 +118,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         _deadlockGamePathController.text = configService.deadlockGamePath ?? '';
         _deadlockLibraryPathController.text =
             DeadlockModManager.resolveLibraryPath(configService);
+        _spGamePathController.text =
+            configService.gamePathOf(GameType.silverPalace.key) ?? '';
         _selectedLanguage = config['language'] ?? 'en';
         _persistModSettings = configService.persistModSettings;
         _testChannel = configService.testChannel;
@@ -195,6 +200,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     setState(() => _deadlockGamePathController.text = result);
   }
 
+  Future<void> pickSilverPalaceGamePath() async {
+    final result = await FilePicker.getDirectoryPath();
+    if (result == null) return;
+
+    if (!SilverPalaceDetection.validate(result).valid) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Not a Silver Palace folder (SilverPalace/Content/Paks is missing)',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    setState(() => _spGamePathController.text = result);
+  }
+
   Future<void> pickDeadlockLibraryPath() async {
     final result = await FilePicker.getDirectoryPath();
     if (result != null) {
@@ -219,6 +244,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       await configService.setDeadlockLibraryPath(
         _deadlockLibraryPathController.text,
       );
+      final spSaved = await configService.setGamePathOf(
+        GameType.silverPalace.key,
+        _spGamePathController.text,
+      );
+      if (!spSaved) throw StateError('could not save the Silver Palace folder');
       await ApiService.updateConfig(
         modsPath: _modsPathController.text,
         saveModsPath: _saveModsPathController.text,
@@ -368,6 +398,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
               _buildWwSection(loc, isDarkMode, selectedGame),
               _buildNteSection(loc, isDarkMode, selectedGame),
               _buildDeadlockSection(loc, isDarkMode, selectedGame),
+              _buildSilverPalaceSection(loc, isDarkMode, selectedGame),
               _buildGeneralSection(loc, isDarkMode),
               const SizedBox(height: 16),
               // Appearance Section
@@ -545,6 +576,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         _buildSectionTitle('Hidden mods'),
         const SizedBox(height: 16),
         _buildHiddenMods(GameType.deadlock, isDarkMode),
+      ],
+    );
+  }
+
+  Widget _buildSilverPalaceSection(
+    AppLocalizations loc,
+    bool isDarkMode,
+    GameType selectedGame,
+  ) {
+    return _buildCollapsibleSection(
+      title: GameType.silverPalace.displayName,
+      subtitle: loc.t('settings.sections.paths'),
+      isDarkMode: isDarkMode,
+      initiallyExpanded: selectedGame == GameType.silverPalace,
+      children: [
+        _buildPathField(
+          label: 'Silver Palace folder',
+          hint: r'...\SilverPalaceLauncherGlobal\Silver Palace',
+          controller: _spGamePathController,
+          onBrowse: pickSilverPalaceGamePath,
+          isDarkMode: isDarkMode,
+          loc: loc,
+        ),
+        const SizedBox(height: 24),
+        _buildSectionTitle('Hidden mods'),
+        const SizedBox(height: 16),
+        _buildHiddenMods(GameType.silverPalace, isDarkMode),
       ],
     );
   }

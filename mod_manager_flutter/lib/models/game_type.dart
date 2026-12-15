@@ -8,7 +8,7 @@ import '../games/game_registry.dart';
 ///
 /// Labels and capabilities live in the game modules; this extension only
 /// forwards, so nothing has to be kept in sync by hand.
-enum GameType { zzz, wutheringWaves, nte, deadlock }
+enum GameType { zzz, wutheringWaves, nte, deadlock, silverPalace }
 
 extension GameTypeX on GameType {
   /// Stable identifier used in config storage and on-disk paths.
@@ -19,6 +19,7 @@ extension GameTypeX on GameType {
     GameType.wutheringWaves => 'ww',
     GameType.nte => 'nte',
     GameType.deadlock => 'deadlock',
+    GameType.silverPalace => 'sp',
   };
 
   /// Short label for the game switcher.
@@ -39,6 +40,7 @@ extension GameTypeX on GameType {
     'ww' => GameType.wutheringWaves,
     'nte' => GameType.nte,
     'deadlock' => GameType.deadlock,
+    'sp' => GameType.silverPalace,
     _ => GameType.zzz,
   };
 }

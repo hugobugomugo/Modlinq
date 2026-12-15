@@ -5,6 +5,7 @@ import '../utils/mod_categories.dart';
 import '../utils/game_roster.dart';
 import '../utils/deadlock_characters.dart';
 import '../utils/nte_characters.dart';
+import '../utils/silver_palace_characters.dart';
 import 'nte_mod_library.dart';
 
 /// What the mods screen needs from a game whose mods are copied files rather
@@ -86,6 +87,7 @@ class NteModsAdapter {
 
   String? _detect(String modName) => switch (gameType) {
     GameType.deadlock => detectDeadlockCharacter(modName),
+    GameType.silverPalace => detectSilverPalaceCharacter(modName),
     _ => detectNteCharacter(modName),
   };
 

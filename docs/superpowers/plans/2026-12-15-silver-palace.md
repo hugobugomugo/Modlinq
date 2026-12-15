@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Game key `sp`, short label `SP`, display name `Silver Palace`, GameBanana game id `24145`.
-- Caps: `hasCharacters: true`, `usesPakMods: true`, `hasF10Reload: false`, `needsLoader: false`.
+- Caps: `usesPakMods: true` only, same as Deadlock without its loader. `hasCharacters` means the 3DMigoto character grid (ZZZ, WW); pak games show characters through the file-mod adapter with it off.
 - Install marker files, relative to the selected folder: `SilverPalace/Content/Paks/` (dir) and `SilverPalace/Binaries/Win64/SilverPalaceClient-Win64-Shipping.exe`.
 - Mods go to `SilverPalace/Content/Paks/~mods/<mod name>/`.
 - Refusal texts, verbatim: `DLL mods are not supported for Silver Palace: the game ships AntiCheatExpert` and `not a pak mod`.

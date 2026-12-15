@@ -33,6 +33,10 @@ void main() {
         'assets/characters_ww/yinlin.png',
       );
       expect(GameRoster.of(GameType.nte).iconPathFor('mint'), 'assets/characters_nte/mint.png');
+      expect(
+        GameRoster.of(GameType.silverPalace).iconPathFor('red_rose'),
+        'assets/characters_sp/red_rose.png',
+      );
     });
 
     test('display names resolve through the right game', () {
@@ -68,6 +72,13 @@ void main() {
   });
 
   group('idForLabel', () {
+    test('maps a silver palace subcategory onto a roster id', () {
+      final roster = GameRoster.of(GameType.silverPalace);
+      expect(roster.idForLabel('Captain Kaboom'), 'captain_kaboom');
+      expect(roster.idForLabel('Cynthia II'), 'cynthia_ii');
+      expect(roster.displayNameOf('red_rose'), 'Red Rose');
+    });
+
     test('maps a GameBanana subcategory onto a roster id', () {
       final roster = GameRoster.of(GameType.deadlock);
 

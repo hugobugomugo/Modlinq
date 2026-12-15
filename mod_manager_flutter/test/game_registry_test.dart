@@ -21,6 +21,7 @@ void main() {
     test('looks a module up by its key', () {
       expect(GameRegistry.byKey('nte')?.type, GameType.nte);
       expect(GameRegistry.byKey('deadlock')?.type, GameType.deadlock);
+      expect(GameRegistry.byKey('sp')?.type, GameType.silverPalace);
       expect(GameRegistry.byKey('minecraft'), isNull);
     });
 
@@ -55,6 +56,19 @@ void main() {
       expect(caps.hasCharacters, isFalse);
     });
 
+    test('silver palace copies paks and needs no loader', () {
+      final caps = GameRegistry.of(GameType.silverPalace).caps;
+
+      expect(caps.usesPakMods, isTrue);
+      expect(caps.needsLoader, isFalse);
+      expect(caps.hasCharacters, isFalse);
+      expect(caps.hasF10Reload, isFalse);
+      expect(GameType.silverPalace.key, 'sp');
+      expect(GameTypeX.fromKey('sp'), GameType.silverPalace);
+      expect(GameType.silverPalace.shortLabel, 'SP');
+      expect(GameType.silverPalace.displayName, 'Silver Palace');
+    });
+
     test('f10 reload is zzz only', () {
       expect(GameRegistry.of(GameType.zzz).caps.hasF10Reload, isTrue);
       expect(GameRegistry.of(GameType.wutheringWaves).caps.hasF10Reload, isFalse);
@@ -76,6 +90,7 @@ void main() {
       expect(GameRegistry.of(GameType.wutheringWaves).marketplaceGameId, 20357);
       expect(GameRegistry.of(GameType.nte).marketplaceGameId, 23012);
       expect(GameRegistry.of(GameType.deadlock).marketplaceGameId, 20948);
+      expect(GameRegistry.of(GameType.silverPalace).marketplaceGameId, 24145);
     });
 
     test('hub and search urls carry the game id', () {

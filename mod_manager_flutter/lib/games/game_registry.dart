@@ -2,6 +2,7 @@ import '../models/game_type.dart';
 import 'deadlock/deadlock_module.dart';
 import 'game_module.dart';
 import 'nte_module.dart';
+import 'silver_palace/silver_palace_module.dart';
 import 'wuwa_module.dart';
 import 'zzz_module.dart';
 
@@ -17,6 +18,7 @@ class GameRegistry {
     WuwaModule(),
     NteModule(),
     DeadlockModule(),
+    SilverPalaceModule(),
   ];
 
   static GameModule of(GameType type) =>

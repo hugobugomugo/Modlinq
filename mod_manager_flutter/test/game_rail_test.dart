@@ -19,7 +19,7 @@ void main() {
       expect(groups.length, 1);
       expect(groups.single.name, isNull);
       expect(groups.single.isFavorites, isFalse);
-      expect(keysOf(groups.single), ['zzz', 'ww', 'nte', 'deadlock']);
+      expect(keysOf(groups.single), ['zzz', 'ww', 'nte', 'deadlock', 'sp']);
     });
 
     test('favourites come first, in their own group', () {
@@ -30,7 +30,7 @@ void main() {
 
       expect(groups.first.isFavorites, isTrue);
       expect(keysOf(groups.first), ['nte', 'deadlock']);
-      expect(keysOf(groups.last), ['zzz', 'ww']);
+      expect(keysOf(groups.last), ['zzz', 'ww', 'sp']);
     });
 
     test('categories become their own groups, sorted by name', () {
@@ -41,7 +41,7 @@ void main() {
 
       expect(groups.map((g) => g.name).toList(), ['Gacha', 'Source 2', null]);
       expect(keysOf(groups.first), ['zzz', 'ww']);
-      expect(keysOf(groups.last), ['nte']);
+      expect(keysOf(groups.last), ['nte', 'sp']);
     });
 
     test('a favourite is not listed again in its category', () {
@@ -61,10 +61,10 @@ void main() {
     test('a custom order is respected inside every group', () {
       final groups = GameRail.layout(
         modules: GameRegistry.modules,
-        order: ['nte', 'deadlock', 'ww', 'zzz'],
+        order: ['sp', 'nte', 'deadlock', 'ww', 'zzz'],
       );
 
-      expect(keysOf(groups.single), ['nte', 'deadlock', 'ww', 'zzz']);
+      expect(keysOf(groups.single), ['sp', 'nte', 'deadlock', 'ww', 'zzz']);
     });
 
     test('a game missing from the order keeps its default place at the end', () {
@@ -83,7 +83,7 @@ void main() {
         hidden: ['ww', 'nte'],
       );
 
-      expect(keysOf(groups.single), ['zzz', 'deadlock']);
+      expect(keysOf(groups.single), ['zzz', 'deadlock', 'sp']);
     });
 
     test('keys that match no game are ignored', () {

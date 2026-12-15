@@ -48,3 +48,5 @@ config.json
 *.log
 mod_manager.log
 /assets/mod_images/*.png
+
+.superpowers/

@@ -4,7 +4,7 @@
 
 **Goal:** Every game's files (character icons, NTE loader, NTE bundled mods) leave the app bundle and become packs that are downloaded, verified, repaired and removed per game. The Windows installer, the first-run screen and the sidebar let the user pick games. Existing users migrate without losing anything.
 
-**Architecture:** Packs are zips with a `manifest.json`, built by `tool/build_packs.dart` from the existing `assets/` folders and uploaded with each release. A `PackStore` owns `<appData>/packs/<key>/` (verify, swap, leftovers). A `PackInstaller` gets a zip from `packs/` next to the exe or from the release tagged `v<appVersion>`, checks its sha256, extracts into staging in an isolate, checks the manifest and swaps it in. `installed_games` in config is the user's intent. `GameRegistry.installed(config)` replaces "all modules minus hidden" everywhere a game list is shown. Removal per game goes through new `GameModule` members, which `UninstallWiring` also uses.
+**Architecture:** Packs are zips with a `manifest.json`, built by `tool/build_packs.dart` from `mod_manager_flutter/packs/<key>/` (moved there from `assets/` with `git mv`) and uploaded with each release. A `PackStore` owns `<appData>/packs/<key>/` (verify, swap, leftovers). A `PackInstaller` gets a zip from `packs/` next to the exe or from the release tagged `v<appVersion>`, checks its sha256, extracts into staging in an isolate, checks the manifest and swaps it in. `installed_games` in config is the user's intent. `GameRegistry.installed(config)` replaces "all modules minus hidden" everywhere a game list is shown. Removal per game goes through new `GameModule` members, which `UninstallWiring` also uses.
 
 **Tech Stack:** Flutter 3.44.8 (`fvm flutter`), Dart isolates, `archive` 4, `crypto` 3, `http` 1 (`package:http/testing.dart` MockClient in tests), Riverpod 3, Inno Setup 6, GitHub Actions.
 
@@ -14,7 +14,11 @@
 
 - Pack keys are `GameType.key`: `zzz`, `ww`, `nte`, `deadlock`, `sp`. Never renamed.
 - Pack zip name: `modlinq-<version>-pack-<key>.zip`. Manifest file name inside: `manifest.json`, with fields `key`, `version`, `files` (each `path`, `bytes`, `sha256`). `path` is posix and pack-relative.
-- Pack contents (source folder below `mod_manager_flutter/assets/` → same folder name inside the pack): `zzz`: `characters`; `ww`: `characters_ww`; `nte`: `characters_nte`, `nte_loader`, `nte_bundled`; `deadlock`: `characters_deadlock`; `sp`: `characters_sp`. The sources stay in `assets/`; only `pubspec.yaml` stops bundling them.
+- Pack contents, in the repo at `mod_manager_flutter/packs/<key>/<folder>/`, exactly the layout inside the zip: `zzz`: `characters`; `ww`: `characters_ww` (empty, so not in git; the tool still builds an empty `ww` pack); `nte`: `characters_nte`, `nte_loader`, `nte_bundled`; `deadlock`: `characters_deadlock`; `sp`: `characters_sp`. Moved from `assets/` with `git mv` in Task 1; `pubspec.yaml` stops bundling them.
+- Seamless upgrade, checked in Task 10:
+  - An existing user who updates (in-app updater, installer or AUR) starts the new version with every installed NTE loader, enabled mod, library, path and setting intact.
+  - Wanted packs download in the background. Until they land, character icons show placeholders and nothing else is blocked.
+  - Offline, everything except icons and NTE loader/bundled-mod installs keeps working, and the downloads retry from the Games panel.
 - Stays bundled: `assets/icon.png`, `assets/app_icon.ico`, `assets/l10n/`, `assets/mod_images/`.
 - Pack folder: `<appData>/packs/<key>/`, i.e. `p.join(PathHelper.getAppDataPath(), 'packs', key)`. Staging: `<appData>/packs/.staging-<key>`. Aside during swap: `<appData>/packs/.old-<key>`. Download: `<appData>/packs/.download-<key>.zip`.
 - Local source: `<installDir>/packs/modlinq-<version>-pack-<key>.zip` with `<installDir>/packs/SHA256SUMS.txt`. Remote source: `https://api.github.com/repos/hugobugomugo/Modlinq/releases/tags/v<version>`, sum from the release body first, `SHA256SUMS.txt` asset second. No sum → refuse. Never `UpdateService.findReleaseFor`.
@@ -45,16 +49,22 @@
 
 **Interfaces:**
 - Produces (pure `dart:io` + `crypto`, no Flutter imports, so the tool can import them):
-  - `const Map<String, List<String>> packFolders` (table above)
+  - `const List<String> packKeys = ['zzz', 'ww', 'nte', 'deadlock', 'sp']` (a test asserts it equals `GameType.values.map((g) => g.key)`)
   - `String packZipName(String version, String key)`
   - `const String packManifestName = 'manifest.json'`
   - `class PackFile { final String path; final int bytes; final String sha256; }`
   - `class PackManifest { final String key; final String version; final List<PackFile> files; String encode(); static PackManifest decode(String json); }`. `decode` throws `FormatException` on anything malformed.
   - `PackManifest buildManifestSync(String dir, String key, String version)`: walks `dir`, skips `manifest.json`, sorts by path, throws `StateError` above 10000 files
   - `String? checkDirSync(String dir, PackManifest manifest)`: null when every listed file matches in bytes and sha256 and nothing unlisted exists besides `manifest.json`, else the first problem as text (`missing <path>`, `changed <path>`, `unexpected <path>`)
-  - tool: `List<File> buildPacks({required String assetsRoot, required String outDir, required String version})` writes every zip plus `SHA256SUMS.txt` (`<sha256>  <zip name>` per line) into `outDir`. `main` reads `appVersion` from `lib/core/app_version.dart` with `RegExp(r"appVersion = '([^']+)'")` and takes `--out <dir>` (default `build/packs`).
+  - tool: `List<File> buildPacks({required String packsRoot, required String outDir, required String version})` zips `<packsRoot>/<key>/` for every `packKeys` entry (a missing folder gives an empty pack) and writes every zip plus `SHA256SUMS.txt` (`<sha256>  <zip name>` per line) into `outDir`. `main` reads `appVersion` from `lib/core/app_version.dart` with `RegExp(r"appVersion = '([^']+)'")` and takes `--out <dir>` (default `build/packs`).
 
-- [ ] **Step 1: Write failing tests.** `pack_manifest_test.dart`: build → encode → decode round trip keeps every field. `checkDirSync` returns null for an untouched dir, `missing nte_loader/loader.asi` after a delete, `changed ...` after one byte flipped, `unexpected extra.txt` for an added file. `decode('{"key":1}')` throws `FormatException`. `build_packs_test.dart`: fixture `assets/characters/a.png` + `assets/nte_loader/loader.asi`. `buildPacks(..., version: '9.9.9')` writes 5 zips named `modlinq-9.9.9-pack-<key>.zip`, including an empty `ww`. The `nte` zip holds `manifest.json` with key `nte` and version `9.9.9`. Every line of `SHA256SUMS.txt` matches the zip's real sha256.
+- [ ] **Step 0: Move the sources.**
+  - `git mv assets/characters packs/zzz/characters`
+  - `git mv assets/characters_nte assets/nte_loader assets/nte_bundled packs/nte/`
+  - `git mv assets/characters_deadlock packs/deadlock/`
+  - `git mv assets/characters_sp packs/sp/`
+  - Commit `move game files into packs folder` together with the pubspec change from Step 3, so no commit bundles files that are gone.
+- [ ] **Step 1: Write failing tests.** `pack_manifest_test.dart`: build → encode → decode round trip keeps every field. `checkDirSync` returns null for an untouched dir, `missing nte_loader/loader.asi` after a delete, `changed ...` after one byte flipped, `unexpected extra.txt` for an added file. `decode('{"key":1}')` throws `FormatException`. `build_packs_test.dart`: fixture `packs/zzz/characters/a.png` + `packs/nte/nte_loader/loader.asi`. `buildPacks(..., version: '9.9.9')` writes 5 zips named `modlinq-9.9.9-pack-<key>.zip`, including an empty `ww`. The `nte` zip holds `manifest.json` with key `nte` and version `9.9.9`. Every line of `SHA256SUMS.txt` matches the zip's real sha256.
 - [ ] **Step 2: Run** `fvm flutter test test/pack_manifest_test.dart test/build_packs_test.dart`. Expected: FAIL, missing files.
 - [ ] **Step 3: Implement.** Zip with `ZipFileEncoder` from `package:archive/archive_io.dart`, entries at pack-relative posix paths. Remove the pack folders, `integrity.json` and the `nte_bundled` lines from `pubspec.yaml`.
 - [ ] **Step 4: Run** the same tests and `fvm dart run tool/build_packs.dart --out /tmp/packs-check`. Expected: PASS, 5 zips + `SHA256SUMS.txt`.
@@ -125,7 +135,7 @@
 **Files:**
 - Modify: `lib/utils/game_roster.dart` (`assetFolder` becomes pack-relative, e.g. `characters_nte`; `iconPathFor` returns `p.join(PackStore.defaultRoot(), <key>, assetFolder, '<id>.png')`), `lib/screens/components/character_cards_list_widget.dart:409` and `lib/screens/mods_screen.dart:1649` (`Image.asset` → `Image.file(File(path))`, same `errorBuilder` placeholders), `lib/services/nte_loader_installer.dart:67-69` (keys `nte_loader/loader.asi`, `nte_loader/subloader.dll`, `nte_loader/loader.dll`), `lib/services/nte_bundled_mods.dart:65,69` and `lib/services/nte_loader_service.dart:141-144` (drop the `assets/` prefix), `lib/services/nte_loader_service.dart:51` (default source `DirectoryFileSource(PackStore.defaultRoot()/nte)`), `lib/services/bundled_files.dart` (delete `BundledAssetCache`, drop the `rootBundle` import), `lib/screens/settings_screen.dart` ("Check & repair installation" runs `PackStore.verify` for every `packFolders` key whose folder exists and reinstalls `damaged` ones with `PackInstaller.install`, one at a time, reporting per key), `lib/services/diagnostics_report.dart` (`bundle` section lists `key state detail` for every `packFolders` key)
 - Delete: `assets/integrity.json`, `tool/gen_integrity.dart`, `lib/services/integrity_service.dart`, `lib/services/integrity_repair.dart`, `test/integrity_manifest_test.dart`, `test/integrity_repair_test.dart`, `test/integrity_service_test.dart`. Integrity of the loader is now the pack manifest. Branch 4 adds the other scopes.
-- Test: update `test/game_roster_test.dart`, `test/nte_mods_adapter_test.dart` (icon paths end with `packs/<key>/characters_<x>/<id>.png`), `test/character_assets_test.dart` (reads `assets/<assetFolder>/<id>.png` sources), `test/nte_loader_installer_test.dart`, `test/nte_loader_auto_install_test.dart`, `test/nte_bundled_mods_test.dart` (fixtures without the `assets/` prefix), `test/diagnostics_report_test.dart`
+- Test: update `test/game_roster_test.dart`, `test/nte_mods_adapter_test.dart` (icon paths end with `packs/<key>/characters_<x>/<id>.png`), `test/character_assets_test.dart` (reads `packs/<key>/<assetFolder>/<id>.png` sources), `test/nte_loader_installer_test.dart`, `test/nte_loader_auto_install_test.dart`, `test/nte_bundled_mods_test.dart` (fixtures without the `assets/` prefix), `test/diagnostics_report_test.dart`
 
 **Interfaces:**
 - Consumes: Task 2 `PackStore.defaultRoot()`, `PackStore.verify`; Task 3 `PackInstaller.install`.
@@ -230,6 +240,7 @@
     3. Best-effort delete of old bundled game files under `<installDir>/data/flutter_assets/assets/`: `characters`, `characters_ww`, `characters_nte`, `characters_deadlock`, `characters_sp`, `nte_loader`, `nte_bundled`, `integrity.json`. Failures are logged, never thrown, because Program Files needs elevation and `setup.iss` covers that case. This runs because the swap script that installs this version is the old one and deletes nothing.
     4. `store.removeLeftovers(installed)`.
     5. `verify` every installed key. `outdated` goes into `toInstall`; `missing`/`damaged` only into `statuses`.
+    6. Migration never writes into a game folder, never touches `enabled_mods_*`, `active_mods*`, library or path keys. It only adds `installed_games` and removes `game_hidden`.
   - `List<String>? SelectedGamesFile.read(String installDir)`: null when absent. Keeps known keys only, at most 16 lines, trimmed and lowercased.
   - `packsProvider` is a Riverpod `Notifier<PacksState>`. `PacksState` holds `Map<String, PackStatus> statuses` and `Map<String, PackJob> jobs`. `PackJob` has `progress` (0..1), `error` (String?) and `running`. It also holds `bool migrated`. Methods: `Future<void> start()` (runs `PackStartup`, then installs `toInstall` one at a time), `Future<void> install(String key)` (never throws; failure goes into `jobs[key].error`), `Future<void> refresh()`.
 
@@ -291,6 +302,7 @@
     - `[InstallDelete]` with `Type: filesandordirs` for `{app}\data\flutter_assets\assets\characters`, `characters_ww`, `characters_nte`, `characters_deadlock`, `characters_sp`, `nte_loader`, `nte_bundled`, and `Type: files` for `{app}\data\flutter_assets\assets\integrity.json`.
     - A `[Code]` `CreateInputOptionPage` titled `Games`, one checkbox per game (`Zenless Zone Zero`, `Wuthering Waves`, `Neverness to Everness`, `Deadlock`, `Silver Palace`), all unticked.
     - At `ssPostInstall`, write the ticked keys to `{app}\selected-games.txt`, one per line, but only when at least one is ticked.
+    - `ShouldSkipPage` skips the Games page when `{app}\modlinq.exe` already exists. That is an upgrade: the app's own migration decides, and the updater's silent installer run never shows wizard pages.
   - `lib/services/update_service.dart` `buildSwapScript`: Windows `rmdir /S /Q "<install>\data\flutter_assets"` before `xcopy`; POSIX `rm -rf "<install>/data/flutter_assets"` before `cp -a`.
   - `PKGBUILD` `build()`: `dart run tool/build_packs.dart --out build/packs` after the flutter build. `package()`: `install -dm755 "$pkgdir/opt/modlinq/packs"` and copy `build/packs/*` there.
 - Test: `test/update_service_test.dart` checks that each script deletes `flutter_assets` before it copies, by index order in the script text.
@@ -305,6 +317,10 @@
 
 - [ ] **Step 1:** `fvm flutter analyze` → `No issues found!`; `fvm flutter test` → all pass.
 - [ ] **Step 2:** `fvm flutter build linux --release`, then `fvm dart run tool/build_packs.dart --out build/linux/x64/release/bundle/packs`. This is the dev workflow: a local build installs packs from `packs/` next to the exe.
+- [ ] **Step 2b, upgrade dry run without the real profile:**
+  1. Copy the user's `shared_preferences.json` into a temp profile.
+  2. Run `PackStartup` against it in a test (`test/pack_upgrade_test.dart`, fixture built from a sanitized copy of the key list in the current `shared_preferences.json`: paths faked into tmp).
+  3. Assert every pre-existing key and value is unchanged, except `game_hidden` removed and `installed_games` added.
 - [ ] **Step 3:** Back up `~/.local/share/de.hugobugomugo.modlinq/shared_preferences.json` and `~/.local/share/modlinq/` first. Then start the worktree bundle against the real config. Expected:
   - Migration lists the games the user actually has.
   - Packs land in `~/.local/share/modlinq/packs/`.

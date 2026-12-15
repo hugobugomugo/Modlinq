@@ -603,6 +603,8 @@ class ConfigService {
   String? get zzzSaveModsPath => _prefs.getString(_keySaveModsPath);
   String? get wwModsPath => _prefs.getString(_keyWwModsPath);
   String? get wwSaveModsPath => _prefs.getString(_keyWwSaveModsPath);
+  List<String> get zzzActiveMods => _prefs.getStringList(_keyActiveMods) ?? [];
+  List<String> get wwActiveMods => _prefs.getStringList(_keyWwActiveMods) ?? [];
 
   List<String> get activeMods => isWutheringWaves
       ? (_prefs.getStringList(_keyWwActiveMods) ?? [])

@@ -8,6 +8,7 @@ import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import 'package:window_manager/window_manager.dart';
 import 'dart:io';
 import 'core/constants.dart';
+import 'packs/packs_provider.dart';
 import 'screens/mods_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/welcome_screen.dart';
@@ -139,6 +140,9 @@ class _MyAppState extends ConsumerState<MyApp> {
 
   Future<void> _checkFirstRun() async {
     await ApiService.initialize(container: ProviderScope.containerOf(context));
+    if (!mounted) return;
+    // Migration, leftover cleanup and pack downloads; the UI never waits.
+    unawaited(ref.read(packsProvider.notifier).start());
     final isFirstRun = await ApiService.isFirstRun();
     if (mounted) {
       setState(() {

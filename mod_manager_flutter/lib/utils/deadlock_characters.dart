@@ -1,3 +1,4 @@
+import 'alias_detection.dart';
 import 'zzz_characters.dart';
 
 /// Playable heroes in Deadlock.
@@ -127,58 +128,6 @@ String getDeadlockCharacterDisplayName(String id) {
   return character.displayName;
 }
 
-/// How much of a word an alias has to own before it counts as that hero.
-///
-/// Mod folders glue words together - `baronessmina`, `silverbase`,
-/// `variationgeistcombined` - so matching whole words only filed most of a
-/// real library under unknown. How far a match may reach into a word depends
-/// on how distinctive the alias is:
-///
-/// * five letters or more is unmistakable, so it matches anywhere in a word;
-/// * four letters must sit at the start or the end of one, which still takes
-///   `minaheels` and `baronessmina` while leaving `sparxie main` alone;
-/// * three letters have to be the whole word, because "rem" would otherwise
-///   claim every remaster and "ivy" every ivory.
-RegExp _aliasPattern(String alias) {
-  final body = RegExp.escape(alias);
-
-  if (alias.length >= 5) return RegExp(body);
-  if (alias.length == 4) {
-    return RegExp('(?:(?<![a-z0-9])$body|$body(?![a-z0-9]))');
-  }
-
-  return RegExp('(?<![a-z0-9])$body(?![a-z0-9])');
-}
-
 /// Finds the hero a mod belongs to from its folder name.
-///
-/// Earliest match wins and a longer alias breaks a tie at the same position,
-/// so "Yamato remodel" stays with Yamato. No match returns null and the mod
-/// lands in the unknown bucket instead of under a wrong hero.
-String? detectDeadlockCharacter(String modName) {
-  final normalized = modName.toLowerCase().replaceAll(RegExp(r'[_\-]+'), ' ');
-
-  String? bestId;
-  var bestIndex = -1;
-  var bestLength = 0;
-
-  for (final entry in deadlockCharacterAliases.entries) {
-    for (final alias in entry.value) {
-      final match = _aliasPattern(alias).firstMatch(normalized);
-      if (match == null) continue;
-
-      final index = match.start;
-      final isEarlier = bestId == null || index < bestIndex;
-      final isLongerAtSamePosition =
-          index == bestIndex && alias.length > bestLength;
-
-      if (isEarlier || isLongerAtSamePosition) {
-        bestId = entry.key;
-        bestIndex = index;
-        bestLength = alias.length;
-      }
-    }
-  }
-
-  return bestId;
-}
+String? detectDeadlockCharacter(String modName) =>
+    detectByAliases(modName, deadlockCharacterAliases);

@@ -1,6 +1,7 @@
 import '../models/game_type.dart';
 import '../services/config_service.dart';
 import 'game_module.dart';
+import 'mod_links.dart';
 
 class WuwaModule extends GameModule {
   const WuwaModule();
@@ -23,4 +24,24 @@ class WuwaModule extends GameModule {
   @override
   bool isConfigured(ConfigService config) =>
       (config.wwModsPath ?? '').isNotEmpty;
+
+  @override
+  List<String> get processNames => const ['Client-Win64-Shipping.exe'];
+
+  @override
+  List<String> get settingsKeys => const ['save_mods_path_ww', 'active_mods_ww', 'hidden_mods_ww'];
+
+  @override
+  List<String> get libraryKeys =>
+      const ['mods_path_ww', 'mod_character_tags_ww', 'favorite_mods_ww', 'marketplace_installed_ww'];
+
+  @override
+  String? libraryPath(ConfigService config) {
+    final path = config.wwModsPath;
+    return path == null || path.isEmpty ? null : path;
+  }
+
+  @override
+  Future<void> removeGameChanges(ConfigService config) =>
+      removeModLinks(config.wwSaveModsPath);
 }

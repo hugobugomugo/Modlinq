@@ -21,6 +21,7 @@ class ConfigService {
   static const String _keyGameFavorites = 'game_favorites';
   static const String _keyGameCategories = 'game_categories';
   static const String _keyGameHidden = 'game_hidden';
+  static const String _keyInstalledGames = 'installed_games';
   static const String _keyDeadlockGamePath = 'game_path_deadlock';
   static const String _keyDeadlockLibraryPath = 'library_path_deadlock';
   static const String _keyDeadlockCategories = 'mod_categories_deadlock';
@@ -169,9 +170,45 @@ class ConfigService {
     }
   }
 
-  /// Games the user removed from the rail. They stay configured, they are
-  /// just not shown — nothing about their mods is touched.
+  /// Games hidden from the rail by versions before game packs. Read once by
+  /// the pack migration, which then removes the key.
   List<String> get hiddenGames => _prefs.getStringList(_keyGameHidden) ?? [];
+
+  /// Games the user picked, by key. Null means never decided: a fresh
+  /// install before the welcome screen, or a config from before packs.
+  List<String>? get installedGames => _prefs.getStringList(_keyInstalledGames);
+
+  /// Stores the picked games, each key once, in the given order.
+  Future<bool> setInstalledGames(List<String> keys) async {
+    if (keys.length > 64) throw ArgumentError.value(keys.length, 'keys', 'too many');
+    final unique = <String>[];
+    for (final key in keys) {
+      if (!RegExp(r'^[a-z0-9]+$').hasMatch(key)) {
+        throw ArgumentError.value(key, 'keys', 'lowercase letters and digits only');
+      }
+      if (!unique.contains(key)) unique.add(key);
+    }
+    return _saveList(_keyInstalledGames, unique);
+  }
+
+  /// Deletes stored settings outright, and from `config.json` too, which the
+  /// next start would otherwise replay into the store. True when all are gone.
+  Future<bool> removeKeys(List<String> keys) async {
+    if (keys.length > 256) throw ArgumentError.value(keys.length, 'keys', 'too many');
+    var allGone = true;
+    for (final key in keys) {
+      if (key.isEmpty) throw ArgumentError.value(key, 'keys', 'empty key');
+      try {
+        allGone = await _prefs.remove(key) && allGone;
+      } catch (e) {
+        AppLog.error('Could not remove $key', error: e);
+        allGone = false;
+      }
+    }
+    final saved = await _saveToFile();
+    if (!saved) AppLog.warn('Could not rewrite config file after removing settings');
+    return allGone;
+  }
 
   Future<bool> setHiddenGames(List<String> keys) async {
     try {
@@ -912,35 +949,30 @@ class ConfigService {
     }
   }
 
+  /// Mirrors the ZZZ / WW settings into `config.json`. A setting that is not
+  /// stored is left out rather than written empty, so a removed game's paths
+  /// are not replayed by [loadFromFile] on the next start.
   Future<bool> _saveToFile() async {
     try {
       if (_configFile == null) return false;
 
-      final config = {
-        'current_game': currentGame,
-        'mods_path': _prefs.getString(_keyModsPath) ?? '',
-        'save_mods_path': _prefs.getString(_keySaveModsPath) ?? '',
-        'mods_path_ww': _prefs.getString(_keyWwModsPath) ?? '',
-        'save_mods_path_ww': _prefs.getString(_keyWwSaveModsPath) ?? '',
-        'active_mods': _prefs.getStringList(_keyActiveMods) ?? [],
-        'active_mods_ww': _prefs.getStringList(_keyWwActiveMods) ?? [],
-        'favorite_mods': _prefs.getStringList(_keyFavoriteMods) ?? [],
-        'favorite_mods_ww': _prefs.getStringList(_keyWwFavoriteMods) ?? [],
-        'theme': theme,
-        'language': language,
-        'mod_character_tags': (() {
-          final json = _prefs.getString(_keyModCharacterTags);
-          if (json == null) return <String, String>{};
-          try { return Map<String, String>.from(jsonDecode(json)); } catch (e) { return <String, String>{}; }
-        })(),
-        'mod_character_tags_ww': (() {
-          final json = _prefs.getString(_keyWwModCharacterTags);
-          if (json == null) return <String, String>{};
-          try { return Map<String, String>.from(jsonDecode(json)); } catch (e) { return <String, String>{}; }
-        })(),
-        'first_run': false,
-        'persist_mod_settings': persistModSettings,
-      };
+      final config = <String, Object?>{'current_game': currentGame};
+      for (final key in const [_keyModsPath, _keySaveModsPath, _keyWwModsPath, _keyWwSaveModsPath]) {
+        final value = _prefs.getString(key);
+        if (value != null) config[key] = value;
+      }
+      for (final key in const [_keyActiveMods, _keyWwActiveMods, _keyFavoriteMods, _keyWwFavoriteMods]) {
+        final value = _prefs.getStringList(key);
+        if (value != null) config[key] = value;
+      }
+      config['theme'] = theme;
+      config['language'] = language;
+      for (final key in const [_keyModCharacterTags, _keyWwModCharacterTags]) {
+        final tags = _decodeTags(_prefs.getString(key));
+        if (tags != null) config[key] = tags;
+      }
+      config['first_run'] = false;
+      config['persist_mod_settings'] = persistModSettings;
 
       final jsonString = const JsonEncoder.withIndent('  ').convert(config);
       await _configFile!.writeAsString(jsonString);
@@ -948,6 +980,15 @@ class ConfigService {
       return true;
     } catch (e) {
       return false;
+    }
+  }
+
+  static Map<String, String>? _decodeTags(String? json) {
+    if (json == null) return null;
+    try {
+      return Map<String, String>.from(jsonDecode(json) as Map);
+    } catch (e) {
+      return <String, String>{};
     }
   }
 

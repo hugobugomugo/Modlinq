@@ -1,6 +1,7 @@
 import '../../models/game_type.dart';
 import '../../services/config_service.dart';
 import '../game_module.dart';
+import 'silver_palace_manager.dart';
 
 class SilverPalaceModule extends GameModule {
   const SilverPalaceModule();
@@ -25,6 +26,45 @@ class SilverPalaceModule extends GameModule {
   @override
   bool isConfigured(ConfigService config) =>
       (config.gamePathOf(key) ?? '').isNotEmpty;
+
+  @override
+  List<String> get processNames => const ['SilverPalaceClient-Win64-Shipping.exe'];
+
+  @override
+  List<String> get settingsKeys => const [
+    'game_path_sp',
+    'enabled_mods_sp',
+    'hidden_mods_sp',
+    'notice_shown_sp_anticheat',
+  ];
+
+  @override
+  List<String> get libraryKeys => const [
+    'library_path_sp',
+    'mod_categories_sp',
+    'favorite_mods_sp',
+    'marketplace_installed_sp',
+  ];
+
+  @override
+  String? libraryPath(ConfigService config) => SilverPalaceModManager.resolveLibraryPath(config);
+
+  /// Takes Modlinq's paks back out of `~mods`.
+  @override
+  Future<void> removeGameChanges(ConfigService config) async {
+    final manager = SilverPalaceModManager.fromConfig(config);
+    if (manager == null) return;
+
+    final mods = manager.listMods();
+    if (mods.length > 100000) throw StateError('library too large to clean');
+    final stuck = <String>[];
+    for (final mod in mods) {
+      if (!mod.enabled) continue;
+      final result = await manager.setEnabled(mod.name, false);
+      if (result.hasFailures) stuck.add(mod.name);
+    }
+    if (stuck.isNotEmpty) throw StateError('still installed: ${stuck.join(', ')}');
+  }
 }
 
 /// Remembered once the user accepted the anti-cheat warning.

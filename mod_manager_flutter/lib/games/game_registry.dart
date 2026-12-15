@@ -1,4 +1,5 @@
 import '../models/game_type.dart';
+import '../services/config_service.dart';
 import 'deadlock/deadlock_module.dart';
 import 'game_module.dart';
 import 'nte_module.dart';
@@ -27,6 +28,32 @@ class GameRegistry {
   static GameModule? byKey(String key) {
     for (final module in modules) {
       if (module.key == key) return module;
+    }
+    return null;
+  }
+
+  /// The games the user picked, in registry order. Empty until a choice is
+  /// stored, so nothing is listed that the user never asked for.
+  static List<GameModule> installed(ConfigService config) {
+    final keys = config.installedGames;
+    if (keys == null || keys.isEmpty) return const [];
+    if (keys.length > 64) throw StateError('installed_games has ${keys.length} entries');
+
+    final picked = <GameModule>[];
+    for (final module in modules) {
+      if (keys.contains(module.key)) picked.add(module);
+    }
+    return picked;
+  }
+
+  /// Where the selection goes once [removed] is gone: the first other
+  /// installed game, or null when none is left.
+  static GameType? fallbackGame(ConfigService config, GameType removed) {
+    final remaining = installed(config);
+    if (remaining.length > modules.length) throw StateError('more games installed than exist');
+
+    for (final module in remaining) {
+      if (module.type != removed) return module.type;
     }
     return null;
   }

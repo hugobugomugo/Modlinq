@@ -1,6 +1,7 @@
 import '../models/game_type.dart';
 import '../services/config_service.dart';
 import 'game_module.dart';
+import 'mod_links.dart';
 
 class ZzzModule extends GameModule {
   const ZzzModule();
@@ -25,4 +26,24 @@ class ZzzModule extends GameModule {
   @override
   bool isConfigured(ConfigService config) =>
       (config.zzzModsPath ?? '').isNotEmpty;
+
+  @override
+  List<String> get processNames => const ['ZenlessZoneZero.exe'];
+
+  @override
+  List<String> get settingsKeys => const ['save_mods_path', 'active_mods', 'hidden_mods_zzz'];
+
+  @override
+  List<String> get libraryKeys =>
+      const ['mods_path', 'mod_character_tags', 'favorite_mods', 'marketplace_installed_zzz'];
+
+  @override
+  String? libraryPath(ConfigService config) {
+    final path = config.zzzModsPath;
+    return path == null || path.isEmpty ? null : path;
+  }
+
+  @override
+  Future<void> removeGameChanges(ConfigService config) =>
+      removeModLinks(config.zzzSaveModsPath);
 }

@@ -60,6 +60,24 @@ abstract class GameModule {
   /// which is the worst possible moment to find out.
   bool isConfigured(ConfigService config);
 
+  /// Executable names that mean the game is running. Removal is refused
+  /// while any of them is up.
+  List<String> get processNames;
+
+  /// Config keys deleted whenever the game is removed: paths into the game,
+  /// enabled state, hidden mods and the game's own switches.
+  List<String> get settingsKeys;
+
+  /// Config keys that describe the mod library. Deleted only when the user
+  /// does not keep their mods, so adding the game back restores them.
+  List<String> get libraryKeys;
+
+  /// Folder holding this game's mod library, or null when none is set.
+  String? libraryPath(ConfigService config);
+
+  /// Undoes everything Modlinq wrote into the game folder, and nothing else.
+  Future<void> removeGameChanges(ConfigService config);
+
   String get marketplaceUrl => 'https://gamebanana.com/games/$marketplaceGameId';
 
   String marketplaceSearchUrl(String query) =>

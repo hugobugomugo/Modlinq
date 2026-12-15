@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:modlinq/packs/pack_installer.dart';
 import 'package:modlinq/packs/pack_startup.dart';
 import 'package:modlinq/packs/pack_store.dart';
 import 'package:modlinq/packs/packs_provider.dart';
@@ -20,6 +22,9 @@ class _ScriptedPacks extends PacksNotifier {
   /// Taken out of `installed_games` while the first pack downloads, the
   /// way the Games panel removal does it.
   final String? removeDuringFirst;
+
+  /// Holds every download until completed, so a test can cancel it.
+  final Completer<void>? gate;
   final List<String> fetched = [];
 
   _ScriptedPacks({
@@ -27,6 +32,7 @@ class _ScriptedPacks extends PacksNotifier {
     required this.store,
     this.startup,
     this.removeDuringFirst,
+    this.gate,
   });
 
   @override
@@ -40,8 +46,11 @@ class _ScriptedPacks extends PacksNotifier {
       startup ?? (throw const FileSystemException('Permission denied', '/packs'));
 
   @override
-  Future<PackStatus> fetchPack(String key, SendPort progress) async {
+  Future<PackStatus> fetchPack(String key, SendPort progress, PackCancel cancel) async {
     fetched.add(key);
+    final waitFor = gate;
+    if (waitFor != null) await waitFor.future;
+    if (cancel.isCancelled) throw PackCancelled(key);
     final removed = removeDuringFirst;
     if (removed != null && fetched.length == 1) {
       final rest = [...?config.installedGames]..remove(removed);
@@ -116,6 +125,55 @@ void main() {
     expect(container.read(packsProvider).statuses.containsKey('sp'), isFalse);
     expect(container.read(packsProvider).jobs.containsKey('sp'), isFalse);
     expect(Directory(store.dirOf('sp')).existsSync(), isFalse);
+  });
+
+  /// Starts installing [key] behind a closed gate, cancels it, then opens
+  /// the gate and waits for the install to wind down.
+  Future<ProviderContainer> cancelWhileRunning(String key) async {
+    final gate = Completer<void>();
+    final (container, _) = open(_ScriptedPacks(config: config, store: store, gate: gate));
+    final packs = container.read(packsProvider.notifier);
+
+    final run = packs.install(key);
+    for (var i = 0; i < 100; i++) {
+      if (container.read(packsProvider).jobs[key]?.running ?? false) break;
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(container.read(packsProvider).jobs[key]?.running, isTrue);
+
+    await packs.cancel(key);
+    gate.complete();
+    await run;
+    return container;
+  }
+
+  test('cancelling a first install drops the game again', () async {
+    final container = await cancelWhileRunning('sp');
+
+    final state = container.read(packsProvider);
+    expect(config.installedGames, ['zzz', 'nte', 'deadlock']);
+    expect(state.statuses.containsKey('sp'), isFalse);
+    expect(state.jobs.containsKey('sp'), isFalse);
+    expect(Directory(store.dirOf('sp')).existsSync(), isFalse);
+  });
+
+  test('cancelling a repair keeps the game', () async {
+    final container = await cancelWhileRunning('nte');
+
+    final state = container.read(packsProvider);
+    expect(config.installedGames, contains('nte'));
+    expect(state.statuses.containsKey('nte'), isTrue);
+    expect(state.jobs.containsKey('nte'), isFalse);
+  });
+
+  test('cancel without a running download changes nothing', () async {
+    final (container, _) = open(_ScriptedPacks(config: config, store: store));
+    final before = container.read(packsProvider);
+
+    await container.read(packsProvider.notifier).cancel('zzz');
+
+    expect(container.read(packsProvider), same(before));
+    expect(config.installedGames, ['zzz', 'nte', 'deadlock']);
   });
 
   test('a failed start-up pass still lists every installed game, as damaged', () async {

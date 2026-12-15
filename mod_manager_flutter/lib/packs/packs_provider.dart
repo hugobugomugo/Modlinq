@@ -79,6 +79,9 @@ class PacksState {
 class PacksNotifier extends Notifier<PacksState> {
   Future<List<String>>? _startup;
 
+  /// The cancel handle of every running download, by game key.
+  final Map<String, PackCancel> _cancels = {};
+
   @override
   PacksState build() => const PacksState();
 
@@ -142,35 +145,90 @@ class PacksNotifier extends Notifier<PacksState> {
   Future<void> _fetch(String key, {required bool addToInstalled}) async {
     if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
     if (state.jobs[key]?.running ?? false) return;
+    final cancel = PackCancel();
+    _cancels[key] = cancel;
     _setJob(key, const PackJob(running: true));
-
-    // A start-up sweep deletes half-finished installs, so wait for it.
-    final startup = _startup;
-    if (startup != null) {
-      final _ = await startup;
-    }
 
     final port = ReceivePort();
     final progress = port.listen((message) {
       if (message is double && ref.mounted) _setJob(key, PackJob(running: true, progress: message));
     });
+    var added = false;
     try {
+      // A start-up sweep deletes half-finished installs, so wait for it.
+      final startup = _startup;
+      if (startup != null) {
+        final _ = await startup;
+      }
       final config = await loadConfig();
       if (addToInstalled) {
-        await _addInstalled(config, key);
+        added = await _addInstalled(config, key);
       } else if (!_isInstalled(config, key)) {
         AppLog.info('Skipping the pack of a removed game', details: key);
         _forget(key);
         return;
       }
-      final status = await fetchPack(key, port.sendPort);
+      final status = await fetchPack(key, port.sendPort, cancel);
       await _finish(key, status, null);
+    } on PackCancelled {
+      await _cancelled(key, added);
     } catch (e, stack) {
       AppLog.error('Installing pack $key failed', error: e, stack: stack);
       await _finish(key, await _verifyQuietly(key), '$e');
     } finally {
+      if (identical(_cancels[key], cancel)) _cancels.remove(key);
       await progress.cancel();
       port.close();
+    }
+  }
+
+  /// Stops [key]'s running download. The old pack, if any, stays in use.
+  /// Without a running download it only logs.
+  Future<void> cancel(String key) async {
+    if (!packKeys.contains(key)) {
+      AppLog.warn('Ignoring cancel of unknown pack', details: key);
+      return;
+    }
+    final running = _cancels[key];
+    if (running == null) {
+      AppLog.info('No pack download to cancel', details: key);
+      return;
+    }
+    AppLog.info('Cancelling pack download', details: key);
+    running.cancel();
+  }
+
+  /// Winds a cancelled install down: a game this install added is dropped
+  /// again, a game that was already there keeps its old pack.
+  Future<void> _cancelled(String key, bool added) async {
+    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
+    if (!ref.mounted) return;
+    AppLog.info('Pack install cancelled', details: key);
+    if (added) await _dropInstalledQuietly(key);
+    if (!await _stillInstalled(key)) {
+      _forget(key);
+      return;
+    }
+    final status = await _verifyQuietly(key);
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      statuses: {...state.statuses, key: status},
+      jobs: {...state.jobs}..remove(key),
+    );
+  }
+
+  Future<void> _dropInstalledQuietly(String key) async {
+    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
+    try {
+      final config = await loadConfig();
+      final installed = [...?config.installedGames];
+      if (installed.length > 64) throw StateError('installed_games has ${installed.length} entries');
+      installed.remove(key);
+      if (!await config.setInstalledGames(installed)) {
+        AppLog.warn('Could not drop a cancelled game from the installed games', details: key);
+      }
+    } catch (e, stack) {
+      AppLog.error('Dropping cancelled game $key failed', error: e, stack: stack);
     }
   }
 
@@ -228,8 +286,9 @@ class PacksNotifier extends Notifier<PacksState> {
   }
 
   /// Downloads and installs [key]'s pack, reporting 0..1 on [progress].
+  /// Throws [PackCancelled] when [cancel] stopped it.
   @protected
-  Future<PackStatus> fetchPack(String key, SendPort progress) {
+  Future<PackStatus> fetchPack(String key, SendPort progress, PackCancel cancel) {
     if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
     final installDir = UpdateService.installDir().path;
     if (installDir.trim().isEmpty) throw StateError('no install folder');
@@ -237,16 +296,18 @@ class PacksNotifier extends Notifier<PacksState> {
       store: openStore(),
       installDir: installDir,
       appVersion: appVersion,
-    ).install(key, progress: progress);
+    ).install(key, progress: progress, cancel: cancel);
   }
 
-  static Future<void> _addInstalled(ConfigService config, String key) async {
+  /// True when this call added [key].
+  static Future<bool> _addInstalled(ConfigService config, String key) async {
     final installed = [...?config.installedGames];
     if (installed.length > 64) throw StateError('installed_games has ${installed.length} entries');
-    if (installed.contains(key)) return;
+    if (installed.contains(key)) return false;
     if (!await config.setInstalledGames([...installed, key])) {
       throw StateError('could not save the installed games');
     }
+    return true;
   }
 
   static bool _isInstalled(ConfigService config, String key) {

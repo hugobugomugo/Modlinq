@@ -39,6 +39,8 @@ build() {
     cd "$srcdir/Modlinq/mod_manager_flutter"
     export PUB_CACHE="$srcdir/pub_cache"
     flutter build linux --release
+    # game packs sit next to the binary, so the app installs them offline
+    dart run tool/build_packs.dart --out build/packs
 }
 
 package() {
@@ -51,6 +53,8 @@ package() {
     install -dm755 "$pkgdir/usr/share/icons/hicolor/256x256/apps"
 
     cp -r mod_manager_flutter/build/linux/x64/release/bundle/* "$pkgdir/opt/modlinq/"
+    install -dm755 "$pkgdir/opt/modlinq/packs"
+    cp mod_manager_flutter/build/packs/* "$pkgdir/opt/modlinq/packs/"
 
     if [ -f "assets/icon.png" ]; then
         install -Dm644 assets/icon.png "$pkgdir/opt/modlinq/data/flutter_assets/assets/icon.png"

@@ -89,6 +89,12 @@ jobs:
       - run: flutter pub get
         working-directory: mod_manager_flutter
 
+      # game packs are platform-independent, so only this job builds them;
+      # the version comes from app_version.dart, stamped above for dev builds
+      - name: build game packs
+        run: dart run tool/build_packs.dart --out "$GITHUB_WORKSPACE"
+        working-directory: mod_manager_flutter
+
       - run: flutter build linux --release
         working-directory: mod_manager_flutter
 
@@ -101,7 +107,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: modlinq-*-linux-x64.zip
+          path: |
+            modlinq-*-linux-x64.zip
+            modlinq-*-pack-*.zip
 
   windows:
     needs: version

@@ -415,6 +415,45 @@ void main() {
       expect(waitAt, greaterThanOrEqualTo(0));
       expect(copyAt, greaterThan(waitAt));
     });
+
+    for (final windows in [true, false]) {
+      test('${windows ? 'windows' : 'posix'} script clears old assets before copying', () {
+        final s = UpdateService.buildSwapScript(
+          processId: 4242,
+          stagingPath: windows ? r'C:\stage' : '/tmp/stage',
+          installPath: windows ? r'C:\Program Files\Modlinq' : '/opt/app',
+          exeName: 'modlinq',
+          windows: windows,
+        );
+        final waitAt = s.indexOf(windows ? 'tasklist' : 'kill -0');
+        final clearAt = s.indexOf(windows
+            ? r'rmdir /S /Q "C:\Program Files\Modlinq\data\flutter_assets"'
+            : 'rm -rf "/opt/app/data/flutter_assets"');
+        final copyAt = s.indexOf(windows ? 'xcopy' : 'cp -a');
+
+        expect(clearAt, greaterThan(waitAt));
+        expect(copyAt, greaterThan(clearAt));
+        // only when the update brings its own, so a broken staging never
+        // leaves the app without any assets
+        expect(s, contains(windows ? r'if exist "C:\stage\data\flutter_assets\"' : '[ -d "/tmp/stage/data/flutter_assets" ]'));
+      });
+    }
+
+    test('refuses an install path it could wipe', () {
+      for (final bad in ['', '/', 'relative/dir']) {
+        expect(
+          () => UpdateService.buildSwapScript(
+            processId: 1,
+            stagingPath: '/tmp/stage',
+            installPath: bad,
+            exeName: 'modlinq',
+            windows: false,
+          ),
+          throwsArgumentError,
+          reason: bad,
+        );
+      }
+    });
   });
 
   group('app version', () {

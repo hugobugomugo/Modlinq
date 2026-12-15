@@ -54,6 +54,18 @@ Source: "..\assets\icon.png"; DestDir: "{app}\data\flutter_assets\assets"; Flags
 ; the portable copy has no uninstaller, and a user who lost unins000.exe still needs a way out
 Source: "uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+; versions before game packs bundled every game's files here; they now live
+; in %APPDATA%\modlinq\packs, and the old copies (NTE DLLs included) must go
+Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\characters"
+Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\characters_ww"
+Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\characters_nte"
+Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\characters_deadlock"
+Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\characters_sp"
+Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\nte_loader"
+Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\nte_bundled"
+Type: files; Name: "{app}\data\flutter_assets\assets\integrity.json"
+
 [UninstallDelete]
 ; flutter writes next to the exe at runtime, so the folder is never empty
 ; just because every installed file is gone
@@ -84,6 +96,58 @@ end;
 
 var
   RemoveUserData: Boolean;
+  GamesPage: TInputOptionWizardPage;
+
+procedure InitializeWizard();
+begin
+  // All unticked: the app downloads files only for the games picked here,
+  // and the welcome screen asks again when nothing is.
+  GamesPage := CreateInputOptionPage(wpSelectDir,
+    'Games', 'Which games do you mod?',
+    'Modlinq downloads the files for the ticked games when it starts. '
+      + 'You can add or remove games later in the app.',
+    False, False);
+  GamesPage.Add('Zenless Zone Zero');
+  GamesPage.Add('Wuthering Waves');
+  GamesPage.Add('Neverness to Everness');
+  GamesPage.Add('Deadlock');
+  GamesPage.Add('Silver Palace');
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+  // An existing install is an upgrade: the app's own migration decides.
+  if PageID = GamesPage.ID then
+    Result := FileExists(ExpandConstant('{app}\{#MyAppExeName}'));
+end;
+
+function GameKey(Index: Integer): String;
+begin
+  case Index of
+    0: Result := 'zzz';
+    1: Result := 'ww';
+    2: Result := 'nte';
+    3: Result := 'deadlock';
+    4: Result := 'sp';
+  else
+    Result := '';
+  end;
+end;
+
+// One key per line, and no file at all when nothing is ticked.
+procedure WriteSelectedGames();
+var
+  I: Integer;
+  Keys: String;
+begin
+  Keys := '';
+  for I := 0 to 4 do
+    if GamesPage.Values[I] then
+      Keys := Keys + GameKey(I) + #13#10;
+  if (Keys <> '') and not SaveStringToFile(ExpandConstant('{app}\selected-games.txt'), Keys, False) then
+    Log('Could not write selected-games.txt; the welcome screen will ask instead');
+end;
 
 function InitializeUninstall(): Boolean;
 begin
@@ -113,6 +177,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
+    WriteSelectedGames();
     MsgBox('Mod symlinks require administrator rights. Run Modlinq as administrator, or enable Developer Mode in Windows settings.',
            mbInformation, MB_OK);
   end;

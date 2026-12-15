@@ -480,8 +480,21 @@ class UpdateService {
     required String stagingPath,
     required String installPath,
     required String exeName,
+    bool? windows,
   }) {
-    if (Platform.isWindows) {
+    final isWindows = windows ?? Platform.isWindows;
+    final paths = isWindows ? path.windows : path.posix;
+    // The script deletes inside installPath, so it must be a real folder.
+    if (!paths.isAbsolute(installPath) || paths.split(installPath).length < 2) {
+      throw ArgumentError.value(installPath, 'installPath', 'not an install folder');
+    }
+    if (!paths.isAbsolute(stagingPath) || exeName.isEmpty) {
+      throw ArgumentError('staging path must be absolute and exeName set');
+    }
+    // Older versions bundled game files under flutter_assets, and copying over
+    // the install deletes nothing. The staged update always brings a complete
+    // flutter_assets, so the old one goes first, but only then.
+    if (isWindows) {
       return '''
 @echo off
 :wait
@@ -490,6 +503,7 @@ if not errorlevel 1 (
   timeout /t 1 /nobreak >nul
   goto wait
 )
+if exist "$stagingPath\\data\\flutter_assets\\" rmdir /S /Q "$installPath\\data\\flutter_assets"
 xcopy /E /Y /I "$stagingPath\\*" "$installPath\\" >nul
 rmdir /S /Q "$stagingPath"
 start "" "$installPath\\$exeName"
@@ -499,6 +513,7 @@ del "%~f0"
     return '''
 #!/bin/sh
 while kill -0 $processId 2>/dev/null; do sleep 0.2; done
+if [ -d "$stagingPath/data/flutter_assets" ]; then rm -rf "$installPath/data/flutter_assets"; fi
 cp -a "$stagingPath/." "$installPath/"
 rm -rf "$stagingPath"
 chmod +x "$installPath/$exeName"

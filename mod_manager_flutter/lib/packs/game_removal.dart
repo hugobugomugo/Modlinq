@@ -8,6 +8,7 @@ import '../models/game_type.dart';
 import '../services/app_log.dart';
 import '../services/config_service.dart';
 import '../services/game_process_watch.dart';
+import 'pack_contents.dart';
 import 'pack_store.dart';
 
 /// What a removal did. [done] and [failed] name the steps; a failed step
@@ -170,9 +171,11 @@ class GameRemoval {
   }
 
   Future<String?> _dropFromRail(String key) async {
+    if (GameRegistry.byKey(key) == null) return 'unknown game $key';
     try {
       final order = [..._config.gameOrder]..remove(key);
       final favorites = [..._config.gameFavorites]..remove(key);
+      if (order.length > 64 || favorites.length > 64) return 'rail settings have too many entries';
       final ok = await _config.setGameOrder(order) &&
           await _config.setGameFavorites(favorites) &&
           await _config.setGameCategory(key, null);
@@ -183,9 +186,11 @@ class GameRemoval {
   }
 
   Future<String?> _moveSelection(GameModule module) async {
+    if (GameRegistry.byKey(module.key) == null) return 'unknown game ${module.key}';
     try {
       if (_config.currentGame != module.key) return null;
       final next = GameRegistry.fallbackGame(_config, module.type);
+      if (next == module.type) return 'the selection would stay on the removed game';
       final ok = next == null
           ? await _config.removeKeys(const ['current_game'])
           : await _config.setCurrentGame(next.key);
@@ -196,6 +201,8 @@ class GameRemoval {
   }
 
   Future<String?> _deletePack(String key) async {
+    if (!packKeys.contains(key)) return 'no pack for $key';
+    if (_store.root.trim().isEmpty) return 'no pack folder';
     try {
       return await _store.delete(key) ? null : 'pack folder is still there';
     } catch (e) {
@@ -204,8 +211,10 @@ class GameRemoval {
   }
 
   Future<String?> _dropInstalled(String key) async {
+    if (GameRegistry.byKey(key) == null) return 'unknown game $key';
     try {
       final installed = [...?_config.installedGames]..remove(key);
+      if (installed.length > 64) return 'game list has ${installed.length} entries';
       return await _config.setInstalledGames(installed) ? null : 'game list could not be saved';
     } catch (e) {
       return '$e';

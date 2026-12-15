@@ -151,7 +151,11 @@ class PackStore {
 
   /// Deletes [key]'s pack. True when nothing of it is left.
   Future<bool> delete(String key) async {
+    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key', 'not a pack');
     final dir = Directory(dirOf(key));
+    if (!p.equals(p.dirname(dir.path), p.normalize(root))) {
+      throw StateError('pack folder ${dir.path} is outside $root');
+    }
     if (!await dir.exists()) return true;
 
     try {

@@ -44,7 +44,7 @@ class PackInstaller {
 
     try {
       final source = PackSource.local(_installDir, key, _appVersion) ?? await _remote(key);
-      await Directory(_store.root).create(recursive: true);
+      final _ = await Directory(_store.root).create(recursive: true);
 
       final zip = source.localZip ?? download;
       final url = source.url;

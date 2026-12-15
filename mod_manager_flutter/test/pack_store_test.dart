@@ -108,9 +108,10 @@ void main() {
     Directory(p.join(tmp.path, '.staging-sp')).createSync();
     File(p.join(tmp.path, '.download-ww.zip')).writeAsStringSync('zip');
 
-    final removed = await store.removeLeftovers({'nte'});
+    final sweep = await store.removeLeftovers({'nte'});
 
-    expect(removed.toSet(), {'zzz', '.staging-sp', '.download-ww.zip'});
+    expect(sweep.error, isNull);
+    expect(sweep.removed.toSet(), {'zzz', '.staging-sp', '.download-ww.zip'});
     expect(Directory(store.dirOf('nte')).existsSync(), isTrue);
     expect(Directory(store.dirOf('zzz')).existsSync(), isFalse);
     expect(Directory(p.join(tmp.path, '.staging-sp')).existsSync(), isFalse);
@@ -120,8 +121,20 @@ void main() {
   test('removeLeftovers on a missing root removes nothing', () async {
     final empty = PackStore(p.join(tmp.path, 'nowhere'));
 
-    expect(await empty.removeLeftovers({'nte'}), isEmpty);
+    expect((await empty.removeLeftovers({'nte'})).removed, isEmpty);
   });
+
+  test('removeLeftovers on an unreadable root reports it instead of throwing', () async {
+    writePack(store.dirOf('nte'), 'nte', '2.0.0');
+    final locked = Process.runSync('chmod', ['000', tmp.path]);
+    addTearDown(() => Process.runSync('chmod', ['755', tmp.path]));
+    expect(locked.exitCode, 0);
+
+    final sweep = await store.removeLeftovers({'zzz'});
+
+    expect(sweep.removed, isEmpty);
+    expect(sweep.error, contains('Permission denied'));
+  }, skip: Platform.isWindows ? 'chmod is POSIX' : false);
 
   test('delete removes one pack', () async {
     writePack(store.dirOf('sp'), 'sp', '2.0.0');

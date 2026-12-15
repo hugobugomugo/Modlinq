@@ -116,13 +116,20 @@ class PackStore {
   }
 
   /// Deletes every entry under [root] that is not an installed pack: removed
-  /// games and half-finished installs. Returns the names it deleted.
-  Future<List<String>> removeLeftovers(Set<String> installed) async {
+  /// games and half-finished installs. Returns the names it deleted, and
+  /// why [root] could not be read, if it could not.
+  Future<({List<String> removed, String? error})> removeLeftovers(Set<String> installed) async {
     if (installed.length > packKeys.length) throw ArgumentError('too many installed games');
     final dir = Directory(root);
-    if (!await dir.exists()) return const [];
+    if (!await dir.exists()) return (removed: const <String>[], error: null);
 
-    final entries = dir.listSync(followLinks: false);
+    final List<FileSystemEntity> entries;
+    try {
+      entries = dir.listSync(followLinks: false);
+    } on FileSystemException catch (e) {
+      AppLog.warn('Could not list $root', details: '$e');
+      return (removed: const <String>[], error: '$e');
+    }
     if (entries.length > _maxRootEntries) {
       AppLog.warn('More than $_maxRootEntries entries in $root, cleaning the first ones');
     }
@@ -139,7 +146,7 @@ class PackStore {
         AppLog.warn('Could not delete leftover pack entry $name', details: '$e');
       }
     }
-    return removed;
+    return (removed: removed, error: null);
   }
 
   /// Deletes [key]'s pack. True when nothing of it is left.

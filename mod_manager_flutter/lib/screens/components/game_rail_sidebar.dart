@@ -333,16 +333,25 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
         position.dx,
         position.dy,
       ),
-      items: _tileMenuItems(_icons.hasCustomIcon(module.type), isFavorite),
+      items: _tileMenuItems(_icons.hasCustomIcon(module.type), isFavorite, _downloading(module)),
     );
 
     if (action == null || !mounted) return;
     await _runTileAction(action, module, isFavorite);
   }
 
+  /// True while [module]'s pack downloads. Removing it then would let the
+  /// finished download bring the pack back.
+  bool _downloading(GameModule module) {
+    if (module.key.isEmpty) throw ArgumentError.value(module.key, 'module');
+    if (!mounted) return false;
+    return ref.read(packsProvider).jobs[module.key]?.running ?? false;
+  }
+
   List<PopupMenuEntry<_RailAction>> _tileMenuItems(
     bool hasCustomIcon,
     bool isFavorite,
+    bool downloading,
   ) {
     return [
       PopupMenuItem(
@@ -371,6 +380,7 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
       ),
       PopupMenuItem(
         value: _RailAction.remove,
+        enabled: !downloading,
         child: const Text('Remove…'),
       ),
     ];
@@ -394,6 +404,8 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
       case _RailAction.category:
         await _editCategory(module);
       case _RailAction.remove:
+        // A download may have started while the menu was open.
+        if (_downloading(module)) return;
         await RemoveGameDialog.run(context, module);
         await _load();
     }

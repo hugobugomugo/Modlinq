@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_version.dart';
@@ -48,6 +49,17 @@ class PacksState {
     this.ready = false,
   });
 
+  /// Ready with no installed game and no download running: the mods and
+  /// marketplace tabs have nothing to show.
+  bool get noGames {
+    if (!ready || statuses.isNotEmpty) return false;
+    if (jobs.length > packKeys.length) throw StateError('more pack jobs than packs');
+    for (final job in jobs.values) {
+      if (job.running) return false;
+    }
+    return true;
+  }
+
   PacksState copyWith({
     Map<String, PackStatus>? statuses,
     Map<String, PackJob>? jobs,
@@ -80,27 +92,36 @@ class PacksNotifier extends Notifier<PacksState> {
     final toInstall = await startup;
     if (toInstall.length > packKeys.length) throw StateError('more packs queued than exist');
     for (final key in toInstall) {
-      await install(key);
+      // A game removed while an earlier pack downloaded is skipped here.
+      await _fetch(key, addToInstalled: false);
     }
   }
 
   Future<List<String>> _runStartup() async {
     try {
-      final config = await ApiService.getConfigService();
-      final result = await PackStartup(
-        config: config,
-        store: PackStore(PackStore.defaultRoot()),
-        appDataPath: PathHelper.getAppDataPath(),
-        installDir: UpdateService.installDir().path,
-        appVersion: appVersion,
-      ).run();
+      final result = await runStartupPass(await loadConfig());
       if (!ref.mounted) return const [];
       state = state.copyWith(statuses: result.statuses, migrated: result.migrated, ready: true);
       return result.toInstall;
     } catch (e, stack) {
       AppLog.error('Pack start-up failed', error: e, stack: stack);
-      if (ref.mounted) state = state.copyWith(ready: true);
+      final statuses = await _damagedStatuses('$e');
+      if (ref.mounted) state = state.copyWith(statuses: statuses, ready: true);
       return const [];
+    }
+  }
+
+  /// Every installed game marked damaged with [error], so a failed start-up
+  /// pass still shows the games and offers Repair instead of hiding them.
+  Future<Map<String, PackStatus>> _damagedStatuses(String error) async {
+    if (error.isEmpty) throw ArgumentError.value(error, 'error');
+    try {
+      final installed = GameRegistry.installed(await loadConfig());
+      if (installed.length > packKeys.length) throw StateError('more games installed than exist');
+      return {for (final module in installed) module.key: PackStatus(PackState.damaged, error)};
+    } catch (e, stack) {
+      AppLog.error('Reading the installed games failed', error: e, stack: stack);
+      return const {};
     }
   }
 
@@ -112,6 +133,14 @@ class PacksNotifier extends Notifier<PacksState> {
       AppLog.warn('Ignoring install of unknown pack', details: key);
       return;
     }
+    if (!ref.mounted) return;
+    await _fetch(key, addToInstalled: true);
+  }
+
+  /// [addToInstalled] is the user asking for the game. Without it the pack
+  /// is only fetched while the game is still installed.
+  Future<void> _fetch(String key, {required bool addToInstalled}) async {
+    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
     if (state.jobs[key]?.running ?? false) return;
     _setJob(key, const PackJob(running: true));
 
@@ -126,17 +155,19 @@ class PacksNotifier extends Notifier<PacksState> {
       if (message is double && ref.mounted) _setJob(key, PackJob(running: true, progress: message));
     });
     try {
-      final config = await ApiService.getConfigService();
-      await _addInstalled(config, key);
-      final status = await PackInstaller(
-        store: PackStore(PackStore.defaultRoot()),
-        installDir: UpdateService.installDir().path,
-        appVersion: appVersion,
-      ).install(key, progress: port.sendPort);
-      _finish(key, status, null);
+      final config = await loadConfig();
+      if (addToInstalled) {
+        await _addInstalled(config, key);
+      } else if (!_isInstalled(config, key)) {
+        AppLog.info('Skipping the pack of a removed game', details: key);
+        _forget(key);
+        return;
+      }
+      final status = await fetchPack(key, port.sendPort);
+      await _finish(key, status, null);
     } catch (e, stack) {
       AppLog.error('Installing pack $key failed', error: e, stack: stack);
-      _finish(key, await _verifyQuietly(key), '$e');
+      await _finish(key, await _verifyQuietly(key), '$e');
     } finally {
       await progress.cancel();
       port.close();
@@ -146,8 +177,7 @@ class PacksNotifier extends Notifier<PacksState> {
   /// Checks every installed game's pack again, e.g. after a removal.
   Future<void> refresh() async {
     try {
-      final config = await ApiService.getConfigService();
-      final installed = GameRegistry.installed(config);
+      final installed = GameRegistry.installed(await loadConfig());
       if (installed.length > packKeys.length) throw StateError('more games installed than exist');
 
       final statuses = <String, PackStatus>{};
@@ -164,6 +194,52 @@ class PacksNotifier extends Notifier<PacksState> {
     }
   }
 
+  /// The config every pack step reads. Tests hand in their own.
+  @protected
+  Future<ConfigService> loadConfig() async {
+    if (!ref.mounted) throw StateError('packs state is gone');
+    final config = await ApiService.getConfigService();
+    if (!ref.mounted) throw StateError('packs state is gone');
+    return config;
+  }
+
+  /// The folder holding every pack. Tests point it at a temp folder.
+  @protected
+  PackStore openStore() {
+    final root = PackStore.defaultRoot();
+    if (root.trim().isEmpty) throw StateError('no app data folder');
+    if (!ref.mounted) throw StateError('packs state is gone');
+    return PackStore(root);
+  }
+
+  /// The once-per-run [PackStartup] pass.
+  @protected
+  Future<StartupResult> runStartupPass(ConfigService config) {
+    final installDir = UpdateService.installDir().path;
+    if (installDir.trim().isEmpty) throw StateError('no install folder');
+    if (!ref.mounted) throw StateError('packs state is gone');
+    return PackStartup(
+      config: config,
+      store: openStore(),
+      appDataPath: PathHelper.getAppDataPath(),
+      installDir: installDir,
+      appVersion: appVersion,
+    ).run();
+  }
+
+  /// Downloads and installs [key]'s pack, reporting 0..1 on [progress].
+  @protected
+  Future<PackStatus> fetchPack(String key, SendPort progress) {
+    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
+    final installDir = UpdateService.installDir().path;
+    if (installDir.trim().isEmpty) throw StateError('no install folder');
+    return PackInstaller(
+      store: openStore(),
+      installDir: installDir,
+      appVersion: appVersion,
+    ).install(key, progress: progress);
+  }
+
   static Future<void> _addInstalled(ConfigService config, String key) async {
     final installed = [...?config.installedGames];
     if (installed.length > 64) throw StateError('installed_games has ${installed.length} entries');
@@ -173,10 +249,41 @@ class PacksNotifier extends Notifier<PacksState> {
     }
   }
 
-  static Future<PackStatus> _verifyQuietly(String key) async {
+  static bool _isInstalled(ConfigService config, String key) {
+    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
+    final installed = config.installedGames ?? const <String>[];
+    if (installed.length > 64) throw StateError('installed_games has ${installed.length} entries');
+    return installed.contains(key);
+  }
+
+  /// A config that cannot be read counts as installed, so nothing is
+  /// deleted on a guess.
+  Future<bool> _stillInstalled(String key) async {
+    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
+    if (!ref.mounted) return true;
+    try {
+      return _isInstalled(await loadConfig(), key);
+    } catch (e, stack) {
+      AppLog.error('Reading the installed games failed', error: e, stack: stack);
+      return true;
+    }
+  }
+
+  Future<void> _deletePackQuietly(String key) async {
     if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
     try {
-      return await PackStore(PackStore.defaultRoot()).verify(key, appVersion);
+      if (!await openStore().delete(key)) {
+        AppLog.warn('The pack of a removed game is still there', details: key);
+      }
+    } catch (e, stack) {
+      AppLog.error('Deleting pack $key failed', error: e, stack: stack);
+    }
+  }
+
+  Future<PackStatus> _verifyQuietly(String key) async {
+    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
+    try {
+      return await openStore().verify(key, appVersion);
     } catch (e) {
       return PackStatus(PackState.damaged, '$e');
     }
@@ -188,8 +295,26 @@ class PacksNotifier extends Notifier<PacksState> {
     state = state.copyWith(jobs: {...state.jobs, key: job});
   }
 
-  void _finish(String key, PackStatus status, String? error) {
+  /// Drops [key] from the panel once its game is gone.
+  void _forget(String key) {
     if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      statuses: {...state.statuses}..remove(key),
+      jobs: {...state.jobs}..remove(key),
+    );
+  }
+
+  Future<void> _finish(String key, PackStatus status, String? error) async {
+    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
+    if (!ref.mounted) return;
+    if (!await _stillInstalled(key)) {
+      // Removed while it downloaded: the swap just put a pack in place for
+      // a game that is gone, so it goes too.
+      await _deletePackQuietly(key);
+      _forget(key);
+      return;
+    }
     if (!ref.mounted) return;
     state = state.copyWith(
       statuses: {...state.statuses, key: status},

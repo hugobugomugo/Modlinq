@@ -612,14 +612,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
   }
 
   Widget _buildContent(int currentTab) {
-    final packs = ref.watch(packsProvider);
-    var downloading = false;
-    for (final job in packs.jobs.values) {
-      downloading = downloading || job.running;
-    }
     // No game yet: the mods and marketplace tabs have nothing to show, so
     // they offer the games instead. Settings stays reachable.
-    final noGames = packs.ready && packs.statuses.isEmpty && !downloading;
+    final noGames = ref.watch(packsProvider).noGames;
     if (noGames && currentTab != 2) {
       return Center(
         child: SingleChildScrollView(

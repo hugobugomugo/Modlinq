@@ -39,8 +39,14 @@ build() {
     cd "$srcdir/Modlinq/mod_manager_flutter"
     export PUB_CACHE="$srcdir/pub_cache"
     flutter build linux --release
-    # game packs sit next to the binary, so the app installs them offline
-    dart run tool/build_packs.dart --out build/packs
+    # game packs sit next to the binary, so the app installs them offline.
+    # flutter's own dart: the system dart is a newer SDK and pub would
+    # re-resolve and fail on the flutter sdk dependency
+    local FLUTTER_BIN dart_bin
+    FLUTTER_BIN="$(dirname "$(readlink -f "$(command -v flutter)")")"
+    dart_bin="$FLUTTER_BIN/dart"
+    [ -x "$dart_bin" ] || dart_bin=dart
+    "$dart_bin" run tool/build_packs.dart --out build/packs
 }
 
 package() {

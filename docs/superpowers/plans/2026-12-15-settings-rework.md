@@ -20,7 +20,7 @@
 - After each task, deploy with `~/.local/bin/modlinq-channel dev /home/higa/project/Mod-manager-settings`, so the user's "Modlinq (Dev)" launcher shows the work.
 - Final task: whole-branch `fvm flutter analyze` + `fvm flutter test`. A real run uses the dev channel only. The dev channel already has an isolated profile at ~/.local/share/modlinq-profiles/dev; never use the real profile.
 - Close "Modlinq (Dev)" before every deploy; the release build can crash a running copy.
-- Config keys do not change. Paths: `mods_path`, `save_mods_path`, `mods_path_ww`, `save_mods_path_ww`, `game_path_nte`, `library_path_nte`, `game_path_deadlock`, `library_path_deadlock`, `game_path_sp`. Switches: `persist_mod_settings`, `test_channel`, `anticensor_nte`, `hide_uid_nte`, `hidden_mods_<key>`. Written through the same `ConfigService` setters as today, every `Future<bool>` checked.
+- Config keys do not change. Paths: `mods_path`, `save_mods_path`, `mods_path_ww`, `save_mods_path_ww`, `game_path_nte`, `library_path_nte`, `game_path_deadlock`, `library_path_deadlock`, `game_path_sp`. Switches: `persist_mod_settings`, `test_channel`, `anticensor_nte`, `hide_uid_nte`, `hidden_mods_<key>`. Written through the same `ConfigService` setters as today, every `Future<bool>` checked. New, and the only new keys: `persist_mod_settings_zzz` and `persist_mod_settings_ww` (the `<name>_<gameKey>` scheme with `persist_mod_settings` as name), read as on when absent.
 - Settings widgets get config only from `configServiceProvider`, never `ApiService.getConfigService()` directly. `ApiService` builds a `ConfigService` on the real profile, and a widget test going through it would overwrite the developer's paths.
 - Control keys, used by the "no setting lost" test: `ValueKey('setting-<id>')` on each control's root, `ValueKey('setting-path-<config key>')` on each `PathPickerField`, `ValueKey('settings-nav-<page id>')` on nav entries, `ValueKey('settings-page-<page id>')` on page roots. Page ids: `general`, `games`, `maintenance`, and `GameType.key`.
 - The installed-games filter from 1bef4a3 stays: game pages come from `ref.watch(packsProvider).statuses.keys`, nothing else.
@@ -33,6 +33,18 @@
 3. The game whose page is open gets removed (Games page or rail): the page area moves to Games, the nav entry goes, no exception. Test in Task 6.
 4. Cancel at any point of an install, including after the download finished and right before the swap: the old pack stays intact and usable, and no `.staging-<key>`, `.download-<key>.zip` or `.old-<key>` is left. Test in Task 2.
 5. Auto-tag pressed on the page of a game that is not selected: `ApiService.autoTagAllMods` works on the selected game, so it would tag the wrong game's mods. The button must be disabled there, with a note. Test in Task 5.
+6. Persist across skin swaps: the General switch must win. With it off, no game persists, whatever its own toggle says; with it on, a game toggle off turns off only that game. Absent keys behave as today. Tests in Task 4 (semantics), Task 5 (rows) and Task 6 (General off reaches an open game page).
+
+## Answered questions
+
+- Size on a not-installed game row: blank. No network call to learn it.
+- Auto-tag on the page of a game that is not selected: disabled, with the note from Task 5.
+- "Persist settings across skin swaps":
+  - It stays a global switch, on General, and ZZZ and WW each also get their own toggle on their page.
+  - Effective value for a game = global switch on AND that game's toggle on.
+  - Per-game keys `persist_mod_settings_zzz` and `persist_mod_settings_ww` read as on when absent, so existing users keep today's behaviour.
+  - With the global switch off, both game toggles show disabled, with the note `Turned off in General`.
+  - The 3DMigoto persist logic (`ModManagerService` activate and deactivate) reads the effective value for the game it works on.
 
 ---
 
@@ -158,12 +170,19 @@
 
 **Files:**
 - Create: `mod_manager_flutter/lib/screens/settings/settings_widgets.dart`, `mod_manager_flutter/lib/screens/settings/path_picker_field.dart`, `mod_manager_flutter/lib/screens/settings/hidden_mods_list.dart`
-- Modify: `mod_manager_flutter/lib/utils/state_providers.dart`; `mod_manager_flutter/lib/screens/settings_screen.dart`, which uses the new widgets and deletes `_buildPathField`, `_buildHiddenMods`, `_loadHiddenMods`, `_unhideMod`, `_hiddenModsByGame`, `_buildSectionTitle`, `_settingNote`, `_buildSettingRow`, `_featureCard`, `_featureHeader`, `_featureDescription`, `_buildRequirement`
-- Test: `mod_manager_flutter/test/settings_widgets_test.dart`
+- Modify: `mod_manager_flutter/lib/services/config_service.dart`, `mod_manager_flutter/lib/services/mod_manager_service.dart`, `mod_manager_flutter/lib/games/zzz_module.dart`, `mod_manager_flutter/lib/games/wuwa_module.dart`, `mod_manager_flutter/lib/utils/state_providers.dart`; `mod_manager_flutter/lib/screens/settings_screen.dart`, which uses the new widgets and deletes `_buildPathField`, `_buildHiddenMods`, `_loadHiddenMods`, `_unhideMod`, `_hiddenModsByGame`, `_buildSectionTitle`, `_settingNote`, `_buildSettingRow`, `_featureCard`, `_featureHeader`, `_featureDescription`, `_buildRequirement`
+- Test: `mod_manager_flutter/test/settings_widgets_test.dart`, `mod_manager_flutter/test/per_game_config_test.dart`
 
 **Interfaces:**
 - Produces:
   - `final configServiceProvider = FutureProvider<ConfigService>((ref) => ApiService.getConfigService());`
+  - `ConfigService`:
+    - `bool persistModSettingsOf(String gameKey)`: the game's own toggle, key `_perGame('persist_mod_settings', gameKey)`, `true` when absent.
+    - `Future<bool> setPersistModSettingsOf(String gameKey, bool value)`.
+    - `bool effectivePersistModSettings(String gameKey)`: `persistModSettings && persistModSettingsOf(gameKey)`.
+  - `ModManagerService` activate and deactivate read `effectivePersistModSettings(_configService.currentGame)` where they read `persistModSettings` today. `currentGame` is what picks `modsPath` and `saveModsPath` there, so the flag follows the same game.
+  - `settingsKeys` of ZZZ and WW gain `persist_mod_settings_zzz` / `persist_mod_settings_ww`, so removing a game leaves no config behind.
+  - `persistModSettingsProvider`: an `AsyncNotifierProvider<PersistModSettingsNotifier, bool>` that loads `persistModSettings` through `configServiceProvider`. `Future<bool> set(bool value)` writes `setPersistModSettings` and updates the state only when that returned true. The General switch and both game toggles watch it, so a change on General reaches a mounted game page.
   - `settings_widgets.dart`, each with the same look as the private builder it replaces, and dark mode from `isDarkModeProvider`:
     - `SettingsSectionTitle(String title)`
     - `SettingNote(String text)`
@@ -181,13 +200,19 @@
       - Empty: `Nothing is hidden for <displayName>. Right-click a mod card and pick Hide to take it out of the grid without deleting it.`
       - Under the chips: `Click to show it again. A mod you also uninstalled comes back disabled - the copy in your library was never touched.`
 
-- [ ] **Step 1: Write failing tests** with `ProviderScope(overrides: [configServiceProvider.overrideWith((ref) async => config)])` and `config = ConfigService(prefs, configDirectory: tmp.path)`:
+- [ ] **Step 1: Write failing tests.**
+  - `per_game_config_test.dart`, Review Focus 6:
+    - `absent persist keys keep today's behaviour`: nothing set. `effectivePersistModSettings('zzz')` and `('ww')` are true, and so is `persistModSettingsOf` for both.
+    - `the global persist switch off disables both games`: `setPersistModSettings(false)`, game toggles untouched. Both effective values false, both game toggles still true.
+    - `a game persist toggle off disables only that game`: `setPersistModSettingsOf('ww', false)`. `effectivePersistModSettings('ww')` false, `('zzz')` true, `persistModSettings` true, and the stored key is `persist_mod_settings_ww`.
+    - `removing zzz or ww clears its persist toggle`: `ZzzModule().settingsKeys` contains `persist_mod_settings_zzz`, `WuwaModule().settingsKeys` contains `persist_mod_settings_ww`.
+  - `settings_widgets_test.dart`, with `ProviderScope(overrides: [configServiceProvider.overrideWith((ref) async => config)])` and `config = ConfigService(prefs, configDirectory: tmp.path)`:
   - `hidden mods list shows one game and brings a mod back`: `sp` hides `Alpha` and `Beta`, `nte` hides `Gamma`. `Alpha` and `Beta` are found, `Gamma` is not. Tapping `Alpha` gives `config.hiddenMods('sp') == ['Beta']`, and `Alpha` is gone.
   - `hidden mods list says when nothing is hidden`: the exact empty copy for `Silver Palace`.
   - `path picker shows its value and calls Browse`: the controller text is shown, and tapping `browseLabel` runs `onBrowse` once.
-- [ ] **Step 2: Run** `fvm flutter test test/settings_widgets_test.dart`. Expected: FAIL.
+- [ ] **Step 2: Run** `fvm flutter test test/settings_widgets_test.dart test/per_game_config_test.dart`. Expected: FAIL.
 - [ ] **Step 3: Implement** and switch the old screen to these widgets. The old screen's behaviour does not change.
-- [ ] **Step 4: Run** `fvm flutter analyze` and `fvm flutter test test/settings_widgets_test.dart test/games_panel_test.dart`. Expected: clean, PASS.
+- [ ] **Step 4: Run** `fvm flutter analyze` and `fvm flutter test test/settings_widgets_test.dart test/per_game_config_test.dart test/games_panel_test.dart test/game_removal_test.dart`. Expected: clean, PASS.
 - [ ] **Step 5: Commit** `add shared settings widgets`, then deploy.
 
 ### Task 5: Game pages move into the game modules
@@ -220,7 +245,8 @@
     - The button is enabled only when `ref.watch(selectedGameProvider) == game.type`. Otherwise it is disabled, with the note `Select <displayName> in the sidebar to tag its mods.`
     - A local busy flag replaces the old screen-wide `isLoading`.
   - `settings_widgets.dart` gains:
-    - `PersistModSettingsRow()`: the switch and note text from today. It writes `setPersistModSettings`, and a false result reverts the switch and shows `settings.errors.generic`.
+    - `PersistModSettingsRow()`: the global switch and note text from today, for General (placed in Task 6). It writes through `persistModSettingsProvider.notifier.set`, and a false result leaves the switch as it was and shows `settings.errors.generic`.
+    - `GamePersistModSettingsRow({required GameModule game})`: the same label, for the ZZZ and WW pages. It writes `setPersistModSettingsOf(game.key, …)`, a false result reverts and shows `settings.errors.generic`. While `persistModSettingsProvider` is false the switch is disabled and the note `Turned off in General` is shown under it.
     - `SymlinkInfo()`: the `settings.info.symlinks` box.
   - `ZzzF10Section()`: today's F10 card, status switch (`autoF10ReloadProvider`), Install dependencies, Show instructions and the instructions dialog.
   - `NteLoaderSection()`:
@@ -232,8 +258,8 @@
 
 | Page | Contents | Save writes |
 |---|---|---|
-| ZZZ | path `mods_path` (`settings.paths.mods`), path `save_mods_path` (`settings.paths.save_mods`), save, `symlink_info`, `persist_mod_settings`, `auto_tag`, `settings.sections.auto_f10` title + `auto_f10` (status), `f10_install_dependencies`, `f10_instructions`, `Hidden mods` title + `hidden_mods` | `setZzzPaths` |
-| WW | path `mods_path_ww`, path `save_mods_path_ww`, save, `symlink_info`, `persist_mod_settings`, `auto_tag`, `hidden_mods` | `setWwPaths` |
+| ZZZ | path `mods_path` (`settings.paths.mods`), path `save_mods_path` (`settings.paths.save_mods`), save, `symlink_info`, `persist_mod_settings_zzz`, `auto_tag`, `settings.sections.auto_f10` title + `auto_f10` (status), `f10_install_dependencies`, `f10_instructions`, `Hidden mods` title + `hidden_mods` | `setZzzPaths` |
+| WW | path `mods_path_ww`, path `save_mods_path_ww`, save, `symlink_info`, `persist_mod_settings_ww`, `auto_tag`, `hidden_mods` | `setWwPaths` |
 | NTE | path `game_path_nte` (Browse validates with `NteGameDetection`, snackbar `nte.setup.invalid_folder`), path `library_path_nte` (shows `NteModManager.resolveLibraryPath`), save, `auto_tag`, `nte_loader`, `hidden_mods` | `setNteGamePath`, `setNteLibraryPath` |
 | Deadlock | path `game_path_deadlock` (`Deadlock folder`, `DeadlockDetection`), path `library_path_deadlock` (`Mod library`, shows `DeadlockModManager.resolveLibraryPath`), save, `deadlock_detect`, `deadlock_repair_gameinfo` + note, `hidden_mods` | `setDeadlockGamePath`, `setDeadlockLibraryPath` |
 | SP | path `game_path_sp` (`Silver Palace folder`, `SilverPalaceDetection`), `sp_detect`, save, `hidden_mods` | `setGamePathOf('sp', …)` |
@@ -248,7 +274,8 @@
     3. Tap `setting-save`.
     4. `expect(config.debugSnapshot()[key], '<tmp>/<key>')` for all nine path keys (Review Focus 1).
   - With `selectedGameProvider` at `GameType.zzz`, the ZZZ page's auto-tag button is enabled. The WW page's is disabled, and `Select Wuthering Waves in the sidebar to tag its mods.` is shown (Review Focus 5).
-  - Tapping `persist_mod_settings` on the ZZZ page gives `config.persistModSettings == false`.
+  - Tapping `persist_mod_settings_zzz`'s switch on the ZZZ page gives `config.persistModSettingsOf('zzz') == false`, while `persistModSettings` and `persistModSettingsOf('ww')` stay true (Review Focus 6).
+  - With `persist_mod_settings` false in the config before pumping, the WW page's `persist_mod_settings_ww` switch is disabled and `Turned off in General` is shown.
   - `find.textContaining('·')` → `findsNothing` on every page.
 - [ ] **Step 2: Run** `fvm flutter test test/game_settings_pages_test.dart`. Expected: FAIL, `buildSettingsPage` undefined.
 - [ ] **Step 3: Implement** the pages, the module overrides and the old-screen cut.
@@ -283,6 +310,7 @@
   - `GeneralSettingsPage`:
     - `language`: selector and change flow as today.
     - `dark_mode`: `isDarkModeProvider`.
+    - `persist_mod_settings`: `PersistModSettingsRow()`, the global switch.
     - `test_channel`: switch + note, `setTestChannel` checked.
     - `update_check`: the version row with Check for updates / Install, reading `config.testChannel`.
   - `GamesSettingsPage`:
@@ -307,18 +335,19 @@
     - `visibleSettingsPage('sp', [general, games, maintenance, nte]) == 'games'`.
   - `settings_screen_test.dart`, one `testWidgets` with l10n, a temp config with all nine paths set to temp dirs, and a fake `packsProvider` with `ready: true` and all five games `ok`:
     1. **Inventory** (Review Focus 1). The test holds the list itself, so a dropped control fails it. For each entry, tap `settings-nav-<page>`, pump, and expect each `setting-<id>` once inside `settings-page-<page>`:
-       - `general`: `language`, `dark_mode`, `test_channel`, `update_check`
+       - `general`: `language`, `dark_mode`, `persist_mod_settings`, `test_channel`, `update_check`
        - `games`: `games_panel`
        - `maintenance`: `check_files`, `copy_log`, `open_log_folder`, `export_report`, `write_test_entry`, `uninstall`; `defender` found only when `Platform.isWindows`
-       - `zzz`: `path-mods_path`, `path-save_mods_path`, `save`, `symlink_info`, `persist_mod_settings`, `auto_tag`, `auto_f10`, `f10_install_dependencies`, `f10_instructions`, `hidden_mods`
-       - `ww`: `path-mods_path_ww`, `path-save_mods_path_ww`, `save`, `symlink_info`, `persist_mod_settings`, `auto_tag`, `hidden_mods`
+       - `zzz`: `path-mods_path`, `path-save_mods_path`, `save`, `symlink_info`, `persist_mod_settings_zzz`, `auto_tag`, `auto_f10`, `f10_install_dependencies`, `f10_instructions`, `hidden_mods`
+       - `ww`: `path-mods_path_ww`, `path-save_mods_path_ww`, `save`, `symlink_info`, `persist_mod_settings_ww`, `auto_tag`, `hidden_mods`
        - `nte`: `path-game_path_nte`, `path-library_path_nte`, `save`, `auto_tag`, `nte_loader`, `hidden_mods`
        - `deadlock`: `path-game_path_deadlock`, `path-library_path_deadlock`, `save`, `deadlock_detect`, `deadlock_repair_gameinfo`, `hidden_mods`
        - `sp`: `path-game_path_sp`, `sp_detect`, `save`, `hidden_mods`
     2. **Unsaved edit survives a page switch** (Review Focus 2): type `/edited` into ZZZ's `path-mods_path`, open `general`, open `zzz`. The field still reads `/edited`, and `config.zzzModsPath` is unchanged.
     3. **Removal while open** (Review Focus 3): open `sp`, then set the fake state without `sp`. `settings-page-games` is shown, there is no `settings-nav-sp`, and `tester.takeException()` is null.
     4. **Test channel**: tapping the `test_channel` switch gives `config.testChannel == true`.
-    5. `find.textContaining('·')` → `findsNothing`.
+    5. **Persist, General wins** (Review Focus 6): tap General's `persist_mod_settings` switch, open `zzz`. `config.persistModSettings == false`, the `persist_mod_settings_zzz` switch is disabled and `Turned off in General` is shown.
+    6. `find.textContaining('·')` → `findsNothing`.
 - [ ] **Step 2: Run** `fvm flutter test test/settings_pages_test.dart test/settings_screen_test.dart`. Expected: FAIL.
 - [ ] **Step 3: Implement** the shell and pages, delete the old file, and fix the `main.dart` import.
 - [ ] **Step 4: Run** `fvm flutter analyze` and `fvm flutter test`. Expected: `No issues found!`, all pass.

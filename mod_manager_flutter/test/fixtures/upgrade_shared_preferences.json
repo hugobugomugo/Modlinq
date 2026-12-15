@@ -1,0 +1,59 @@
+{
+  "flutter.active_mods": [
+    "Mod 1",
+    "Mod 2",
+    "Mod 3"
+  ],
+  "flutter.active_mods_ww": [],
+  "flutter.current_game": "deadlock",
+  "flutter.enabled_mods_nte": [
+    "Mod 1",
+    "Mod 2",
+    "Mod 3"
+  ],
+  "flutter.favorite_mods": [],
+  "flutter.favorite_mods_deadlock": [],
+  "flutter.favorite_mods_nte": [],
+  "flutter.favorite_mods_ww": [],
+  "flutter.first_run": false,
+  "flutter.game_categories": "{\"nte\":\"Category\",\"zzz\":\"Category\"}",
+  "flutter.game_favorites": [],
+  "flutter.game_hidden": [
+    "ww"
+  ],
+  "flutter.game_path_deadlock": "<tmp>/game_path_deadlock",
+  "flutter.game_path_nte": "<tmp>/game_path_nte",
+  "flutter.game_path_sp": "<tmp>/game_path_sp",
+  "flutter.hidden_mods_deadlock": [],
+  "flutter.language": "en",
+  "flutter.library_path_deadlock": "<tmp>/library_path_deadlock",
+  "flutter.library_path_nte": "<tmp>/library_path_nte",
+  "flutter.marketplace_installed_deadlock": [
+    "1000",
+    "1001",
+    "1002"
+  ],
+  "flutter.marketplace_installed_nte": [
+    "1000",
+    "1001",
+    "1002"
+  ],
+  "flutter.marketplace_installed_zzz": [
+    "1000",
+    "1001",
+    "1002"
+  ],
+  "flutter.marketplace_queue": [],
+  "flutter.mod_categories_deadlock": "{\"Mod 1\":\"Category\",\"Mod 2\":\"Other\"}",
+  "flutter.mod_categories_nte": "{\"Mod 1\":\"Category\",\"Mod 2\":\"Other\"}",
+  "flutter.mod_character_tags": "{\"Mod 1\":\"Category\",\"Mod 2\":\"Other\"}",
+  "flutter.mod_character_tags_ww": "{}",
+  "flutter.mod_persist_states": "{\"Mod 1\":{\"state\":\"1\"}}",
+  "flutter.mods_path": "<tmp>/mods_path",
+  "flutter.mods_path_ww": "<tmp>/mods_path_ww",
+  "flutter.save_mods_path": "<tmp>/save_mods_path",
+  "flutter.save_mods_path_ww": "<tmp>/save_mods_path_ww",
+  "flutter.slots_deadlock": "{\"Mod 1\":1,\"Mod 2\":2}",
+  "flutter.test_channel": true,
+  "flutter.theme": "dark-blue"
+}

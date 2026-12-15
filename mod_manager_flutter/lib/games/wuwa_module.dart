@@ -29,7 +29,8 @@ class WuwaModule extends GameModule {
   List<String> get processNames => const ['Client-Win64-Shipping.exe'];
 
   @override
-  List<String> get settingsKeys => const ['save_mods_path_ww', 'active_mods_ww', 'hidden_mods_ww'];
+  List<String> get settingsKeys =>
+      const ['save_mods_path_ww', 'active_mods_ww', 'hidden_mods_ww', 'persist_mod_settings_ww'];
 
   @override
   List<String> get libraryKeys =>

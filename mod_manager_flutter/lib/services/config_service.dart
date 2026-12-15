@@ -638,6 +638,26 @@ class ConfigService {
     }
   }
 
+  /// The game's own "persist settings across skin swaps" toggle. On when it
+  /// was never set, so a game keeps the behaviour it had before the toggle.
+  bool persistModSettingsOf(String gameKey) =>
+      _prefs.getBool(_perGame(_keyPersistModSettings, gameKey)) ?? true;
+
+  Future<bool> setPersistModSettingsOf(String gameKey, bool value) async {
+    final key = _perGame(_keyPersistModSettings, gameKey);
+    try {
+      return await _prefs.setBool(key, value);
+    } catch (e) {
+      AppLog.error('Could not save $key', error: e);
+      return false;
+    }
+  }
+
+  /// Whether mod state persists across skin swaps for [gameKey]: the switch
+  /// in General and the game's own toggle must both be on.
+  bool effectivePersistModSettings(String gameKey) =>
+      persistModSettings && persistModSettingsOf(gameKey);
+
   Map<String, String>? getModPersistState(String modName) {
     final json = _prefs.getString(_keyModPersistStates);
     if (json == null) return null;

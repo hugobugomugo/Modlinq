@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:modlinq/games/wuwa_module.dart';
+import 'package:modlinq/games/zzz_module.dart';
 import 'package:modlinq/services/config_service.dart';
 
 void main() {
@@ -62,6 +64,37 @@ void main() {
     expect(config.noticeShown('sp_anticheat'), isFalse);
     expect(await config.setNoticeShown('sp_anticheat'), isTrue);
     expect(config.noticeShown('sp_anticheat'), isTrue);
+  });
+
+  test("absent persist keys keep today's behaviour", () {
+    expect(config.persistModSettings, isTrue);
+    expect(config.persistModSettingsOf('zzz'), isTrue);
+    expect(config.persistModSettingsOf('ww'), isTrue);
+    expect(config.effectivePersistModSettings('zzz'), isTrue);
+    expect(config.effectivePersistModSettings('ww'), isTrue);
+  });
+
+  test('the global persist switch off disables both games', () async {
+    expect(await config.setPersistModSettings(false), isTrue);
+
+    expect(config.effectivePersistModSettings('zzz'), isFalse);
+    expect(config.effectivePersistModSettings('ww'), isFalse);
+    expect(config.persistModSettingsOf('zzz'), isTrue);
+    expect(config.persistModSettingsOf('ww'), isTrue);
+  });
+
+  test('a game persist toggle off disables only that game', () async {
+    expect(await config.setPersistModSettingsOf('ww', false), isTrue);
+
+    expect(config.effectivePersistModSettings('ww'), isFalse);
+    expect(config.effectivePersistModSettings('zzz'), isTrue);
+    expect(config.persistModSettings, isTrue);
+    expect(config.debugSnapshot()['persist_mod_settings_ww'], isFalse);
+  });
+
+  test('removing zzz or ww clears its persist toggle', () {
+    expect(const ZzzModule().settingsKeys, contains('persist_mod_settings_zzz'));
+    expect(const WuwaModule().settingsKeys, contains('persist_mod_settings_ww'));
   });
 
   test('an empty or odd game key is refused', () {

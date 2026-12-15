@@ -35,6 +35,9 @@ import '../services/nte_loader_service.dart';
 import '../services/nte_mod_manager.dart';
 import '../services/update_service.dart';
 import 'components/games_panel.dart';
+import 'settings/hidden_mods_list.dart';
+import 'settings/path_picker_field.dart';
+import 'settings/settings_widgets.dart';
 import 'components/update_dialog.dart';
 import '../l10n/app_localizations.dart';
 
@@ -70,7 +73,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
   bool _defenderBusy = false;
   bool _exportBusy = false;
   bool _checkingUpdate = false;
-  Map<String, List<String>> _hiddenModsByGame = const {};
   late AnimationController _loadingAnimationController;
   late Animation<double> _loadingAnimation;
 
@@ -131,7 +133,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
 
       _nteLoader = NteLoaderService.fromConfig(configService);
       _refreshNteLoader();
-      unawaited(_loadHiddenMods());
     } catch (e) {
       setState(() => isLoading = false);
     }
@@ -444,9 +445,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
               _buildGeneralSection(loc, isDarkMode),
               const SizedBox(height: 16),
               // Appearance Section
-              _buildSectionTitle(loc.t('settings.sections.appearance')),
+              SettingsSectionTitle(loc.t('settings.sections.appearance')),
               const SizedBox(height: 16),
-              _buildSettingRow(
+              SettingRow(
                 label: loc.t('settings.appearance.dark_mode'),
                 trailing: Switch(
                   value: isDarkMode,
@@ -455,7 +456,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
                   },
                   activeThumbColor: const Color(0xFF0EA5E9),
                 ),
-                isDarkMode: isDarkMode,
               ),
               const SizedBox(height: 32),
               _buildSaveButton(loc),
@@ -479,33 +479,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       isDarkMode: isDarkMode,
       initiallyExpanded: selectedGame == GameType.zzz,
       children: [
-        _buildPathField(
+        PathPickerField(
           label: loc.t('settings.paths.mods'),
           hint: loc.t('settings.paths.mods_hint'),
           controller: _modsPathController,
           onBrowse: pickModsPath,
-          isDarkMode: isDarkMode,
-          loc: loc,
+          browseLabel: loc.t('settings.paths.browse'),
         ),
         const SizedBox(height: 16),
-        _buildPathField(
+        PathPickerField(
           label: loc.t('settings.paths.save_mods'),
           hint: loc.t('settings.paths.save_mods_hint'),
           controller: _saveModsPathController,
           onBrowse: pickSaveModsPath,
-          isDarkMode: isDarkMode,
-          loc: loc,
+          browseLabel: loc.t('settings.paths.browse'),
         ),
         const SizedBox(height: 24),
         // F10 reload drives 3DMigoto through the ZZZ
         // launcher, so it is offered for ZZZ only.
-        _buildSectionTitle(loc.t('settings.sections.auto_f10')),
+        SettingsSectionTitle(loc.t('settings.sections.auto_f10')),
         const SizedBox(height: 16),
         _buildF10Section(loc, isDarkMode),
         const SizedBox(height: 24),
-        _buildSectionTitle('Hidden mods'),
+        SettingsSectionTitle('Hidden mods'),
         const SizedBox(height: 16),
-        _buildHiddenMods(GameType.zzz, isDarkMode),
+        HiddenModsList(game: GameRegistry.of(GameType.zzz)),
       ],
     );
   }
@@ -521,27 +519,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       isDarkMode: isDarkMode,
       initiallyExpanded: selectedGame == GameType.wutheringWaves,
       children: [
-        _buildPathField(
+        PathPickerField(
           label: loc.t('settings.paths.mods'),
           hint: loc.t('settings.paths.mods_hint'),
           controller: _wwModsPathController,
           onBrowse: pickWwModsPath,
-          isDarkMode: isDarkMode,
-          loc: loc,
+          browseLabel: loc.t('settings.paths.browse'),
         ),
         const SizedBox(height: 16),
-        _buildPathField(
+        PathPickerField(
           label: loc.t('settings.paths.save_mods'),
           hint: loc.t('settings.paths.save_mods_hint'),
           controller: _wwSaveModsPathController,
           onBrowse: pickWwSaveModsPath,
-          isDarkMode: isDarkMode,
-          loc: loc,
+          browseLabel: loc.t('settings.paths.browse'),
         ),
         const SizedBox(height: 24),
-        _buildSectionTitle('Hidden mods'),
+        SettingsSectionTitle('Hidden mods'),
         const SizedBox(height: 16),
-        _buildHiddenMods(GameType.wutheringWaves, isDarkMode),
+        HiddenModsList(game: GameRegistry.of(GameType.wutheringWaves)),
       ],
     );
   }
@@ -557,29 +553,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       isDarkMode: isDarkMode,
       initiallyExpanded: selectedGame == GameType.nte,
       children: [
-        _buildPathField(
+        PathPickerField(
           label: loc.t('settings.paths.nte_game'),
           hint: loc.t('settings.paths.nte_game_hint'),
           controller: _nteGamePathController,
           onBrowse: pickNteGamePath,
-          isDarkMode: isDarkMode,
-          loc: loc,
+          browseLabel: loc.t('settings.paths.browse'),
         ),
         const SizedBox(height: 16),
-        _buildPathField(
+        PathPickerField(
           label: loc.t('settings.paths.nte_library'),
           hint: loc.t('settings.paths.nte_library_hint'),
           controller: _nteLibraryPathController,
           onBrowse: pickNteLibraryPath,
-          isDarkMode: isDarkMode,
-          loc: loc,
+          browseLabel: loc.t('settings.paths.browse'),
         ),
         const SizedBox(height: 24),
         _buildNteLoaderSection(isDarkMode),
         const SizedBox(height: 24),
-        _buildSectionTitle('Hidden mods'),
+        SettingsSectionTitle('Hidden mods'),
         const SizedBox(height: 16),
-        _buildHiddenMods(GameType.nte, isDarkMode),
+        HiddenModsList(game: GameRegistry.of(GameType.nte)),
       ],
     );
   }
@@ -595,29 +589,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       isDarkMode: isDarkMode,
       initiallyExpanded: selectedGame == GameType.deadlock,
       children: [
-        _buildPathField(
+        PathPickerField(
           label: 'Deadlock folder',
           hint: r'...\steamapps\common\Deadlock',
           controller: _deadlockGamePathController,
           onBrowse: pickDeadlockGamePath,
-          isDarkMode: isDarkMode,
-          loc: loc,
+          browseLabel: loc.t('settings.paths.browse'),
         ),
         const SizedBox(height: 16),
-        _buildPathField(
+        PathPickerField(
           label: 'Mod library',
           hint: '~/.local/share/modlinq/deadlock_mods',
           controller: _deadlockLibraryPathController,
           onBrowse: pickDeadlockLibraryPath,
-          isDarkMode: isDarkMode,
-          loc: loc,
+          browseLabel: loc.t('settings.paths.browse'),
         ),
         const SizedBox(height: 16),
         _buildDeadlockTools(isDarkMode),
         const SizedBox(height: 24),
-        _buildSectionTitle('Hidden mods'),
+        SettingsSectionTitle('Hidden mods'),
         const SizedBox(height: 16),
-        _buildHiddenMods(GameType.deadlock, isDarkMode),
+        HiddenModsList(game: GameRegistry.of(GameType.deadlock)),
       ],
     );
   }
@@ -633,13 +625,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       isDarkMode: isDarkMode,
       initiallyExpanded: selectedGame == GameType.silverPalace,
       children: [
-        _buildPathField(
+        PathPickerField(
           label: 'Silver Palace folder',
           hint: r'...\SilverPalaceLauncherGlobal\Silver Palace',
           controller: _spGamePathController,
           onBrowse: pickSilverPalaceGamePath,
-          isDarkMode: isDarkMode,
-          loc: loc,
+          browseLabel: loc.t('settings.paths.browse'),
         ),
         const SizedBox(height: 12),
         OutlinedButton.icon(
@@ -648,9 +639,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           label: const Text('Detect automatically'),
         ),
         const SizedBox(height: 24),
-        _buildSectionTitle('Hidden mods'),
+        SettingsSectionTitle('Hidden mods'),
         const SizedBox(height: 16),
-        _buildHiddenMods(GameType.silverPalace, isDarkMode),
+        HiddenModsList(game: GameRegistry.of(GameType.silverPalace)),
       ],
     );
   }
@@ -660,19 +651,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       title: loc.t('settings.sections.general'),
       isDarkMode: isDarkMode,
       children: [
-        _buildSectionTitle(loc.t('settings.sections.language')),
+        SettingsSectionTitle(loc.t('settings.sections.language')),
         const SizedBox(height: 16),
         _buildLanguageSelector(loc, isDarkMode),
         const SizedBox(height: 24),
-        _buildSectionTitle(loc.t('settings.sections.auto_tag')),
+        SettingsSectionTitle(loc.t('settings.sections.auto_tag')),
         const SizedBox(height: 16),
         _buildAutoTagSection(loc, isDarkMode),
         const SizedBox(height: 24),
-        _buildSectionTitle('Mod Settings Persistence'),
+        SettingsSectionTitle('Mod Settings Persistence'),
         const SizedBox(height: 16),
-        _buildSettingRow(
+        SettingRow(
           label: 'Persist settings across skin swaps',
-          isDarkMode: isDarkMode,
           trailing: Switch(
             value: _persistModSettings,
             onChanged: (value) async {
@@ -683,15 +673,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           ),
         ),
         const SizedBox(height: 8),
-        _settingNote(
+        SettingNote(
           'When enabled (default), in-game settings changed via keybinds are saved by 3DMigoto and restored when you switch back to a mod. Disable to always reset to defaults on deactivation.',
         ),
         const SizedBox(height: 24),
-        _buildSectionTitle('Updates'),
+        SettingsSectionTitle('Updates'),
         const SizedBox(height: 16),
-        _buildSettingRow(
+        SettingRow(
           label: 'Receive test builds',
-          isDarkMode: isDarkMode,
           trailing: Switch(
             value: _testChannel,
             onChanged: (value) async {
@@ -702,7 +691,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           ),
         ),
         const SizedBox(height: 8),
-        _settingNote(
+        SettingNote(
           'Off by default, which means only stable releases. Enable to also receive prerelease dev builds published from the test branch. Dev builds are less tested and a stable release always supersedes them.',
         ),
         const SizedBox(height: 20),
@@ -715,25 +704,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     return [
       _buildUpdateCheck(isDarkMode),
       const SizedBox(height: 24),
-      _buildSectionTitle('Diagnostics'),
+      SettingsSectionTitle('Diagnostics'),
       const SizedBox(height: 16),
       _buildDiagnostics(isDarkMode),
       const SizedBox(height: 24),
-      _buildSectionTitle('Uninstall'),
+      SettingsSectionTitle('Uninstall'),
       const SizedBox(height: 16),
       _buildUninstall(isDarkMode),
     ];
-  }
-
-  /// Small grey explanation under a setting.
-  Widget _settingNote(String text) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Text(
-        text,
-        style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
-      ),
-    );
   }
 
   Widget _buildSaveButton(AppLocalizations loc) {
@@ -791,7 +769,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       'en': loc.t('language_names.en'),
     };
 
-    return _buildSettingRow(
+    return SettingRow(
       label: loc.t('settings.language.label'),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -822,7 +800,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           ],
         ],
       ),
-      isDarkMode: isDarkMode,
     );
   }
 
@@ -880,30 +857,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     final characterCount =
         GameRoster.of(ref.watch(selectedGameProvider)).characterIds.length;
 
-    return _featureCard(
-      isDarkMode: isDarkMode,
+    return FeatureCard(
       children: [
-        _featureHeader(
+        FeatureHeader(
           icon: Icons.auto_awesome,
           gradient: const [Color(0xFF8B5CF6), Color(0xFFA855F7)],
           title: loc.t('settings.auto_tag.title'),
-          isDarkMode: isDarkMode,
         ),
         const SizedBox(height: 16),
-        _featureDescription(loc.t('settings.auto_tag.description')),
+        FeatureDescription(loc.t('settings.auto_tag.description')),
         const SizedBox(height: 16),
-        _buildRequirement('✓', loc.t('settings.auto_tag.import_hint'), Colors.green),
+        RequirementRow(icon: '✓', text: loc.t('settings.auto_tag.import_hint'), color: Colors.green),
         const SizedBox(height: 8),
-        _buildRequirement(
-          '✓',
-          loc.t(
+        RequirementRow(icon: '✓', text: loc.t(
             'settings.auto_tag.characters_supported',
             params: {'count': '$characterCount'},
-          ),
-          Colors.green,
-        ),
+          ), color: Colors.green),
         const SizedBox(height: 8),
-        _buildRequirement('✓', loc.t('settings.auto_tag.naming_hint'), Colors.blue),
+        RequirementRow(icon: '✓', text: loc.t('settings.auto_tag.naming_hint'), color: Colors.blue),
         const SizedBox(height: 16),
         _buildAutoTagExample(loc),
         const SizedBox(height: 16),
@@ -919,63 +890,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           textAlign: TextAlign.center,
         ),
       ],
-    );
-  }
-
-  /// Rounded panel that frames one feature in the settings list.
-  Widget _featureCard({
-    required bool isDarkMode,
-    required List<Widget> children,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDarkMode ? Colors.grey[850] : Colors.grey[50],
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDarkMode ? Colors.grey[700]! : Colors.grey[200]!,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: children,
-      ),
-    );
-  }
-
-  Widget _featureHeader({
-    required IconData icon,
-    required List<Color> gradient,
-    required String title,
-    required bool isDarkMode,
-  }) {
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: gradient),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, color: Colors.white, size: 20),
-        ),
-        const SizedBox(width: 12),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: isDarkMode ? Colors.white : Colors.black87,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _featureDescription(String text) {
-    return Text(
-      text,
-      style: TextStyle(fontSize: 14, color: Colors.grey[600], height: 1.5),
     );
   }
 
@@ -1227,35 +1141,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
   }
 
   Widget _buildF10Section(AppLocalizations loc, bool isDarkMode) {
-    return _featureCard(
-      isDarkMode: isDarkMode,
+    return FeatureCard(
       children: [
-        _featureHeader(
+        FeatureHeader(
           icon: Icons.keyboard,
           gradient: const [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
           title: loc.t('settings.auto_f10.title'),
-          isDarkMode: isDarkMode,
         ),
         const SizedBox(height: 16),
-        _featureDescription(loc.t('settings.auto_f10.description')),
+        FeatureDescription(loc.t('settings.auto_f10.description')),
         const SizedBox(height: 16),
-        _buildRequirement(
-          '✓',
-          loc.t('settings.auto_f10.requirements.launcher'),
-          Colors.green,
-        ),
+        RequirementRow(icon: '✓', text: loc.t('settings.auto_f10.requirements.launcher'), color: Colors.green),
         const SizedBox(height: 8),
-        _buildRequirement(
-          '✓',
-          loc.t('settings.auto_f10.requirements.config'),
-          Colors.green,
-        ),
+        RequirementRow(icon: '✓', text: loc.t('settings.auto_f10.requirements.config'), color: Colors.green),
         const SizedBox(height: 8),
-        _buildRequirement(
-          '⚡',
-          loc.t('settings.auto_f10.requirements.tools'),
-          Colors.orange,
-        ),
+        RequirementRow(icon: '⚡', text: loc.t('settings.auto_f10.requirements.tools'), color: Colors.orange),
         const SizedBox(height: 16),
         // Auto F10 Status
         _buildAutoF10Status(loc, isDarkMode),
@@ -1287,35 +1187,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
             label: Text(loc.t('settings.auto_f10.show_instructions')),
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFF0EA5E9),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildRequirement(String icon, String text, Color color) {
-    return Row(
-      children: [
-        Container(
-          width: 20,
-          alignment: Alignment.center,
-          child: Text(
-            icon,
-            style: TextStyle(
-              color: color,
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 13,
-              color: Colors.grey[600],
             ),
           ),
         ),
@@ -1562,77 +1433,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         ),
       ),
     ];
-  }
-
-  Future<void> _loadHiddenMods() async {
-    final configService = await ApiService.getConfigService();
-    final installed = GameRegistry.installed(configService);
-    if (installed.length > GameRegistry.modules.length) throw StateError('unknown games installed');
-
-    final byGame = {
-      for (final module in installed)
-        module.key: configService.hiddenMods(module.key),
-    };
-    if (!mounted) return;
-
-    setState(() {
-      _hiddenModsByGame = byGame;
-    });
-  }
-
-  /// Lists what the user hid in this game's grid, with a way back.
-  ///
-  /// It sits in the game's own section because a hidden mod belongs to one
-  /// game; showing NTE's hidden mods while Deadlock is selected was the bug
-  /// this replaces.
-  Widget _buildHiddenMods(GameType game, bool isDarkMode) {
-    final hidden = _hiddenModsByGame[game.key] ?? const [];
-
-    if (hidden.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Text(
-          'Nothing is hidden for ${game.displayName}. Right-click a mod card '
-          'and pick Hide to take it out of the grid without deleting it.',
-          style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final name in hidden)
-              InputChip(
-                label: Text(name, style: const TextStyle(fontSize: 12)),
-                deleteIcon: const Icon(Icons.visibility_rounded, size: 16),
-                onDeleted: () => _unhideMod(game, name),
-                onPressed: () => _unhideMod(game, name),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            'Click to show it again. A mod you also uninstalled comes back '
-            'disabled - the copy in your library was never touched.',
-            style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _unhideMod(GameType game, String modName) async {
-    final configService = await ApiService.getConfigService();
-    await configService.setModHidden(game.key, modName, false);
-
-    await _loadHiddenMods();
   }
 
   /// Log file, its tail, and a way to hand both to someone who can read them.
@@ -2556,7 +2356,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     final status = _nteLoaderStatus;
 
     if (loader == null) {
-      return _settingNote('Set a valid game folder to manage the mod loader.');
+      return SettingNote('Set a valid game folder to manage the mod loader.');
     }
 
     final installed = status?.valid ?? false;
@@ -2565,10 +2365,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildSectionTitle('Mod loader'),
+        SettingsSectionTitle('Mod loader'),
         const SizedBox(height: 8),
         if (!packUsable) ...[
-          _settingNote(nteFilesDamagedMessage),
+          SettingNote(nteFilesDamagedMessage),
           const SizedBox(height: 8),
         ],
         Padding(
@@ -2614,9 +2414,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     bool isDarkMode, {
     required bool enabled,
   }) {
-    return _buildSettingRow(
+    return SettingRow(
       label: label,
-      isDarkMode: isDarkMode,
       trailing: Switch(
         value: value,
         // Installing a bundled mod needs the NTE pack's files.
@@ -2650,17 +2449,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           child: const Text('Clean game folder'),
         ),
       ],
-    );
-  }
-
-  Widget _buildSectionTitle(String title) {
-    return Text(
-      title,
-      style: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.5,
-      ),
     );
   }
 
@@ -2713,100 +2501,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     );
   }
 
-  Widget _buildPathField({
-    required String label,
-    required String hint,
-    required TextEditingController controller,
-    required VoidCallback onBrowse,
-    required bool isDarkMode,
-    required AppLocalizations loc,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            color: Colors.grey[600],
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: controller,
-                decoration: InputDecoration(
-                  hintText: hint,
-                  hintStyle: TextStyle(fontSize: 13, color: Colors.grey[500]),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(
-                      color: isDarkMode ? Colors.white.withValues(alpha: 0.1) : Colors.black.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(
-                      color: isDarkMode ? Colors.white.withValues(alpha: 0.1) : Colors.black.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: Color(0xFF0EA5E9)),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  isDense: true,
-                ),
-                style: const TextStyle(fontSize: 13),
-              ),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              onPressed: onBrowse,
-              icon: const Icon(Icons.folder_outlined, size: 18),
-              label: Text(loc.t('settings.paths.browse')),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSettingRow({
-    required String label,
-    required Widget trailing,
-    required bool isDarkMode,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: isDarkMode ? Colors.white.withValues(alpha: 0.1) : Colors.black.withValues(alpha: 0.05),
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-          ),
-          trailing,
-        ],
-      ),
-    );
-  }
 }
 
 /// What the antivirus dialog was answered with.

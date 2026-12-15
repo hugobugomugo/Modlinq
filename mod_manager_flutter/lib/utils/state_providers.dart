@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/character_info.dart';
 import '../models/game_type.dart';
 import '../services/api_service.dart';
+import '../services/app_log.dart';
+import '../services/config_service.dart';
 import '../services/mod_manager_service.dart';
 import '../services/marketplace_installer.dart';
 import '../services/marketplace_queue.dart';
@@ -15,6 +17,37 @@ export '../models/game_type.dart';
 final modManagerServiceProvider = FutureProvider<ModManagerService>((ref) async {
   return await ApiService.getModManagerService();
 });
+
+/// The config store settings widgets read and write. Tests override it with
+/// one on a temp folder, so a widget test never touches the real profile.
+final configServiceProvider = FutureProvider<ConfigService>((ref) => ApiService.getConfigService());
+
+/// The General "persist settings across skin swaps" switch, shared so a
+/// change there reaches every game page that is already open.
+class PersistModSettingsNotifier extends AsyncNotifier<bool> {
+  @override
+  Future<bool> build() async {
+    final config = await ref.watch(configServiceProvider.future);
+    if (!ref.mounted) throw StateError('persist setting is gone');
+    return config.persistModSettings;
+  }
+
+  /// Writes [value]. The state only changes when the write succeeded.
+  Future<bool> set(bool value) async {
+    final config = await ref.read(configServiceProvider.future);
+    if (!ref.mounted) return false;
+    if (!await config.setPersistModSettings(value)) {
+      AppLog.warn('Could not save persist_mod_settings', details: '$value');
+      return false;
+    }
+    if (ref.mounted) state = AsyncData(value);
+    return true;
+  }
+}
+
+final persistModSettingsProvider = AsyncNotifierProvider<PersistModSettingsNotifier, bool>(
+  PersistModSettingsNotifier.new,
+);
 
 class _DoubleNotifier extends Notifier<double> {
   final double _initial;

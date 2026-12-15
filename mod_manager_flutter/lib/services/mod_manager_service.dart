@@ -184,7 +184,7 @@ class ModManagerService {
 
       await _configService.addActiveMod(modName);
 
-      if (_configService.persistModSettings) {
+      if (_configService.effectivePersistModSettings(_configService.currentGame)) {
         await _restoreModPersistState(modName);
       } else {
         await _clearD3dxUserIniEntries(modName);
@@ -296,7 +296,7 @@ class ModManagerService {
 
       await _configService.removeActiveMod(modName);
 
-      if (_configService.persistModSettings) {
+      if (_configService.effectivePersistModSettings(_configService.currentGame)) {
         await _snapshotModPersistState(modName);
       } else {
         await _resetModPersistDefaults(modName);

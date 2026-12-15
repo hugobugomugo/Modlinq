@@ -31,7 +31,8 @@ class ZzzModule extends GameModule {
   List<String> get processNames => const ['ZenlessZoneZero.exe'];
 
   @override
-  List<String> get settingsKeys => const ['save_mods_path', 'active_mods', 'hidden_mods_zzz'];
+  List<String> get settingsKeys =>
+      const ['save_mods_path', 'active_mods', 'hidden_mods_zzz', 'persist_mod_settings_zzz'];
 
   @override
   List<String> get libraryKeys =>

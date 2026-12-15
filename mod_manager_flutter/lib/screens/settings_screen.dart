@@ -308,6 +308,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     final loc = context.loc;
     final isDarkMode = ref.watch(isDarkModeProvider);
     final selectedGame = ref.watch(selectedGameProvider);
+    // Game pages come from the installed packs, like the rail and main area.
+    final installed = ref.watch(packsProvider).statuses.keys.toSet();
 
     return Column(
       children: [
@@ -316,7 +318,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         Expanded(
           child: isLoading
               ? _buildLoading(loc)
-              : _buildSettingsList(loc, isDarkMode, selectedGame),
+              : _buildSettingsList(loc, isDarkMode, selectedGame, installed),
         ),
       ],
     );
@@ -406,7 +408,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     AppLocalizations loc,
     bool isDarkMode,
     GameType selectedGame,
+    Set<String> installed,
   ) {
+    if (installed.length > GameRegistry.modules.length) throw StateError('unknown games installed');
+    for (final key in installed) {
+      if (GameRegistry.byKey(key) == null) throw StateError('unknown game $key installed');
+    }
     return AnimationLimiter(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -424,11 +431,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
                 isDarkMode: isDarkMode,
                 children: const [GamesPanel()],
               ),
-              _buildZzzSection(loc, isDarkMode, selectedGame),
-              _buildWwSection(loc, isDarkMode, selectedGame),
-              _buildNteSection(loc, isDarkMode, selectedGame),
-              _buildDeadlockSection(loc, isDarkMode, selectedGame),
-              _buildSilverPalaceSection(loc, isDarkMode, selectedGame),
+              if (installed.contains(GameType.zzz.key))
+                _buildZzzSection(loc, isDarkMode, selectedGame),
+              if (installed.contains(GameType.wutheringWaves.key))
+                _buildWwSection(loc, isDarkMode, selectedGame),
+              if (installed.contains(GameType.nte.key))
+                _buildNteSection(loc, isDarkMode, selectedGame),
+              if (installed.contains(GameType.deadlock.key))
+                _buildDeadlockSection(loc, isDarkMode, selectedGame),
+              if (installed.contains(GameType.silverPalace.key))
+                _buildSilverPalaceSection(loc, isDarkMode, selectedGame),
               _buildGeneralSection(loc, isDarkMode),
               const SizedBox(height: 16),
               // Appearance Section
@@ -1554,9 +1566,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
 
   Future<void> _loadHiddenMods() async {
     final configService = await ApiService.getConfigService();
+    final installed = GameRegistry.installed(configService);
+    if (installed.length > GameRegistry.modules.length) throw StateError('unknown games installed');
 
     final byGame = {
-      for (final module in GameRegistry.modules)
+      for (final module in installed)
         module.key: configService.hiddenMods(module.key),
     };
     if (!mounted) return;

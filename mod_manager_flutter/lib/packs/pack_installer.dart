@@ -61,7 +61,7 @@ class PackInstaller {
       }
 
       await _store.swapIn(key, staging);
-      return const PackStatus(PackState.ok);
+      return status;
     } finally {
       await _deleteQuietly(staging);
       await _deleteQuietly(download);

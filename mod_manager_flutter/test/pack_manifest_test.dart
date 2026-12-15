@@ -83,6 +83,24 @@ void main() {
     expect(checkDirSync(dir, manifest), 'unexpected extra.txt');
   });
 
+  test('scanDirSync counts every file, not only the first problem', () {
+    File(p.join(dir, 'nte_loader', 'extra.ini'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('third');
+    final manifest = buildManifestSync(dir, 'nte', '9.9.9');
+    File(p.join(dir, 'characters_nte', 'mint.png')).writeAsBytesSync([1, 2, 3, 5]);
+    File(p.join(dir, 'extra.txt')).writeAsStringSync('x');
+
+    final scan = scanDirSync(dir, manifest);
+
+    expect(scan.counts.listed, 3);
+    expect(scan.counts.matching, 2);
+    expect(scan.counts.unexpected, 1);
+    expect(scan.counts.bytes, 4 + 'loader bytes'.length + 'third'.length);
+    expect(scan.problem, checkDirSync(dir, manifest));
+    expect(scan.problem, startsWith('changed '));
+  });
+
   test('decode refuses malformed manifests', () {
     expect(() => PackManifest.decode('{"key":1}'), throwsFormatException);
     expect(() => PackManifest.decode('not json'), throwsFormatException);

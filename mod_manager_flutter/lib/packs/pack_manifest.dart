@@ -126,39 +126,113 @@ PackManifest buildManifestSync(String dir, String key, String version) {
   return PackManifest(key: key, version: version, files: files);
 }
 
+/// How much of a pack folder matches its manifest. [bytes] is the sum of
+/// the sizes the manifest lists, i.e. the pack's size.
+class PackCounts {
+  final int listed;
+  final int matching;
+  final int unexpected;
+  final int bytes;
+
+  const PackCounts({
+    required this.listed,
+    required this.matching,
+    required this.unexpected,
+    required this.bytes,
+  });
+}
+
 /// Null when [dir] holds exactly what [manifest] lists (plus the manifest
 /// itself), else the first problem: `missing <path>`, `changed <path>` or
 /// `unexpected <path>`.
-String? checkDirSync(String dir, PackManifest manifest) {
-  if (!Directory(dir).existsSync()) return 'missing $dir';
-  if (manifest.files.length > maxPackFiles) return 'too many files listed';
+String? checkDirSync(String dir, PackManifest manifest) => scanDirSync(dir, manifest).problem;
 
-  final listed = <String>{};
+/// Checks every file [manifest] lists against [dir] and counts what matches,
+/// instead of stopping at the first problem. [problem] is the first one, in
+/// the order [checkDirSync] reports.
+({PackCounts counts, String? problem}) scanDirSync(String dir, PackManifest manifest) {
+  if (dir.isEmpty) throw ArgumentError.value(dir, 'dir', 'must not be empty');
+  final listed = manifest.files.length;
+  final dirExists = Directory(dir).existsSync();
+  if (!dirExists || listed > maxPackFiles) {
+    return (
+      counts: PackCounts(listed: listed, matching: 0, unexpected: 0, bytes: 0),
+      problem: dirExists ? 'too many files listed' : 'missing $dir',
+    );
+  }
+
+  final files = _scanListed(dir, manifest);
+  final extra = _scanUnexpected(dir, files.paths);
+  return (
+    counts: PackCounts(
+      listed: listed,
+      matching: files.matching,
+      unexpected: extra.unexpected,
+      bytes: files.bytes,
+    ),
+    problem: files.problem ?? extra.problem,
+  );
+}
+
+({int matching, int bytes, Set<String> paths, String? problem}) _scanListed(
+  String dir,
+  PackManifest manifest,
+) {
+  if (dir.isEmpty) throw ArgumentError.value(dir, 'dir', 'must not be empty');
+  if (manifest.files.length > maxPackFiles) throw StateError('too many files listed');
+
+  var matching = 0;
+  var bytes = 0;
+  String? problem;
+  final paths = <String>{};
   for (final file in manifest.files) {
-    if (!isSafePackPath(file.path)) return 'unsafe ${file.path}';
-    listed.add(file.path);
-
-    final onDisk = File(p.join(dir, p.joinAll(file.path.split('/'))));
-    if (!onDisk.existsSync()) return 'missing ${file.path}';
-    if (onDisk.lengthSync() != file.bytes) return 'changed ${file.path}';
-    if ('${sha256.convert(onDisk.readAsBytesSync())}' != file.sha256) {
-      return 'changed ${file.path}';
+    bytes += file.bytes;
+    if (isSafePackPath(file.path)) paths.add(file.path);
+    final issue = _fileProblem(dir, file);
+    if (issue == null) {
+      matching++;
+    } else {
+      problem ??= issue;
     }
   }
+  return (matching: matching, bytes: bytes, paths: paths, problem: problem);
+}
+
+String? _fileProblem(String dir, PackFile file) {
+  if (dir.isEmpty) throw ArgumentError.value(dir, 'dir', 'must not be empty');
+  if (!isSafePackPath(file.path)) return 'unsafe ${file.path}';
+
+  final onDisk = File(p.join(dir, p.joinAll(file.path.split('/'))));
+  if (!onDisk.existsSync()) return 'missing ${file.path}';
+  if (onDisk.lengthSync() != file.bytes) return 'changed ${file.path}';
+  if ('${sha256.convert(onDisk.readAsBytesSync())}' != file.sha256) {
+    return 'changed ${file.path}';
+  }
+  return null;
+}
+
+({int unexpected, String? problem}) _scanUnexpected(String dir, Set<String> listed) {
+  if (dir.isEmpty) throw ArgumentError.value(dir, 'dir', 'must not be empty');
+  if (listed.length > maxPackFiles) throw StateError('too many files listed');
 
   final List<FileSystemEntity> entries;
   try {
     entries = _listBounded(dir);
   } on StateError catch (e) {
-    return e.message;
+    return (unexpected: 0, problem: e.message);
   }
+  var unexpected = 0;
+  String? problem;
   for (final entity in entries) {
     if (entity is Directory) continue;
     final path = _relativePosix(dir, entity.path);
     if (path == packManifestName && entity is File) continue;
-    if (entity is Link || !listed.contains(path)) return 'unexpected $path';
+    if (entity is Link || !listed.contains(path)) {
+      unexpected++;
+      problem ??= 'unexpected $path';
+    }
   }
-  return null;
+  return (unexpected: unexpected, problem: problem);
 }
 
 List<FileSystemEntity> _listBounded(String dir) {

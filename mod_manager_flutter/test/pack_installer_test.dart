@@ -48,6 +48,7 @@ void main() {
     final status = await installer().install('sp');
 
     expect(status.state, PackState.ok);
+    expect(status.bytes, 4);
     expect(
       File(p.join(store.dirOf('sp'), 'characters_sp', 'red_rose.png')).readAsStringSync(),
       'rose',

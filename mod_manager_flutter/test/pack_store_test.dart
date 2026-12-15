@@ -15,6 +15,22 @@ void writePack(String dir, String key, String version, {String content = 'png'})
   File(p.join(dir, packManifestName)).writeAsStringSync(manifest.encode());
 }
 
+/// Writes [count] files into [dir] and a manifest listing them. Returns the
+/// sum of their sizes.
+int writeFiles(String dir, String key, int count) {
+  var total = 0;
+  for (var i = 0; i < count; i++) {
+    final content = 'file $i${'x' * i}';
+    File(p.join(dir, 'characters_$key', 'f$i.png'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+    total += content.length;
+  }
+  final manifest = buildManifestSync(dir, key, '2.0.0');
+  File(p.join(dir, packManifestName)).writeAsStringSync(manifest.encode());
+  return total;
+}
+
 void main() {
   late Directory tmp;
   late PackStore store;
@@ -32,6 +48,43 @@ void main() {
 
     expect(status.state, PackState.ok);
     expect(status.usable, isTrue);
+  });
+
+  test('a fresh pack reports its size and full health', () async {
+    final bytes = writeFiles(store.dirOf('nte'), 'nte', 3);
+
+    final status = await store.verify('nte', '2.0.0');
+
+    expect(status.state, PackState.ok);
+    expect(status.bytes, bytes);
+    expect(status.health, 1.0);
+  });
+
+  test('a deleted file lowers health', () async {
+    final _ = writeFiles(store.dirOf('nte'), 'nte', 4);
+    File(p.join(store.dirOf('nte'), 'characters_nte', 'f2.png')).deleteSync();
+
+    final status = await store.verify('nte', '2.0.0');
+
+    expect(status.state, PackState.damaged);
+    expect(status.health, 0.75);
+  });
+
+  test('an extra file alone keeps health below full', () async {
+    final _ = writeFiles(store.dirOf('nte'), 'nte', 2);
+    File(p.join(store.dirOf('nte'), 'extra.txt')).writeAsStringSync('x');
+
+    final status = await store.verify('nte', '2.0.0');
+
+    expect(status.state, PackState.damaged);
+    expect(status.health, closeTo(2 / 3, 1e-9));
+  });
+
+  test('a missing pack has no size and no health', () async {
+    final status = await store.verify('sp', '2.0.0');
+
+    expect(status.bytes, isNull);
+    expect(status.health, 0.0);
   });
 
   test('an older pack is outdated but still usable', () async {

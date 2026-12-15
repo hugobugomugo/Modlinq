@@ -19,9 +19,28 @@ class PackStatus {
   final PackState state;
   final String? detail;
 
-  const PackStatus(this.state, [this.detail]);
+  /// What a file-by-file check found, when one ran.
+  final PackCounts? counts;
+
+  const PackStatus(this.state, [this.detail, this.counts]);
 
   bool get usable => state == PackState.ok || state == PackState.outdated;
+
+  /// The pack's size, when its manifest was read.
+  int? get bytes => counts?.bytes;
+
+  /// Share of the pack's files that match, 0..1. An extra file counts
+  /// against it, so only a pack where every file matches is full.
+  double get health {
+    final known = counts;
+    if (known == null) return usable ? 1.0 : 0.0;
+    final total = known.listed + known.unexpected;
+    if (total == 0) return usable ? 1.0 : 0.0;
+    if (known.matching < 0 || known.matching > total) {
+      throw StateError('pack counts out of range: ${known.matching} of $total');
+    }
+    return known.matching / total;
+  }
 }
 
 /// Most children `removeLeftovers` looks at in one pass.
@@ -71,12 +90,13 @@ class PackStore {
       return PackStatus(PackState.damaged, 'manifest is for ${manifest.key}');
     }
 
-    final problem = checkDirSync(dir, manifest);
-    if (problem != null) return PackStatus(PackState.damaged, problem);
+    final scan = scanDirSync(dir, manifest);
+    final problem = scan.problem;
+    if (problem != null) return PackStatus(PackState.damaged, problem, scan.counts);
     if (manifest.version != version) {
-      return PackStatus(PackState.outdated, 'pack ${manifest.version}');
+      return PackStatus(PackState.outdated, 'pack ${manifest.version}', scan.counts);
     }
-    return const PackStatus(PackState.ok);
+    return PackStatus(PackState.ok, null, scan.counts);
   }
 
   /// Puts [stagingDir] in place of [key]'s pack. The old pack is renamed

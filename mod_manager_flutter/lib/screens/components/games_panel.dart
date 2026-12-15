@@ -8,9 +8,12 @@ import '../../games/game_registry.dart';
 import '../../packs/pack_contents.dart';
 import '../../packs/pack_store.dart';
 import '../../packs/packs_provider.dart';
+import '../../utils/format_bytes.dart';
+import 'pack_health_bar.dart';
 import 'remove_game_dialog.dart';
 
-/// Every supported game with its pack state: add, repair, retry or remove.
+/// Every supported game with its pack state: install, repair, retry,
+/// cancel or remove. Installed games first, the rest under "Not installed".
 ///
 /// Shown in Settings, from the rail's `+`, and as the main screen when no
 /// game is installed.
@@ -28,11 +31,27 @@ class GamesPanel extends ConsumerWidget {
     }
     if (GameRegistry.modules.length > packKeys.length) throw StateError('a game has no pack');
 
+    final installed = <GameModule>[];
+    final rest = <GameModule>[];
+    for (final module in GameRegistry.modules) {
+      final running = packs.jobs[module.key]?.running ?? false;
+      (packs.statuses.containsKey(module.key) || running ? installed : rest).add(module);
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final module in GameRegistry.modules) _GameRow(module: module, packs: packs),
+        for (final module in installed) _GameRow(module: module, packs: packs),
+        if (rest.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.only(top: installed.isEmpty ? 0 : 16, bottom: 4),
+            child: Text(
+              'Not installed',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey[600]),
+            ),
+          ),
+        for (final module in rest) _GameRow(module: module, packs: packs),
       ],
     );
   }
@@ -74,21 +93,33 @@ class _GameRow extends ConsumerWidget {
     final job = packs.jobs[module.key];
     final text = _RowText.of(status, job);
     final muted = TextStyle(fontSize: 12, color: Colors.grey[600]);
+    final size = status?.bytes;
+    final bar = _bar(status, job);
 
     return Padding(
       key: ValueKey('game-row-${module.key}'),
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
+          SizedBox(
+            width: 40,
+            child: Text(module.shortLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(module.displayName, style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(
+                  module.displayName,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  overflow: TextOverflow.ellipsis,
+                ),
                 if (text.state != null)
                   Row(
                     children: [
-                      Text(text.state!, style: muted),
+                      Flexible(
+                        child: Text(text.state!, style: muted, overflow: TextOverflow.ellipsis),
+                      ),
                       if (text.detail != null) ...[
                         const SizedBox(width: 12),
                         Flexible(
@@ -100,16 +131,39 @@ class _GameRow extends ConsumerWidget {
               ],
             ),
           ),
+          if (size != null || bar != null) ...[
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (size != null) Text(formatBytes(size), style: muted),
+                if (size != null && bar != null) const SizedBox(height: 4),
+                ?bar,
+              ],
+            ),
+          ],
+          const SizedBox(width: 12),
           ..._actions(context, ref, status, job),
         ],
       ),
     );
   }
 
+  /// Download progress while a job runs, pack health once installed.
+  static Widget? _bar(PackStatus? status, PackJob? job) {
+    if (job != null && job.running) {
+      if (job.progress < 0 || job.progress > 1) throw StateError('progress out of range');
+      return PackHealthBar(value: job.progress, label: 'Download');
+    }
+    if (status == null) return null;
+    return PackHealthBar(value: status.health, label: 'Pack health');
+  }
+
   List<Widget> _actions(BuildContext context, WidgetRef ref, PackStatus? status, PackJob? job) {
-    if (job != null && job.running) return const [];
+    if (!packKeys.contains(module.key)) throw StateError('no pack for ${module.key}');
+    if (job != null && job.running) return [_button('Cancel', () => _cancel(ref))];
     final installed = status != null;
-    if (!installed) return [_button('Add', () => _install(ref))];
+    if (!installed) return [_button('Install', () => _install(ref))];
 
     final fix = job?.error != null
         ? 'Retry'
@@ -124,6 +178,12 @@ class _GameRow extends ConsumerWidget {
     if (!packKeys.contains(module.key)) throw StateError('no pack for ${module.key}');
     final notifier = ref.read(packsProvider.notifier);
     unawaited(notifier.install(module.key));
+  }
+
+  void _cancel(WidgetRef ref) {
+    if (!packKeys.contains(module.key)) throw StateError('no pack for ${module.key}');
+    final notifier = ref.read(packsProvider.notifier);
+    unawaited(notifier.cancel(module.key));
   }
 
   static Widget _button(String label, VoidCallback onPressed) {

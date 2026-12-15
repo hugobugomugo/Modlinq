@@ -239,6 +239,35 @@ class NteGameDetection {
     return candidates;
   }
 
+  /// Every Wine or Proton prefix a launcher-installed game may live in:
+  /// Steam's Proton prefixes (non-Steam shortcuts land there), each child of
+  /// the Lutris / Heroic / Bottles roots and that child's `pfx`, and
+  /// `~/.wine`. For games whose install folder sits at a fixed path inside
+  /// the prefix, so probing that path beats a generic walk.
+  static List<String> winePrefixes() {
+    final prefixes = <String>[...steamProtonPrefixes()];
+    if (prefixes.length > _maxPrefixes) {
+      return prefixes.sublist(0, _maxPrefixes);
+    }
+
+    for (final root in _winePrefixRoots()) {
+      for (final child in _subdirectoriesOf(root)) {
+        if (prefixes.length >= _maxPrefixes) return prefixes;
+        prefixes.add(child);
+        final pfx = p.join(child, 'pfx');
+        if (Directory(pfx).existsSync()) prefixes.add(pfx);
+      }
+    }
+
+    final home = Platform.environment['HOME'];
+    if (home != null && home.isNotEmpty) prefixes.add(p.join(home, '.wine'));
+    return prefixes;
+  }
+
+  /// Upper bound on prefixes probed, so a huge games folder cannot stall
+  /// detection.
+  static const int _maxPrefixes = 512;
+
   /// Folders whose children are Wine prefixes or game directories.
   static List<String> _winePrefixRoots() {
     final home = Platform.environment['HOME'];

@@ -336,6 +336,114 @@ class ConfigService {
     return setHiddenMods(gameKey, mods.toList());
   }
 
+  /// Storage key for a per-game value: `<name>_<gameKey>`, the scheme NTE
+  /// and Deadlock already use (`game_path_nte`, `enabled_mods_nte`), so any
+  /// game can share the accessors below.
+  static String _perGame(String name, String gameKey) {
+    if (gameKey.isEmpty) {
+      throw ArgumentError.value(gameKey, 'gameKey', 'must not be empty');
+    }
+    if (!RegExp(r'^[a-z0-9]+$').hasMatch(gameKey)) {
+      throw ArgumentError.value(gameKey, 'gameKey', 'lowercase letters and digits only');
+    }
+    return '${name}_$gameKey';
+  }
+
+  Future<bool> _saveString(String key, String value) async {
+    try {
+      return await _prefs.setString(key, value);
+    } catch (e) {
+      AppLog.error('Could not save $key', error: e);
+      return false;
+    }
+  }
+
+  Future<bool> _saveList(String key, List<String> value) async {
+    try {
+      return await _prefs.setStringList(key, value);
+    } catch (e) {
+      AppLog.error('Could not save $key', error: e);
+      return false;
+    }
+  }
+
+  String? gamePathOf(String gameKey) =>
+      _prefs.getString(_perGame('game_path', gameKey));
+
+  Future<bool> setGamePathOf(String gameKey, String path) =>
+      _saveString(_perGame('game_path', gameKey), path);
+
+  String? libraryPathOf(String gameKey) =>
+      _prefs.getString(_perGame('library_path', gameKey));
+
+  Future<bool> setLibraryPathOf(String gameKey, String path) =>
+      _saveString(_perGame('library_path', gameKey), path);
+
+  /// Mods the user switched on, kept so a mod the game had locked or a game
+  /// update had wiped is reinstalled on the next sync.
+  List<String> enabledModsOf(String gameKey) =>
+      _prefs.getStringList(_perGame('enabled_mods', gameKey)) ?? [];
+
+  Future<bool> setEnabledModsOf(String gameKey, List<String> modNames) =>
+      _saveList(_perGame('enabled_mods', gameKey), modNames);
+
+  List<String> favoriteModsOf(String gameKey) =>
+      _prefs.getStringList(_perGame('favorite_mods', gameKey)) ?? [];
+
+  Future<bool> setFavoriteModsOf(String gameKey, List<String> modNames) =>
+      _saveList(_perGame('favorite_mods', gameKey), modNames);
+
+  /// Character or category each mod is filed under, keyed by mod name.
+  /// A stored value that does not decode reads as empty rather than throwing.
+  Map<String, String> modCategoriesOf(String gameKey) {
+    final json = _prefs.getString(_perGame('mod_categories', gameKey));
+    if (json == null || json.isEmpty) return {};
+    try {
+      return Map<String, String>.from(jsonDecode(json) as Map);
+    } catch (e) {
+      AppLog.error('Unreadable mod categories for $gameKey', error: e);
+      return {};
+    }
+  }
+
+  Future<bool> setModCategoryOf(
+    String gameKey,
+    String modName,
+    String? category,
+  ) {
+    if (modName.isEmpty) {
+      throw ArgumentError.value(modName, 'modName', 'must not be empty');
+    }
+    final categories = modCategoriesOf(gameKey);
+    if (category == null || category.isEmpty) {
+      categories.remove(modName);
+    } else {
+      categories[modName] = category;
+    }
+    return _saveString(_perGame('mod_categories', gameKey), jsonEncode(categories));
+  }
+
+  /// One-time notices, such as the anti-cheat warning before the first
+  /// Silver Palace mod is enabled.
+  bool noticeShown(String id) => _prefs.getBool(_noticeKey(id)) ?? false;
+
+  Future<bool> setNoticeShown(String id) async {
+    try {
+      return await _prefs.setBool(_noticeKey(id), true);
+    } catch (e) {
+      AppLog.error('Could not remember notice $id', error: e);
+      return false;
+    }
+  }
+
+  static String _noticeKey(String id) {
+    if (id.isEmpty) throw ArgumentError.value(id, 'id', 'must not be empty');
+    if (!RegExp(r'^[a-z0-9_]+$').hasMatch(id)) {
+      throw ArgumentError.value(id, 'id', 'lowercase letters, digits and _ only');
+    }
+    return 'notice_shown_$id';
+  }
+
   String? get deadlockGamePath => _prefs.getString(_keyDeadlockGamePath);
 
   Future<bool> setDeadlockGamePath(String value) async {

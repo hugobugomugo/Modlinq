@@ -282,6 +282,10 @@
       "title": "Choose your language",
       "description": "Select the language you prefer to use"
     },
+    "games": {
+      "title": "Games",
+      "description": "Pick the games you mod. Only their files are downloaded."
+    },
     "directories": {
       "title": "Configure mod directories",
       "description": "Specify where your mods are stored and where symlinks will be created",

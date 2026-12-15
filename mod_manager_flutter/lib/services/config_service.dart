@@ -210,14 +210,6 @@ class ConfigService {
     return allGone;
   }
 
-  Future<bool> setHiddenGames(List<String> keys) async {
-    try {
-      return await _prefs.setStringList(_keyGameHidden, keys);
-    } catch (e) {
-      return false;
-    }
-  }
-
   /// Rail category per game key, e.g. `{zzz: Gacha, deadlock: Source 2}`.
   Map<String, String> get gameCategories {
     final json = _prefs.getString(_keyGameCategories);

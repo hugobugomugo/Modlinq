@@ -11,6 +11,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../packs/packs_provider.dart';
 import '../core/constants.dart';
 import '../models/character_info.dart';
 import '../models/keybind_info.dart';
@@ -225,7 +226,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (config == null) return null;
 
     final FileModManager? manager = switch (ref.read(selectedGameProvider)) {
-      GameType.nte => NteModManager.fromConfig(config),
+      GameType.nte => NteModManager.fromConfig(
+        config,
+        // Unknown until the start-up check is done, so wait for it.
+        loaderFilesReady: ref.read(packsProvider).statuses['nte']?.usable ?? false,
+      ),
       GameType.deadlock => DeadlockModManager.fromConfig(config),
       GameType.silverPalace => SilverPalaceModManager.fromConfig(config),
       _ => null,

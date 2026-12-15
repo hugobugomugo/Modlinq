@@ -10,6 +10,7 @@ import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import '../core/app_version.dart';
 import '../core/constants.dart';
 import '../services/api_service.dart';
+import '../utils/format_bytes.dart';
 import '../utils/path_helper.dart';
 import '../utils/state_providers.dart';
 import '../utils/game_roster.dart';
@@ -20,6 +21,7 @@ import '../games/silver_palace/silver_palace_detection.dart';
 import '../packs/pack_contents.dart';
 import '../packs/pack_installer.dart';
 import '../packs/pack_store.dart';
+import '../packs/packs_provider.dart';
 import '../services/app_log.dart';
 import '../services/defender_exclusions.dart';
 import '../services/diagnostics_report.dart';
@@ -32,6 +34,7 @@ import '../services/nte_loader_installer.dart';
 import '../services/nte_loader_service.dart';
 import '../services/nte_mod_manager.dart';
 import '../services/update_service.dart';
+import 'components/games_panel.dart';
 import 'components/update_dialog.dart';
 import '../l10n/app_localizations.dart';
 
@@ -68,7 +71,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
   bool _exportBusy = false;
   bool _checkingUpdate = false;
   Map<String, List<String>> _hiddenModsByGame = const {};
-  List<String> _hiddenGames = const [];
   late AnimationController _loadingAnimationController;
   late Animation<double> _loadingAnimation;
 
@@ -417,6 +419,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
               child: FadeInAnimation(child: widget),
             ),
             children: [
+              _buildCollapsibleSection(
+                title: 'Games',
+                isDarkMode: isDarkMode,
+                children: const [GamesPanel()],
+              ),
               _buildZzzSection(loc, isDarkMode, selectedGame),
               _buildWwSection(loc, isDarkMode, selectedGame),
               _buildNteSection(loc, isDarkMode, selectedGame),
@@ -699,10 +706,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       _buildSectionTitle('Diagnostics'),
       const SizedBox(height: 16),
       _buildDiagnostics(isDarkMode),
-      const SizedBox(height: 24),
-      _buildSectionTitle('Hidden games'),
-      const SizedBox(height: 16),
-      _buildHiddenGames(isDarkMode),
       const SizedBox(height: 24),
       _buildSectionTitle('Uninstall'),
       const SizedBox(height: 16),
@@ -1560,7 +1563,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
 
     setState(() {
       _hiddenModsByGame = byGame;
-      _hiddenGames = configService.hiddenGames;
     });
   }
 
@@ -1849,7 +1851,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
                 if (task.bytes > 0) ...[
                   const SizedBox(height: 8),
                   Text(
-                    _formatBytes(task.bytes),
+                    formatBytes(task.bytes),
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ],
@@ -1919,7 +1921,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
                 if (total > 0) ...[
                   const SizedBox(height: 8),
                   Text(
-                    'Frees about ${_formatBytes(total)}.',
+                    'Frees about ${formatBytes(total)}.',
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ],
@@ -1948,16 +1950,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         ],
       ),
     );
-  }
-
-  static String _formatBytes(int bytes) {
-    if (bytes >= 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
-    }
-    if (bytes >= 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(bytes / 1024).toStringAsFixed(0)} KB';
   }
 
   void _showSnack(String message, {bool isError = false}) {
@@ -2263,47 +2255,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     );
   }
 
-  /// Games the user took out of the rail. Without this list they would be
-  /// gone for good, because the rail is exactly where they are missing.
-  Widget _buildHiddenGames(bool isDarkMode) {
-    if (_hiddenGames.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Text(
-          'Every game is shown in the rail. Right-click a game tile and pick '
-          '"Hide game" to take it out; nothing about its mods changes.',
-          style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
-        ),
-      );
-    }
-
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final key in _hiddenGames)
-          InputChip(
-            label: Text(
-              GameRegistry.byKey(key)?.displayName ?? key,
-              style: const TextStyle(fontSize: 12),
-            ),
-            deleteIcon: const Icon(Icons.visibility_rounded, size: 16),
-            onDeleted: () => _unhideGame(key),
-            onPressed: () => _unhideGame(key),
-          ),
-      ],
-    );
-  }
-
-  Future<void> _unhideGame(String gameKey) async {
-    final configService = await ApiService.getConfigService();
-    await configService.setHiddenGames(
-      configService.hiddenGames.where((key) => key != gameKey).toList(),
-    );
-
-    await _loadHiddenMods();
-  }
-
   /// Auto-detect plus the gameinfo repair, which is the fix for "all my mods
   /// vanished after a game update".
   Widget _buildDeadlockTools(bool isDarkMode) {
@@ -2595,12 +2546,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     }
 
     final installed = status?.valid ?? false;
+    final packUsable = ref.watch(packsProvider).statuses['nte']?.usable ?? false;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildSectionTitle('Mod loader'),
         const SizedBox(height: 8),
+        if (!packUsable) ...[
+          _settingNote(nteFilesDamagedMessage),
+          const SizedBox(height: 8),
+        ],
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Text(
@@ -2621,6 +2577,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           _nteAnticensor,
           _NteLoaderAction.anticensor,
           isDarkMode,
+          enabled: packUsable,
         ),
         const SizedBox(height: 8),
         _buildNteBundledSwitch(
@@ -2628,9 +2585,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           _nteHideUid,
           _NteLoaderAction.hideUid,
           isDarkMode,
+          enabled: packUsable,
         ),
         const SizedBox(height: 16),
-        _buildNteLoaderButtons(installed),
+        _buildNteLoaderButtons(installed, packUsable: packUsable),
       ],
     );
   }
@@ -2639,27 +2597,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     String label,
     bool value,
     _NteLoaderAction action,
-    bool isDarkMode,
-  ) {
+    bool isDarkMode, {
+    required bool enabled,
+  }) {
     return _buildSettingRow(
       label: label,
       isDarkMode: isDarkMode,
       trailing: Switch(
         value: value,
-        onChanged: _nteLoaderBusy
+        // Installing a bundled mod needs the NTE pack's files.
+        onChanged: _nteLoaderBusy || !enabled
             ? null
             : (enable) => _runNteLoaderAction(action, enable: enable),
       ),
     );
   }
 
-  Widget _buildNteLoaderButtons(bool installed) {
+  Widget _buildNteLoaderButtons(bool installed, {required bool packUsable}) {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
         OutlinedButton(
-          onPressed: _nteLoaderBusy
+          // Removing and cleaning need no pack files, installing does.
+          onPressed: _nteLoaderBusy || !packUsable
               ? null
               : () => _runNteLoaderAction(_NteLoaderAction.install),
           child: Text(installed ? 'Reinstall loader' : 'Install loader'),

@@ -4,7 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
+import '../games/game_registry.dart';
+import '../packs/packs_provider.dart';
+import '../packs/selected_games_file.dart';
 import '../services/api_service.dart';
+import '../services/app_log.dart';
+import '../services/update_service.dart';
 import '../games/deadlock/deadlock_detection.dart';
 import '../games/silver_palace/silver_palace_detection.dart';
 import '../services/nte_game_detection.dart';
@@ -22,7 +27,10 @@ class WelcomeScreen extends ConsumerStatefulWidget {
 
 class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProviderStateMixin {
   int _currentStep = 0;
-  final int _totalSteps = 3;
+  final int _totalSteps = 4;
+
+  /// Games ticked on the Games step, by key.
+  final Set<String> _picked = {};
   
   String _selectedLanguage = 'en';
   final _modsPathController = TextEditingController();
@@ -33,7 +41,6 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
   final _deadlockGamePathController = TextEditingController();
   final _spGamePathController = TextEditingController();
   final _nteLibraryPathController = TextEditingController();
-  late TabController _gameTabController;
 
   late AnimationController _fadeController;
   late Animation<double> _fadeAnimation;
@@ -60,7 +67,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: _slideController, curve: Curves.easeOutCubic));
     
-    _gameTabController = TabController(length: GameType.values.length, vsync: this);
+    _picked.addAll(_installerChoice());
 
     unawaited(_fadeController.forward());
     unawaited(_slideController.forward());
@@ -72,7 +79,6 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
   void dispose() {
     _fadeController.dispose();
     _slideController.dispose();
-    _gameTabController.dispose();
     _modsPathController.dispose();
     _saveModsPathController.dispose();
     _wwModsPathController.dispose();
@@ -83,6 +89,22 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
     _nteLibraryPathController.dispose();
     super.dispose();
   }
+
+  /// Games ticked in the Windows installer, if it left a choice behind.
+  static List<String> _installerChoice() {
+    try {
+      return SelectedGamesFile.read(UpdateService.installDir().path) ?? const [];
+    } catch (e) {
+      AppLog.warn('Could not read the installer game choice', details: '$e');
+      return const [];
+    }
+  }
+
+  /// Picked games in registry order, so tabs and config follow the rail.
+  List<GameType> get _pickedGames => [
+    for (final module in GameRegistry.modules)
+      if (_picked.contains(module.key)) module.type,
+  ];
 
   void _nextStep() {
     if (_currentStep < _totalSteps - 1) {
@@ -117,6 +139,14 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
       await ApiService.setLanguage(_selectedLanguage);
 
       final config = await ApiService.getConfigService();
+      final games = [for (final game in _pickedGames) game.key];
+      if (!await config.setInstalledGames(games)) {
+        throw StateError('could not save the picked games');
+      }
+      final packs = ref.read(packsProvider.notifier);
+      for (final key in games) {
+        unawaited(packs.install(key));
+      }
 
       if (_modsPathController.text.isNotEmpty &&
           _saveModsPathController.text.isNotEmpty) {
@@ -346,8 +376,10 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
       case 0:
         return _buildLanguageStep(loc, isDarkMode);
       case 1:
-        return _buildDirectoriesStep(loc, isDarkMode);
+        return _buildGamesStep(loc, isDarkMode);
       case 2:
+        return _buildDirectoriesStep(loc, isDarkMode);
+      case 3:
         return _buildCompleteStep(loc, isDarkMode);
       default:
         return const SizedBox();
@@ -500,42 +532,32 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
     );
   }
 
-  Widget _buildDirectoriesStep(AppLocalizations loc, bool isDarkMode) {
+  Widget _buildGamesStep(AppLocalizations loc, bool isDarkMode) {
+    if (GameRegistry.modules.isEmpty) throw StateError('no games registered');
     return Center(
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 700),
+        constraints: const BoxConstraints(maxWidth: 600),
         padding: const EdgeInsets.all(32),
         child: SingleChildScrollView(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               ..._stepHeader(
-                Icons.folder_special,
-                loc.t('welcome.directories.title'),
-                loc.t('welcome.directories.description'),
+                Icons.sports_esports,
+                loc.t('welcome.games.title'),
+                loc.t('welcome.games.description'),
                 isDarkMode,
               ),
-              const SizedBox(height: 16),
-              Text(
-                loc.t('welcome.directories.tabs_hint'),
-                style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-                textAlign: TextAlign.center,
-              ),
               const SizedBox(height: 24),
-              _buildGameTabBar(),
-              const SizedBox(height: 24),
-              SizedBox(
-                height: 260,
-                child: TabBarView(
-                  controller: _gameTabController,
-                  children: [
-                    for (final game in GameType.values)
-                      SingleChildScrollView(
-                        child: _buildGameTab(game, loc, isDarkMode),
-                      ),
-                  ],
+              for (final module in GameRegistry.modules)
+                CheckboxListTile(
+                  value: _picked.contains(module.key),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(module.displayName),
+                  onChanged: (ticked) => setState(() {
+                    ticked ?? false ? _picked.add(module.key) : _picked.remove(module.key);
+                  }),
                 ),
-              ),
             ],
           ),
         ),
@@ -543,15 +565,65 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
     );
   }
 
+  Widget _buildDirectoriesStep(AppLocalizations loc, bool isDarkMode) {
+    final games = _pickedGames;
+    if (games.isEmpty) return const SizedBox();
+    // Keyed by the picks, so going back and changing them builds a fresh
+    // tab controller of the right length.
+    return DefaultTabController(
+      key: ValueKey(games.join(',')),
+      length: games.length,
+      child: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 700),
+          padding: const EdgeInsets.all(32),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ..._stepHeader(
+                  Icons.folder_special,
+                  loc.t('welcome.directories.title'),
+                  loc.t('welcome.directories.description'),
+                  isDarkMode,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  loc.t('welcome.directories.tabs_hint'),
+                  style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 24),
+                _buildGameTabBar(games),
+                const SizedBox(height: 24),
+                SizedBox(
+                  height: 260,
+                  child: TabBarView(
+                    children: [
+                      for (final game in games)
+                        SingleChildScrollView(
+                          child: _buildGameTab(game, loc, isDarkMode),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// One tab per game, ticked once its folders are filled in.
-  Widget _buildGameTabBar() {
+  Widget _buildGameTabBar(List<GameType> games) {
+    if (games.isEmpty) throw ArgumentError('no games to show');
     return TabBar(
-      controller: _gameTabController,
       labelColor: const Color(0xFF0EA5E9),
       unselectedLabelColor: Colors.grey[600],
       indicatorColor: const Color(0xFF0EA5E9),
       tabs: [
-        for (final game in GameType.values)
+        for (final game in games)
           Tab(
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -891,7 +963,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
             const SizedBox(),
           _buildStepCounter(loc),
           FilledButton.icon(
-            onPressed: _nextStep,
+            // Nothing to set up without a game, so the Games step needs one.
+            onPressed: _currentStep == 1 && _picked.isEmpty ? null : _nextStep,
             icon: Icon(_currentStep == _totalSteps - 1 ? Icons.check : Icons.arrow_forward),
             label: Text(
               _currentStep == _totalSteps - 1

@@ -12,17 +12,21 @@ import '../../games/game_icon_store.dart';
 import '../../games/game_module.dart';
 import '../../games/game_rail.dart';
 import '../../games/game_registry.dart';
+import '../../packs/packs_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/gamebanana_client.dart';
 import '../../services/config_service.dart';
 import '../../utils/path_helper.dart';
 import '../../utils/state_providers.dart';
+import 'games_panel.dart';
+import 'remove_game_dialog.dart';
 
 /// Vertical game switcher on the far left.
 ///
 /// Games grow downwards like browser tabs instead of sharing one row, so the
 /// rail stays readable no matter how many games are supported. Order,
-/// favourites, categories, icons and which games show at all are the user's.
+/// favourites, categories and icons are the user's; the games shown are the
+/// installed ones.
 class GameRailSidebar extends ConsumerStatefulWidget {
   const GameRailSidebar({super.key});
 
@@ -30,7 +34,7 @@ class GameRailSidebar extends ConsumerStatefulWidget {
   ConsumerState<GameRailSidebar> createState() => _GameRailSidebarState();
 }
 
-enum _RailAction { pasteIcon, pickIcon, resetIcon, toggleFavorite, category, hide }
+enum _RailAction { pasteIcon, pickIcon, resetIcon, toggleFavorite, category, remove }
 
 class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
   ConfigService? _config;
@@ -40,7 +44,6 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
 
   List<String> _order = const [];
   List<String> _favorites = const [];
-  List<String> _hidden = const [];
   Map<String, String> _categories = const {};
 
   @override
@@ -57,7 +60,6 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
       _config = config;
       _order = config.gameOrder;
       _favorites = config.gameFavorites;
-      _hidden = config.hiddenGames;
       _categories = config.gameCategories;
     });
 
@@ -90,18 +92,25 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
     }
   }
 
-  List<GameRailGroup> get _groups => GameRail.layout(
-    modules: GameRegistry.modules,
-    order: _order,
-    favorites: _favorites,
-    categories: _categories,
-    hidden: _hidden,
-  );
+  /// Read on every build: adding or removing a game changes the installed
+  /// list, and the packs provider rebuilds this widget when that happens.
+  List<GameRailGroup> get _groups {
+    final config = _config;
+    if (config == null) return const [];
+    return GameRail.layout(
+      modules: GameRegistry.installed(config),
+      order: _order,
+      favorites: _favorites,
+      categories: _categories,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final isDarkMode = ref.watch(isDarkModeProvider);
     final selected = ref.watch(selectedGameProvider);
+    // Only here to rebuild the rail when a game is added or removed.
+    final _ = ref.watch(packsProvider);
 
     return Container(
       width: 76,
@@ -134,11 +143,10 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
               ),
             ),
           ),
-          if (_hidden.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _buildAddButton(isDarkMode),
-            ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _buildAddButton(isDarkMode),
+          ),
         ],
       ),
     );
@@ -284,11 +292,11 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
 
   Widget _buildAddButton(bool isDarkMode) {
     return Tooltip(
-      message: 'Hidden games',
+      message: 'Games',
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
-          onTap: _showHiddenGamesDialog,
+          onTap: _showGamesPanel,
           child: Container(
             width: 52,
             height: 40,
@@ -362,8 +370,8 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
         child: const Text('Change category…'),
       ),
       PopupMenuItem(
-        value: _RailAction.hide,
-        child: const Text('Hide game'),
+        value: _RailAction.remove,
+        child: const Text('Remove…'),
       ),
     ];
   }
@@ -385,8 +393,9 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
         await _toggleFavorite(module, !isFavorite);
       case _RailAction.category:
         await _editCategory(module);
-      case _RailAction.hide:
-        await _hideGame(module);
+      case _RailAction.remove:
+        await RemoveGameDialog.run(context, module);
+        await _load();
     }
   }
 
@@ -433,24 +442,6 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
     favorite ? favorites.add(module.key) : favorites.remove(module.key);
 
     await config.setGameFavorites(favorites.toList());
-    await _load();
-  }
-
-  Future<void> _hideGame(GameModule module) async {
-    final config = _config;
-    if (config == null) return;
-
-    await config.setHiddenGames({..._hidden, module.key}.toList());
-
-    // Never leave the user staring at a game that is no longer in the rail.
-    if (ref.read(selectedGameProvider) == module.type) {
-      final fallback = GameRegistry.modules.firstWhere(
-        (m) => m.key != module.key,
-        orElse: () => module,
-      );
-      await ApiService.setCurrentGame(fallback.type);
-    }
-
     await _load();
   }
 
@@ -510,30 +501,26 @@ class _GameRailSidebarState extends ConsumerState<GameRailSidebar> {
     await _load();
   }
 
-  Future<void> _showHiddenGamesDialog() async {
-    final config = _config;
-    if (config == null) return;
-
-    final restored = await showDialog<String>(
+  /// Every game with its pack state, to add one or repair it.
+  Future<void> _showGamesPanel() async {
+    if (!mounted) return;
+    await showDialog<void>(
       context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: const Text('Hidden games'),
-        children: [
-          for (final key in _hidden)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogContext).pop(key),
-              child: Text(GameRegistry.byKey(key)?.displayName ?? key),
-            ),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Games'),
+        content: const SizedBox(
+          width: 520,
+          child: SingleChildScrollView(child: GamesPanel()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
         ],
       ),
     );
-
-    if (restored == null) return;
-
-    await config.setHiddenGames(
-      _hidden.where((key) => key != restored).toList(),
-    );
-    await _load();
+    if (mounted) await _load();
   }
 
   void _snack(String message) {

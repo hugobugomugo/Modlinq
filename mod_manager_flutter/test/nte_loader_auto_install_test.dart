@@ -195,4 +195,47 @@ void main() {
     expect(result.applied, ['Skin']);
     expect(result.errors[NteModManager.loaderResultKey], isNotNull);
   });
+
+  group('with the NTE pack unusable', () {
+    NteModManager gated() => NteModManager(
+      library: library,
+      installer: manager.installer,
+      config: manager.config,
+      loader: loaderService,
+      processes: manager.processes,
+      loaderFilesReady: false,
+    );
+
+    test('a mod still enables, the loader waits for a repair', () async {
+      addMod('Skin');
+
+      final result = await gated().setEnabled('Skin', true);
+
+      expect(result.applied, ['Skin']);
+      expect(loaderService.status.valid, isFalse);
+      expect(result.errors[NteModManager.loaderResultKey], nteFilesDamagedMessage);
+    });
+
+    test('an installed loader is neither touched nor reported', () async {
+      addMod('Skin');
+      await manager.setEnabled('Skin', true);
+      addMod('Other');
+
+      final result = await gated().setEnabled('Other', true);
+
+      expect(result.errors, isEmpty);
+      expect(loaderService.status.valid, isTrue);
+    });
+
+    test('a loader a game update wiped is not reinstalled', () async {
+      addMod('Skin');
+      await manager.setEnabled('Skin', true);
+      loaderService.installer.uninstall();
+
+      final result = await gated().syncWithIntent();
+
+      expect(result.loaderRepaired, isFalse);
+      expect(loaderService.status.valid, isFalse);
+    });
+  });
 }

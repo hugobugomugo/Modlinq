@@ -15,6 +15,9 @@ import 'nte_mod_installer.dart';
 import 'nte_mods_adapter.dart';
 import 'nte_mod_library.dart';
 
+/// Shown wherever a loader or bundled-mod install waits for the NTE pack.
+const String nteFilesDamagedMessage = 'NTE game files are damaged. Repair them under Games.';
+
 /// Coordinates the NTE mod library, the game folder and stored settings.
 ///
 /// The game folder is treated as derived state: enabled mods are whatever is
@@ -34,17 +37,22 @@ class NteModManager implements FileModManager {
   /// plain reload never pays for a process listing.
   final GameProcessWatch processes;
 
+  /// False while the NTE pack is missing or failed verification: mods still
+  /// copy, but the loader is never installed from unverified files.
+  final bool loaderFilesReady;
+
   NteModManager({
     required this.library,
     required this.installer,
     required this.config,
     this.loader,
     GameProcessWatch? processes,
+    this.loaderFilesReady = true,
   }) : processes = processes ?? GameProcessWatch();
 
   /// Builds a manager from stored config. Returns null when no valid game
   /// folder is configured yet.
-  static NteModManager? fromConfig(ConfigService config) {
+  static NteModManager? fromConfig(ConfigService config, {bool loaderFilesReady = true}) {
     final gamePath = config.nteGamePath;
     if (gamePath == null || gamePath.isEmpty) return null;
 
@@ -53,6 +61,7 @@ class NteModManager implements FileModManager {
       installer: NteModInstaller(gamePath),
       config: config,
       loader: NteLoaderService.fromConfig(config),
+      loaderFilesReady: loaderFilesReady,
     );
   }
 
@@ -210,6 +219,7 @@ class NteModManager implements FileModManager {
   Future<String?> _ensureLoader() async {
     final service = loader;
     if (service == null) return null;
+    if (!loaderFilesReady) return service.status.valid ? null : nteFilesDamagedMessage;
 
     try {
       final status = await service.ensureInstalled();
@@ -225,6 +235,10 @@ class NteModManager implements FileModManager {
   Future<bool> _repairLoaderIfNeeded() async {
     final service = loader;
     if (service == null || service.status.valid) return false;
+    if (!loaderFilesReady) {
+      AppLog.warn('Mod loader is missing, waiting for the NTE pack to be repaired');
+      return false;
+    }
 
     try {
       final status = await service.install();

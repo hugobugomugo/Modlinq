@@ -1,0 +1,133 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../games/game_module.dart';
+import '../../games/game_registry.dart';
+import '../../packs/pack_contents.dart';
+import '../../packs/pack_store.dart';
+import '../../packs/packs_provider.dart';
+import 'remove_game_dialog.dart';
+
+/// Every supported game with its pack state: add, repair, retry or remove.
+///
+/// Shown in Settings, from the rail's `+`, and as the main screen when no
+/// game is installed.
+class GamesPanel extends ConsumerWidget {
+  const GamesPanel({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final packs = ref.watch(packsProvider);
+    if (!packs.ready) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (GameRegistry.modules.length > packKeys.length) throw StateError('a game has no pack');
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final module in GameRegistry.modules) _GameRow(module: module, packs: packs),
+      ],
+    );
+  }
+}
+
+/// What a row says about its game: the state, plus a detail for damage.
+class _RowText {
+  final String? state;
+  final String? detail;
+
+  const _RowText(this.state, [this.detail]);
+
+  static _RowText of(PackStatus? status, PackJob? job) {
+    if (job != null && job.running) {
+      if (job.progress < 0 || job.progress > 1) throw StateError('progress out of range');
+      return _RowText('Downloading ${(job.progress * 100).round()}%');
+    }
+    if (job?.error != null) return _RowText('Failed: ${job!.error}');
+    return switch (status?.state) {
+      null => const _RowText(null),
+      PackState.ok => const _RowText('Installed'),
+      PackState.outdated => const _RowText('Update pending'),
+      PackState.missing => const _RowText('Not downloaded'),
+      PackState.damaged => _RowText('Damaged', status?.detail),
+    };
+  }
+}
+
+class _GameRow extends ConsumerWidget {
+  final GameModule module;
+  final PacksState packs;
+
+  const _GameRow({required this.module, required this.packs});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!packKeys.contains(module.key)) throw StateError('no pack for ${module.key}');
+    final status = packs.statuses[module.key];
+    final job = packs.jobs[module.key];
+    final text = _RowText.of(status, job);
+    final muted = TextStyle(fontSize: 12, color: Colors.grey[600]);
+
+    return Padding(
+      key: ValueKey('game-row-${module.key}'),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(module.displayName, style: const TextStyle(fontWeight: FontWeight.w600)),
+                if (text.state != null)
+                  Row(
+                    children: [
+                      Text(text.state!, style: muted),
+                      if (text.detail != null) ...[
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: Text(text.detail!, style: muted, overflow: TextOverflow.ellipsis),
+                        ),
+                      ],
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          ..._actions(context, ref, status, job),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _actions(BuildContext context, WidgetRef ref, PackStatus? status, PackJob? job) {
+    if (job != null && job.running) return const [];
+    final installed = status != null;
+    if (!installed) return [_button('Add', () => _install(ref))];
+
+    final fix = job?.error != null
+        ? 'Retry'
+        : (status.usable ? null : 'Repair');
+    return [
+      if (fix != null) ...[_button(fix, () => _install(ref)), const SizedBox(width: 8)],
+      _button('Remove…', () => unawaited(RemoveGameDialog.run(context, module))),
+    ];
+  }
+
+  void _install(WidgetRef ref) {
+    if (!packKeys.contains(module.key)) throw StateError('no pack for ${module.key}');
+    final notifier = ref.read(packsProvider.notifier);
+    unawaited(notifier.install(module.key));
+  }
+
+  static Widget _button(String label, VoidCallback onPressed) {
+    if (label.isEmpty) throw ArgumentError.value(label, 'label');
+    return OutlinedButton(onPressed: onPressed, child: Text(label));
+  }
+}

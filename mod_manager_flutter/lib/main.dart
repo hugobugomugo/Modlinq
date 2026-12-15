@@ -8,6 +8,8 @@ import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import 'package:window_manager/window_manager.dart';
 import 'dart:io';
 import 'core/constants.dart';
+import 'games/game_registry.dart';
+import 'packs/pack_store.dart';
 import 'packs/packs_provider.dart';
 import 'screens/mods_screen.dart';
 import 'screens/settings_screen.dart';
@@ -18,6 +20,7 @@ import 'services/api_service.dart';
 import 'core/app_version.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/components/game_rail_sidebar.dart';
+import 'screens/components/games_panel.dart';
 import 'screens/components/resume_queue_dialog.dart';
 import 'screens/components/update_dialog.dart';
 import 'services/app_log.dart';
@@ -263,11 +266,14 @@ class _MainScreenState extends ConsumerState<MainScreen>
   late AnimationController _sidebarAnimationController;
   late Animation<double> _logoScaleAnimation;
   late Animation<double> _logoRotationAnimation;
+  bool _migrationNoticeShown = false;
 
   @override
   void initState() {
     super.initState();
     windowManager.addListener(this);
+    // Fires right away too: the start-up pass may finish before this screen.
+    ref.listenManual(packsProvider, _onPacksChanged, fireImmediately: true);
 
     _logoAnimationController = AnimationController(
       duration: const Duration(milliseconds: 2000),
@@ -314,6 +320,48 @@ class _MainScreenState extends ConsumerState<MainScreen>
         queue: ref.read(marketplaceQueueProvider),
       );
     });
+  }
+
+  void _onPacksChanged(PacksState? previous, PacksState next) {
+    if (!next.ready || !mounted) return;
+    if (next.statuses.length > GameRegistry.modules.length) throw StateError('unknown games in pack state');
+
+    if (next.migrated && !_migrationNoticeShown) {
+      _migrationNoticeShown = true;
+      final names = [
+        for (final entry in next.statuses.entries)
+          if (entry.value.state != PackState.ok) GameRegistry.byKey(entry.key)?.displayName ?? entry.key,
+      ];
+      if (names.isNotEmpty) {
+        // After this frame: the listener can fire while the tree is building.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Downloading game files for ${names.join(', ')}')),
+          );
+        });
+      }
+    }
+
+    final selected = ref.read(selectedGameProvider).key;
+    if (next.statuses.isNotEmpty && !next.statuses.containsKey(selected)) {
+      unawaited(_selectInstalledGame());
+    }
+  }
+
+  /// Moves the selection onto an installed game: the stored one when it is
+  /// installed, else the first.
+  Future<void> _selectInstalledGame() async {
+    final config = await ApiService.getConfigService();
+    final installed = GameRegistry.installed(config);
+    if (installed.isEmpty || !mounted) return;
+    if (installed.length > GameRegistry.modules.length) throw StateError('more games installed than exist');
+
+    var target = installed.first;
+    for (final module in installed) {
+      if (module.key == config.currentGame) target = module;
+    }
+    if (ref.read(selectedGameProvider) != target.type) await ApiService.setCurrentGame(target.type);
   }
 
   @override
@@ -564,6 +612,26 @@ class _MainScreenState extends ConsumerState<MainScreen>
   }
 
   Widget _buildContent(int currentTab) {
+    final packs = ref.watch(packsProvider);
+    var downloading = false;
+    for (final job in packs.jobs.values) {
+      downloading = downloading || job.running;
+    }
+    // No game yet: the mods and marketplace tabs have nothing to show, so
+    // they offer the games instead. Settings stays reachable.
+    final noGames = packs.ready && packs.statuses.isEmpty && !downloading;
+    if (noGames && currentTab != 2) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: GamesPanel(),
+          ),
+        ),
+      );
+    }
+
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 300),
       transitionBuilder: (Widget child, Animation<double> animation) {

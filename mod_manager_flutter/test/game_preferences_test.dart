@@ -23,14 +23,12 @@ void main() {
   tearDown(() => tmp.deleteSync(recursive: true));
 
   group('rail preferences', () {
-    test('order, favourites and hidden games round trip', () async {
+    test('order and favourites round trip', () async {
       await config.setGameOrder(['nte', 'zzz']);
       await config.setGameFavorites(['nte']);
-      await config.setHiddenGames(['ww']);
 
       expect(config.gameOrder, ['nte', 'zzz']);
       expect(config.gameFavorites, ['nte']);
-      expect(config.hiddenGames, ['ww']);
     });
 
     test('categories are set and cleared per game', () async {

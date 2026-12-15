@@ -45,14 +45,42 @@ void main() {
     await tester.tap(find.text('Next'));
     await tester.pump(const Duration(seconds: 1));
 
-    // one tab per game, not just zzz
-    expect(find.byType(TabBar), findsOneWidget);
+    // games step: nothing ticked, so there is nothing to set up yet
+    Finder nextButton() => find.ancestor(
+          of: find.text('Next'),
+          matching: find.byWidgetPredicate((w) => w is FilledButton),
+        );
+    expect(tester.widget<FilledButton>(nextButton()).onPressed, isNull,
+        reason: 'Next needs at least one game');
     for (final game in GameType.values) {
+      expect(find.text(game.displayName), findsOneWidget,
+          reason: '${game.displayName} must be pickable');
+    }
+
+    // let the step finish sliding in before tapping into it
+    await tester.pumpAndSettle();
+    for (final game in [GameType.zzz, GameType.wutheringWaves, GameType.nte]) {
+      await tester.ensureVisible(find.text(game.displayName));
+      await tester.tap(find.text(game.displayName));
+      await tester.pump();
+    }
+    expect(tester.widget<FilledButton>(nextButton()).onPressed, isNotNull);
+
+    await tester.tap(find.text('Next'));
+    await tester.pump(const Duration(seconds: 1));
+
+    // one tab per picked game, and none for the rest
+    expect(find.byType(TabBar), findsOneWidget);
+    for (final game in [GameType.zzz, GameType.wutheringWaves, GameType.nte]) {
       expect(
         find.text(game.shortLabel),
         findsOneWidget,
         reason: '${game.displayName} needs its own setup tab',
       );
+    }
+    for (final game in [GameType.deadlock, GameType.silverPalace]) {
+      expect(find.text(game.shortLabel), findsNothing,
+          reason: '${game.displayName} was not picked');
     }
 
     // fields say which game they belong to

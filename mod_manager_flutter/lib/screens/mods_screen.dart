@@ -30,6 +30,7 @@ import '../utils/game_roster.dart';
 import '../services/config_service.dart';
 import '../services/ini_parser_service.dart';
 import '../games/deadlock/deadlock_manager.dart';
+import '../games/silver_palace/silver_palace_manager.dart';
 import '../services/nte_mod_manager.dart';
 import '../services/nte_mods_adapter.dart';
 import 'components/character_cards_list_widget.dart';
@@ -216,8 +217,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   /// Adapter for the selected copy-based game, or null when its folder has
   /// not been located yet.
   ///
-  /// NTE and Deadlock share this screen: both copy files into the game and
-  /// group mods by category, only the installer underneath differs.
+  /// NTE, Deadlock and Silver Palace share this screen: all copy files into
+  /// the game and group mods by category, only the installer differs.
   NteModsAdapter? get _nteAdapter {
     final config = _cachedConfigService;
     if (config == null) return null;
@@ -225,6 +226,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     final FileModManager? manager = switch (ref.read(selectedGameProvider)) {
       GameType.nte => NteModManager.fromConfig(config),
       GameType.deadlock => DeadlockModManager.fromConfig(config),
+      GameType.silverPalace => SilverPalaceModManager.fromConfig(config),
       _ => null,
     };
 
@@ -2107,9 +2109,15 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       }
     });
 
-    // NTE needs its game folder before the grid has anything to show.
-    if (ref.watch(selectedGameProvider).usesPakMods && _nteAdapter == null) {
-      return NteSetupPanel(onInstallReady: () => loadMods(showLoading: false));
+    // Copy-based games need their game folder before the grid has anything
+    // to show.
+    final game = ref.watch(selectedGameProvider);
+    if (game.usesPakMods && _nteAdapter == null) {
+      return NteSetupPanel(
+        key: ValueKey(game),
+        game: game,
+        onInstallReady: () => loadMods(showLoading: false),
+      );
     }
 
     if (isLoading) return _buildLoading();

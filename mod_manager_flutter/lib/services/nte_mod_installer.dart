@@ -4,21 +4,38 @@ import 'package:path/path.dart' as p;
 
 import '../models/nte_mod.dart';
 
-/// Installs and removes NTE mods in the game folder.
+/// Installs and removes Unreal pak mods in a game folder.
 ///
 /// `.pak` content goes into `Content/Paks/~mods`, optionally inside a category
 /// subfolder. `.asi` plugins go next to the game binary. The library copy is
 /// never touched, so disabling only ever removes generated files.
 class NteModInstaller {
   final String gameRoot;
+  final String pakTarget;
+  final String asiTarget;
 
-  NteModInstaller(this.gameRoot);
+  /// NTE's own layout below its install folder.
+  NteModInstaller(this.gameRoot)
+    : pakTarget = p.join(
+        gameRoot, 'Client', 'WindowsNoEditor', 'HT', 'Content', 'Paks', '~mods',
+      ),
+      asiTarget = p.join(
+        gameRoot, 'Client', 'WindowsNoEditor', 'HT', 'Binaries', 'Win64',
+      );
 
-  String get pakTarget =>
-      p.join(gameRoot, 'Client', 'WindowsNoEditor', 'HT', 'Content', 'Paks', '~mods');
-
-  String get asiTarget =>
-      p.join(gameRoot, 'Client', 'WindowsNoEditor', 'HT', 'Binaries', 'Win64');
+  /// Any other Unreal game: the caller names the `~mods` and binaries folders.
+  NteModInstaller.forPaths({
+    required this.gameRoot,
+    required this.pakTarget,
+    required this.asiTarget,
+  }) {
+    if (!p.isWithin(gameRoot, pakTarget)) {
+      throw ArgumentError.value(pakTarget, 'pakTarget', 'must be inside $gameRoot');
+    }
+    if (!p.isWithin(gameRoot, asiTarget)) {
+      throw ArgumentError.value(asiTarget, 'asiTarget', 'must be inside $gameRoot');
+    }
+  }
 
   /// Windows reports an open handle as a sharing violation. Other platforms do
   /// not lock files this way, so nothing is ever classified as locked there.

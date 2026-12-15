@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../games/deadlock/deadlock_manager.dart';
+import '../games/silver_palace/silver_palace_manager.dart';
 import '../utils/path_helper.dart';
 import 'app_log.dart';
 import 'app_remover.dart';
@@ -38,6 +39,8 @@ class UninstallWiring {
       NteModManager.resolveLibraryPath(config),
       if (config.deadlockLibraryPath case final path? when path.isNotEmpty)
         path,
+      if (config.libraryPathOf('sp') case final path? when path.isNotEmpty)
+        path,
     };
 
     return paths
@@ -52,6 +55,8 @@ class UninstallWiring {
       'Neverness to Everness: $path',
     if (config.deadlockGamePath case final path? when path.isNotEmpty)
       'Deadlock: $path',
+    if (config.gamePathOf('sp') case final path? when path.isNotEmpty)
+      'Silver Palace: $path',
     if (config.zzzSaveModsPath case final path? when path.isNotEmpty)
       'Zenless Zone Zero: $path',
     if (config.wwSaveModsPath case final path? when path.isNotEmpty)
@@ -59,7 +64,7 @@ class UninstallWiring {
   ];
 
   /// Undoes every game-side change. One game failing never stops the others:
-  /// a locked folder for one title must not leave the other three patched.
+  /// a locked folder for one title must not leave the others patched.
   static Future<void> _removeInjections(ConfigService config) async {
     final failures = <String>[];
 
@@ -89,6 +94,18 @@ class UninstallWiring {
 
       // Last, so the search path only goes away once nothing needs it.
       manager.gameinfo.unpatch();
+    });
+
+    await _attempt(failures, 'SP', () async {
+      final manager = SilverPalaceModManager.fromConfig(config);
+      if (manager == null) return;
+
+      final stuck = <String>[];
+      for (final mod in manager.listMods().where((mod) => mod.enabled)) {
+        final result = await manager.setEnabled(mod.name, false);
+        if (result.hasFailures) stuck.add(mod.name);
+      }
+      if (stuck.isNotEmpty) throw StateError('still installed: ${stuck.join(', ')}');
     });
 
     await _attempt(failures, 'ZZZ', () => _removeLinks(config.zzzSaveModsPath));

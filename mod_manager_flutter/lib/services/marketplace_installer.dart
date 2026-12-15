@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../games/deadlock/deadlock_manager.dart';
+import '../games/silver_palace/silver_palace_manager.dart';
 import '../models/game_type.dart';
 import '../models/nte_mod.dart';
 import '../utils/game_roster.dart';
@@ -163,10 +164,11 @@ class MarketplaceInstaller {
     }
     final fresh = imported.first.name;
 
-    // NTE skips a mod whose files are already in the game, so its old copy has
-    // to go first. Deadlock copies into the same slot again on enable, and
-    // disabling it there would give that slot away.
-    if (current.enabled && manager.gameType == GameType.nte) {
+    // The pak installer (NTE, Silver Palace) skips a mod whose files are
+    // already in the game, so its old copy has to go first. Deadlock copies
+    // into the same slot again on enable, and disabling it there would give
+    // that slot away.
+    if (current.enabled && manager.gameType != GameType.deadlock) {
       try {
         _throwOnFailure(await manager.setEnabled(name, false));
       } catch (_) {
@@ -450,6 +452,7 @@ class MarketplaceInstaller {
       switch (game) {
         GameType.deadlock => DeadlockModManager.fromConfig(config),
         GameType.nte => NteModManager.fromConfig(config),
+        GameType.silverPalace => SilverPalaceModManager.fromConfig(config),
         _ => null,
       };
 }

@@ -170,7 +170,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(context.loc.t('nte.setup.invalid_folder')),
+            content: Text(
+              context.loc.t(
+                'nte.setup.invalid_folder',
+                params: {'game': GameType.nte.displayName},
+              ),
+            ),
             backgroundColor: const Color(0xFFDC2626),
           ),
         );

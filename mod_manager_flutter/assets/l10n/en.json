@@ -316,8 +316,8 @@
   },
   "nte": {
     "setup": {
-      "not_found": "No Neverness to Everness install was found automatically. Select your game folder manually.",
-      "invalid_folder": "That folder is not a valid Neverness to Everness install",
+      "not_found": "No {game} install was found automatically. Select your game folder manually.",
+      "invalid_folder": "That folder is not a valid {game} install",
       "change_folder": "Change folder",
       "select_folder": "Select folder",
       "detect_again": "Detect again"

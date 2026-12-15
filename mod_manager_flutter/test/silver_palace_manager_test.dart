@@ -186,6 +186,52 @@ void main() {
     expect(config.modCategoriesOf('sp'), isEmpty);
   });
 
+  test('a hand-installed ~mods folder of the same name keeps its files', () async {
+    final mine = File(p.join(modsDir(), 'Skin', 'mine_P.pak'))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('hand placed');
+    await importOne('Skin', ['b_P.pak']);
+
+    await manager.setEnabled('Skin', true);
+    expect(mine.existsSync(), isTrue);
+    expect(File(p.join(modsDir(), 'Skin', 'b_P.pak')).existsSync(), isTrue);
+
+    await manager.setEnabled('Skin', false);
+    expect(mine.existsSync(), isTrue);
+    expect(File(p.join(modsDir(), 'Skin', 'b_P.pak')).existsSync(), isFalse);
+  });
+
+  test('enable leaves a same-named folder inside a hand-made pack alone', () async {
+    final mine = File(p.join(modsDir(), 'MyPack', 'Skin', 'mine_P.pak'))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('hand placed');
+    await importOne('Skin', ['b_P.pak']);
+
+    await manager.setEnabled('Skin', true);
+    await manager.setEnabled('Skin', false);
+
+    expect(mine.existsSync(), isTrue);
+    expect(Directory(p.join(modsDir(), 'Skin')).existsSync(), isFalse);
+  });
+
+  test('a category with a path separator is refused', () async {
+    await importOne('Skin', ['b_P.pak']);
+    await expectLater(manager.setCategory('Skin', 'Other/Misc'), throwsArgumentError);
+    expect(config.modCategoriesOf('sp'), isEmpty);
+  });
+
+  test('a dll-only mod gets the anti-cheat refusal, not "not a pak mod"', () async {
+    final skipped = <String, String>{};
+    final mods = await manager.import(
+      [sourceMod('Hook', ['winmm.dll', 'hook.asi'])],
+      skipped: skipped,
+    );
+
+    expect(mods, isEmpty);
+    expect(skipped.values.single, _dllRefusal);
+    expect(manager.listMods(), isEmpty);
+  });
+
   test('a marketplace update replaces the installed pak', () async {
     await importOne('Skin', ['b_P.pak']);
     await manager.setEnabled('Skin', true);

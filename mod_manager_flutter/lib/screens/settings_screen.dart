@@ -225,6 +225,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     setState(() => _spGamePathController.text = result);
   }
 
+  /// Probes the launcher's fixed folder in every Wine / Proton prefix. A
+  /// prefix kept outside Steam and the usual launchers needs Browse.
+  Future<void> detectSilverPalaceGamePath() async {
+    final install = SilverPalaceDetection.autoDetect();
+    if (!mounted) return;
+
+    if (!install.valid || install.path.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Silver Palace not found in any Wine or Proton prefix'),
+        ),
+      );
+      return;
+    }
+    setState(() => _spGamePathController.text = install.path);
+  }
+
   Future<void> pickDeadlockLibraryPath() async {
     final result = await FilePicker.getDirectoryPath();
     if (result != null) {
@@ -603,6 +620,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
           onBrowse: pickSilverPalaceGamePath,
           isDarkMode: isDarkMode,
           loc: loc,
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: detectSilverPalaceGamePath,
+          icon: const Icon(Icons.search, size: 16),
+          label: const Text('Detect automatically'),
         ),
         const SizedBox(height: 24),
         _buildSectionTitle('Hidden mods'),

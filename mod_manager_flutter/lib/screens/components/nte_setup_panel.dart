@@ -8,7 +8,6 @@ import '../../games/deadlock/deadlock_detection.dart';
 import '../../games/silver_palace/silver_palace_detection.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/api_service.dart';
-import '../../services/config_service.dart';
 import '../../services/nte_game_detection.dart';
 import '../../utils/state_providers.dart';
 
@@ -44,7 +43,7 @@ class _NteSetupPanelState extends ConsumerState<NteSetupPanel> {
 
   Future<void> _loadSavedOrDetect() async {
     final configService = await ApiService.getConfigService();
-    final savedPath = _savedPath(configService);
+    final savedPath = configService.gamePathOf(widget.game.key);
 
     if (savedPath != null && savedPath.isNotEmpty) {
       if (_isValid(savedPath)) {
@@ -90,12 +89,6 @@ class _NteSetupPanelState extends ConsumerState<NteSetupPanel> {
     }
   }
 
-  String? _savedPath(ConfigService config) => switch (widget.game) {
-    GameType.nte => config.nteGamePath,
-    GameType.deadlock => config.deadlockGamePath,
-    _ => config.gamePathOf(widget.game.key),
-  };
-
   bool _isValid(String path) => switch (widget.game) {
     GameType.deadlock => DeadlockDetection.validate(path).valid,
     GameType.silverPalace => SilverPalaceDetection.validate(path).valid,
@@ -120,11 +113,8 @@ class _NteSetupPanelState extends ConsumerState<NteSetupPanel> {
   Future<bool> _persist(String gamePath) async {
     if (gamePath.isEmpty) throw ArgumentError.value(gamePath, 'gamePath');
     final config = await ApiService.getConfigService();
-    final saved = switch (widget.game) {
-      GameType.nte => await config.setNteGamePath(gamePath),
-      GameType.deadlock => await config.setDeadlockGamePath(gamePath),
-      _ => await config.setGamePathOf(widget.game.key, gamePath),
-    };
+    // game_path_<key> is also where NTE and Deadlock keep theirs.
+    final saved = await config.setGamePathOf(widget.game.key, gamePath);
     if (!saved && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not save the game folder')),

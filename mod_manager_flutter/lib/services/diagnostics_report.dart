@@ -5,6 +5,8 @@ import 'package:path/path.dart' as p;
 
 import '../core/app_version.dart';
 import '../games/deadlock/deadlock_gameinfo.dart';
+import '../games/silver_palace/silver_palace_detection.dart';
+import '../games/silver_palace/silver_palace_manager.dart';
 import 'app_log.dart';
 import 'config_service.dart';
 import 'defender_exclusions.dart';
@@ -56,6 +58,7 @@ class DiagnosticsReport {
     await _section(out, 'config', _config);
     await _section(out, 'nte', _nte);
     await _section(out, 'deadlock', _deadlock);
+    await _section(out, 'silver palace', _silverPalace);
     await _section(out, 'zzz / wuwa', _symlinkGames);
     await _section(out, 'log', (out) async => out.writeln(logTail()));
 
@@ -207,6 +210,21 @@ class DiagnosticsReport {
     out.writeln('gameinfo.gi: exists=${gameinfo.exists} path=${gameinfo.path}');
     out.writeln('library:     ${config.deadlockLibraryPath ?? '(default)'}');
     out.writeln('slots:       ${jsonEncode(config.deadlockSlots)}');
+  }
+
+  Future<void> _silverPalace(StringBuffer out) async {
+    final gamePath = config.gamePathOf('sp');
+    out.writeln('game path: ${gamePath ?? '(not set)'}');
+    if (gamePath == null || gamePath.isEmpty) return;
+
+    final install = SilverPalaceDetection.validate(gamePath);
+    out.writeln('detected:  valid=${install.valid}');
+    out.writeln(
+      '~mods:     ${install.pakModsPath} '
+      'exists=${Directory(install.pakModsPath).existsSync()}',
+    );
+    out.writeln('library:   ${SilverPalaceModManager.resolveLibraryPath(config)}');
+    out.writeln('enabled:   ${jsonEncode(config.enabledModsOf('sp'))}');
   }
 
   /// ZZZ and Wuthering Waves install through symlinks, so the interesting

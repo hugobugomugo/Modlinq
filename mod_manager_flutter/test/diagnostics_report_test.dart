@@ -67,6 +67,7 @@ void main() {
       '== config ==',
       '== nte ==',
       '== deadlock ==',
+      '== silver palace ==',
       '== zzz / wuwa ==',
       '== log ==',
     ]) {

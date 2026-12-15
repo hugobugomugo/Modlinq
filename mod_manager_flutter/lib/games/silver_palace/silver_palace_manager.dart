@@ -25,6 +25,10 @@ class SilverPalaceModManager implements FileModManager {
   static const Set<String> payloadExtensions = {'pak'};
   static const Set<String> refusedExtensions = {'dll', 'asi', 'exe'};
 
+  /// What import accepts: refused files are let in so the mod can be judged
+  /// whole and turned away with the anti-cheat reason, then deleted again.
+  static const Set<String> _importable = {'pak', 'dll', 'asi', 'exe'};
+
   static const String dllRefusal =
       'DLL mods are not supported for Silver Palace: the game ships AntiCheatExpert';
   static const String notPakMod = 'not a pak mod';
@@ -55,7 +59,7 @@ class SilverPalaceModManager implements FileModManager {
     return SilverPalaceModManager(
       library: NteModLibrary(
         resolveLibraryPath(config),
-        payloadExtensions: payloadExtensions,
+        payloadExtensions: _importable,
       ),
       installer: NteModInstaller.forPaths(
         gameRoot: install.path,
@@ -77,13 +81,13 @@ class SilverPalaceModManager implements FileModManager {
 
   /// Why [mod] may not go into the game, or null when it may.
   static String? refusalOf(NteMod mod) {
-    if (!mod.isPak) return notPakMod;
+    if (mod.name.isEmpty) throw ArgumentError.value(mod.name, 'mod.name');
 
     for (final file in mod.files) {
       final extension = p.extension(file).toLowerCase().replaceFirst('.', '');
       if (refusedExtensions.contains(extension)) return dllRefusal;
     }
-    return null;
+    return mod.isPak ? null : notPakMod;
   }
 
   @override
@@ -116,7 +120,7 @@ class SilverPalaceModManager implements FileModManager {
     if (refusal != null) return NteApplyResult(errors: {modName: refusal});
 
     final intent = config.enabledModsOf(_key).toSet();
-    enabled ? intent.add(modName) : intent.remove(modName);
+    final _ = enabled ? intent.add(modName) : intent.remove(modName);
     if (!await config.setEnabledModsOf(_key, intent.toList())) {
       return NteApplyResult(errors: {modName: 'Could not save the change'});
     }
@@ -158,6 +162,9 @@ class SilverPalaceModManager implements FileModManager {
   @override
   Future<NteApplyResult> setCategory(String modName, String? category) async {
     _checkName(modName);
+    // The category is a folder below ~mods: a separator would nest it
+    // deeper than the installer looks, and the copy could never be removed.
+    if (category != null && category.isNotEmpty) _checkName(category);
     if (!await config.setModCategoryOf(_key, modName, category)) {
       return NteApplyResult(errors: {modName: 'Could not save the change'});
     }
@@ -200,11 +207,15 @@ class SilverPalaceModManager implements FileModManager {
     }
 
     final intent = config.enabledModsOf(_key).toSet();
-    if (intent.remove(oldName)) intent.add(renamed.name);
+    if (intent.remove(oldName)) {
+      final _ = intent.add(renamed.name);
+    }
     _logIfUnsaved(await config.setEnabledModsOf(_key, intent.toList()), renamed.name);
 
     final favorites = config.favoriteModsOf(_key).toSet();
-    if (favorites.remove(oldName)) favorites.add(renamed.name);
+    if (favorites.remove(oldName)) {
+      final _ = favorites.add(renamed.name);
+    }
     _logIfUnsaved(
       await config.setFavoriteModsOf(_key, favorites.toList()),
       renamed.name,
@@ -216,25 +227,39 @@ class SilverPalaceModManager implements FileModManager {
   }
 
   @override
-  bool isFavorite(String modName) => config.favoriteModsOf(_key).contains(modName);
+  bool isFavorite(String modName) {
+    _checkName(modName);
+    return config.favoriteModsOf(_key).contains(modName);
+  }
 
   @override
   Future<void> toggleFavorite(String modName) async {
     _checkName(modName);
     final favorites = config.favoriteModsOf(_key).toSet();
-    favorites.contains(modName) ? favorites.remove(modName) : favorites.add(modName);
+    final _ = favorites.contains(modName)
+        ? favorites.remove(modName)
+        : favorites.add(modName);
     _logIfUnsaved(await config.setFavoriteModsOf(_key, favorites.toList()), modName);
   }
 
   @override
-  String setPreviewImage(String modName, List<int> bytes, {String extension = 'png'}) =>
-      library.setPreviewImage(modName, bytes, extension: extension);
+  String setPreviewImage(String modName, List<int> bytes, {String extension = 'png'}) {
+    _checkName(modName);
+    if (bytes.isEmpty) throw ArgumentError.value(bytes, 'bytes', 'must not be empty');
+    return library.setPreviewImage(modName, bytes, extension: extension);
+  }
 
   @override
-  String? previewImageFor(String modName) => library.previewImageFor(modName);
+  String? previewImageFor(String modName) {
+    _checkName(modName);
+    return library.previewImageFor(modName);
+  }
 
   @override
-  bool clearPreviewImage(String modName) => library.clearPreviewImage(modName);
+  bool clearPreviewImage(String modName) {
+    _checkName(modName);
+    return library.clearPreviewImage(modName);
+  }
 
   /// Imports folders and archives. A source with native code is imported,
   /// checked, and deleted again, so archives and folders are judged alike.
@@ -303,11 +328,15 @@ class SilverPalaceModManager implements FileModManager {
     library.deleteMod(modName);
     _logIfUnsaved(await config.setModCategoryOf(_key, modName, null), modName);
 
-    final intent = config.enabledModsOf(_key)..remove(modName);
-    _logIfUnsaved(await config.setEnabledModsOf(_key, intent), modName);
+    final intent = config.enabledModsOf(_key);
+    if (intent.remove(modName)) {
+      _logIfUnsaved(await config.setEnabledModsOf(_key, intent), modName);
+    }
 
-    final favorites = config.favoriteModsOf(_key)..remove(modName);
-    _logIfUnsaved(await config.setFavoriteModsOf(_key, favorites), modName);
+    final favorites = config.favoriteModsOf(_key);
+    if (favorites.remove(modName)) {
+      _logIfUnsaved(await config.setFavoriteModsOf(_key, favorites), modName);
+    }
   }
 
   NteMod? _resolve(String modName) {

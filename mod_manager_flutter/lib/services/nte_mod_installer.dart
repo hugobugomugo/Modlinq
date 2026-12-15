@@ -53,7 +53,7 @@ class NteModInstaller {
 
     if (mod.isPak) {
       // Remove stale copies first so a category change cannot leave duplicates.
-      _removePakMod(mod.name);
+      _removePakMod(mod);
 
       final destination = _pakDirFor(mod);
       Directory(destination).createSync(recursive: true);
@@ -74,7 +74,7 @@ class NteModInstaller {
 
   /// Removes [mod]'s installed files from the game folder.
   void disable(NteMod mod) {
-    if (mod.isPak) _removePakMod(mod.name);
+    if (mod.isPak) _removePakMod(mod);
 
     if (mod.isAsi) {
       for (final file in mod.files) {
@@ -169,13 +169,54 @@ class NteModInstaller {
     return null;
   }
 
-  void _removePakMod(String modName) {
-    final atRoot = Directory(p.join(pakTarget, modName));
-    if (atRoot.existsSync()) atRoot.deleteSync(recursive: true);
+  /// Removes [mod]'s copies at the root of `~mods` and in every category.
+  ///
+  /// Only the mod's own files go, never whole folders: users hand-install
+  /// into `~mods` too, and a folder of theirs may share the mod's name.
+  void _removePakMod(NteMod mod) {
+    if (mod.name.isEmpty) throw ArgumentError.value(mod.name, 'mod.name');
 
-    for (final category in _categoryDirs()) {
-      final inCategory = Directory(p.join(category, modName));
-      if (inCategory.existsSync()) inCategory.deleteSync(recursive: true);
+    final places = [
+      p.join(pakTarget, mod.name),
+      for (final category in _categoryDirs()) p.join(category, mod.name),
+    ];
+    for (final installedDir in places) {
+      if (!p.isWithin(pakTarget, installedDir)) {
+        throw StateError('$installedDir is outside $pakTarget');
+      }
+      if (Directory(installedDir).existsSync()) _removeOwnFiles(mod, installedDir);
+    }
+  }
+
+  /// Deletes [mod]'s files below [installedDir], then every folder that this
+  /// left empty, deepest first, up to and including [installedDir].
+  void _removeOwnFiles(NteMod mod, String installedDir) {
+    final folders = <String>{installedDir};
+    for (final file in mod.files) {
+      final installed = File(
+        p.join(installedDir, p.relative(file, from: mod.dirPath)),
+      );
+      if (!p.isWithin(installedDir, installed.path)) {
+        throw StateError('${installed.path} is outside $installedDir');
+      }
+      if (installed.existsSync()) installed.deleteSync();
+
+      var folder = p.dirname(installed.path);
+      for (var depth = 0; depth < 32 && p.isWithin(installedDir, folder); depth++) {
+        folders.add(folder);
+        folder = p.dirname(folder);
+      }
+    }
+
+    final deepestFirst = folders.toList()
+      ..sort((a, b) => p.split(b).length.compareTo(p.split(a).length));
+    for (final folder in deepestFirst) {
+      final dir = Directory(folder);
+      try {
+        if (dir.existsSync() && dir.listSync().isEmpty) dir.deleteSync();
+      } on FileSystemException {
+        // Locked or vanished: leaving an empty folder behind is harmless.
+      }
     }
   }
 

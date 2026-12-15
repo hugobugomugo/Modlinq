@@ -252,7 +252,7 @@ class NteGameDetection {
 
     for (final root in _winePrefixRoots()) {
       for (final child in _subdirectoriesOf(root)) {
-        if (prefixes.length >= _maxPrefixes) return prefixes;
+        if (prefixes.length + 2 > _maxPrefixes) return prefixes;
         prefixes.add(child);
         final pfx = p.join(child, 'pfx');
         if (Directory(pfx).existsSync()) prefixes.add(pfx);
@@ -260,7 +260,9 @@ class NteGameDetection {
     }
 
     final home = Platform.environment['HOME'];
-    if (home != null && home.isNotEmpty) prefixes.add(p.join(home, '.wine'));
+    if (home != null && home.isNotEmpty && prefixes.length < _maxPrefixes) {
+      prefixes.add(p.join(home, '.wine'));
+    }
     return prefixes;
   }
 

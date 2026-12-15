@@ -396,7 +396,10 @@ class MarketplaceInstaller {
         await _fileManagerFor(
           game,
           config,
-        )?.setCategory(installedName, id ?? label);
+        )?.setCategory(
+          installedName,
+          id ?? label.replaceAll(RegExp(r'[/\\]+'), ' '),
+        );
         return;
       }
 

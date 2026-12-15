@@ -1,27 +1,29 @@
-import 'package:flutter/services.dart' show rootBundle;
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 import 'package:modlinq/services/nte_loader_installer.dart';
 
-/// The install code resolves these by key, so a path renamed in pubspec or on
-/// disk would only surface as a failed install on a user's machine.
+/// The install code resolves these by key inside the NTE pack, so a path
+/// renamed in packs/nte would only surface as a failed install on a user's
+/// machine.
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
-  const assets = [
+  const keys = [
     NteLoaderInstaller.loaderAsiAsset,
     NteLoaderInstaller.subloaderAsset,
     NteLoaderInstaller.proxyDllAsset,
-    'assets/nte_bundled/Anticensor/Anticensor.asi',
-    'assets/nte_bundled/Hide_UID/Hide_UID_P.pak',
-    'assets/nte_bundled/Hide_UID/Hide_UID_P.ucas',
-    'assets/nte_bundled/Hide_UID/Hide_UID_P.utoc',
+    'nte_bundled/Anticensor/Anticensor.asi',
+    'nte_bundled/Hide_UID/Hide_UID_P.pak',
+    'nte_bundled/Hide_UID/Hide_UID_P.ucas',
+    'nte_bundled/Hide_UID/Hide_UID_P.utoc',
   ];
 
-  for (final asset in assets) {
-    test('$asset ships with the app', () async {
-      final data = await rootBundle.load(asset);
-      expect(data.lengthInBytes, greaterThan(0));
+  for (final key in keys) {
+    test('$key ships in the nte pack', () {
+      final file = File(p.join('packs', 'nte', p.joinAll(p.posix.split(key))));
+      expect(file.existsSync(), isTrue);
+      expect(file.lengthSync(), greaterThan(0));
     });
   }
 }

@@ -7,10 +7,11 @@ import '../core/app_version.dart';
 import '../games/deadlock/deadlock_gameinfo.dart';
 import '../games/silver_palace/silver_palace_detection.dart';
 import '../games/silver_palace/silver_palace_manager.dart';
+import '../packs/pack_contents.dart';
+import '../packs/pack_store.dart';
 import 'app_log.dart';
 import 'config_service.dart';
 import 'defender_exclusions.dart';
-import 'integrity_service.dart';
 import 'nte_game_detection.dart';
 import 'nte_loader_service.dart';
 import 'nte_mod_manager.dart';
@@ -28,7 +29,7 @@ class DiagnosticsReport {
   static const int listingLimit = 200;
 
   final ConfigService config;
-  final IntegrityService integrity;
+  final PackStore packs;
   final DefenderExclusions defender;
 
   /// The log tail to append. Injected so tests do not need a log file.
@@ -38,13 +39,11 @@ class DiagnosticsReport {
 
   DiagnosticsReport({
     required this.config,
-    IntegrityService? integrity,
+    PackStore? packs,
     DefenderExclusions? defender,
     String Function()? logTail,
     DateTime Function()? now,
-  }) : integrity =
-           integrity ??
-           IntegrityService(installDir: UpdateService.installDir()),
+  }) : packs = packs ?? PackStore(PackStore.defaultRoot()),
        defender = defender ?? DefenderExclusions(),
        logTail = logTail ?? (() => AppLog.recentAsText()),
        now = now ?? DateTime.now;
@@ -113,15 +112,17 @@ class DiagnosticsReport {
     out.writeln('log file:     ${AppLog.filePath}');
   }
 
-  /// The files antivirus removes, checked rather than assumed.
+  /// Every game pack, checked rather than assumed: antivirus removes the
+  /// NTE loader, and a missing pack explains missing icons.
   Future<void> _bundle(StringBuffer out) async {
-    final report = await integrity.check();
-    out.writeln(report.healthy ? 'intact' : 'DAMAGED');
+    out.writeln('packs: ${packs.root}');
+    if (packKeys.length > 16) throw StateError('too many pack keys');
 
-    for (final file in report.files) {
+    for (final key in packKeys) {
+      final status = await packs.verify(key, appVersion);
       out.writeln(
-        '${file.state.name.padRight(8)} '
-        '${file.expected.bytes.toString().padLeft(9)} b  ${file.assetKey}',
+        '${key.padRight(9)} ${status.state.name.padRight(9)} ${status.detail ?? ''}'
+            .trimRight(),
       );
     }
   }

@@ -1,3 +1,6 @@
+import 'package:path/path.dart' as p;
+
+import '../packs/pack_store.dart';
 import 'bundled_files.dart';
 import 'config_service.dart';
 import 'nte_bundled_mods.dart';
@@ -48,7 +51,7 @@ class NteLoaderService {
     return NteLoaderService(
       gameRoot: gamePath,
       edition: install.edition,
-      source: source ?? BundledAssetCache(),
+      source: source ?? DirectoryFileSource(p.join(PackStore.defaultRoot(), 'nte')),
     );
   }
 
@@ -116,8 +119,8 @@ class NteLoaderService {
     NteBundledMod? bundledMod,
     bool bundledEnabled = false,
   }) async {
-    // The helper is a separate process, so it cannot read the asset bundle.
-    // Extracting here means it only ever works with plain files.
+    // The helper is a separate process and only reads plain files, so any
+    // source that has to materialise them does it before the hand-over.
     await _extractAssets();
 
     return NteLoaderTaskRunner.run(
@@ -138,14 +141,14 @@ class NteLoaderService {
       NteLoaderInstaller.loaderAsiAsset,
       NteLoaderInstaller.subloaderAsset,
       NteLoaderInstaller.proxyDllAsset,
-      'assets/nte_bundled/Anticensor/Anticensor.asi',
-      'assets/nte_bundled/Hide_UID/Hide_UID_P.pak',
-      'assets/nte_bundled/Hide_UID/Hide_UID_P.ucas',
-      'assets/nte_bundled/Hide_UID/Hide_UID_P.utoc',
+      'nte_bundled/Anticensor/Anticensor.asi',
+      'nte_bundled/Hide_UID/Hide_UID_P.pak',
+      'nte_bundled/Hide_UID/Hide_UID_P.ucas',
+      'nte_bundled/Hide_UID/Hide_UID_P.utoc',
     ];
 
     for (final asset in assets) {
-      await source.resolve(asset);
+      final _ = await source.resolve(asset);
     }
   }
 }

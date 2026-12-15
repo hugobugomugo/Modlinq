@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 import 'package:modlinq/models/game_type.dart';
 import 'package:modlinq/utils/game_roster.dart';
@@ -26,17 +27,30 @@ void main() {
       expect(nte, isNot(contains('yinlin')), reason: 'yinlin is a WW resonator');
     });
 
-    test('each game uses its own asset folder', () {
-      expect(GameRoster.of(GameType.zzz).iconPathFor('anby'), 'assets/characters/anby.png');
+    test('each game uses its own pack folder', () {
+      expect(
+        GameRoster.of(GameType.zzz).iconPathFor('anby'),
+        endsWith(p.join('packs', 'zzz', 'characters', 'anby.png')),
+      );
       expect(
         GameRoster.of(GameType.wutheringWaves).iconPathFor('yinlin'),
-        'assets/characters_ww/yinlin.png',
+        endsWith(p.join('packs', 'ww', 'characters_ww', 'yinlin.png')),
       );
-      expect(GameRoster.of(GameType.nte).iconPathFor('mint'), 'assets/characters_nte/mint.png');
+      expect(
+        GameRoster.of(GameType.nte).iconPathFor('mint'),
+        endsWith(p.join('packs', 'nte', 'characters_nte', 'mint.png')),
+      );
       expect(
         GameRoster.of(GameType.silverPalace).iconPathFor('red_rose'),
-        'assets/characters_sp/red_rose.png',
+        endsWith(p.join('packs', 'sp', 'characters_sp', 'red_rose.png')),
       );
+      expect(p.isAbsolute(GameRoster.of(GameType.zzz).iconPathFor('anby')), isTrue);
+    });
+
+    test('pack key is the game key', () {
+      for (final game in GameType.values) {
+        expect(GameRoster.of(game).packKey, game.key);
+      }
     });
 
     test('display names resolve through the right game', () {

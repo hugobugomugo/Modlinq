@@ -37,9 +37,9 @@ void main() {
     gameRoot = p.join(tmp.path, 'game');
 
     final assetRoot = p.join(tmp.path, 'assets');
-    _writeFile(p.join(assetRoot, 'assets/nte_loader/loader.asi'), 'asi');
-    _writeFile(p.join(assetRoot, 'assets/nte_loader/subloader.dll'), 'sub');
-    _writeFile(p.join(assetRoot, 'assets/nte_loader/loader.dll'), 'proxy');
+    _writeFile(p.join(assetRoot, 'nte_loader/loader.asi'), 'asi');
+    _writeFile(p.join(assetRoot, 'nte_loader/subloader.dll'), 'sub');
+    _writeFile(p.join(assetRoot, 'nte_loader/loader.dll'), 'proxy');
 
     library = NteModLibrary(p.join(tmp.path, 'library'));
     loaderService = NteLoaderService(

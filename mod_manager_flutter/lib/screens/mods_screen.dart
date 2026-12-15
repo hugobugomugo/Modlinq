@@ -1646,8 +1646,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
-            child: Image.asset(
-              roster.iconPathFor(charId),
+            child: Image.file(
+              File(roster.iconPathFor(charId)),
               width: 24,
               height: 24,
               fit: BoxFit.cover,

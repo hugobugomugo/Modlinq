@@ -13,24 +13,26 @@ void main() {
   // Skips mean artwork that does not exist in the repo yet, not a rule that
   // does not apply. Drop the entry once the files land.
   const missingArtwork = {
-    GameType.wutheringWaves: 'assets/characters_ww is empty, no portraits yet',
+    GameType.wutheringWaves: 'packs/ww/characters_ww is empty, no portraits yet',
   };
 
   for (final game in GameType.values) {
     final roster = GameRoster.of(game);
+    // The pack sources in the repo, which tool/build_packs.dart zips.
+    final source = p.join('packs', roster.packKey, roster.assetFolder);
 
     group('${game.name} portraits', () {
       test('every character in the roster has an icon on disk',
           skip: missingArtwork[game], () {
         final missing = roster.characterIds
-            .where((id) => !File(roster.iconPathFor(id)).existsSync())
+            .where((id) => !File(p.join(source, '$id.png')).existsSync())
             .toList();
 
         expect(missing, isEmpty, reason: 'no portrait for: $missing');
       });
 
       test('every icon on disk belongs to a character in the roster', () {
-        final folder = Directory(roster.assetFolder);
+        final folder = Directory(source);
         if (!folder.existsSync()) return;
 
         final known = roster.characterIds.toSet();

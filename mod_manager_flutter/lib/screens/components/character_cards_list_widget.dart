@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/gestures.dart';
@@ -406,8 +407,8 @@ class _CharacterCardsListWidgetState
     }
     final iconPath = character.iconPath;
     if (iconPath == null) return placeholder;
-    return Image.asset(
-      iconPath,
+    return Image.file(
+      File(iconPath),
       fit: BoxFit.cover,
       errorBuilder: (_, _, _) => placeholder,
     );

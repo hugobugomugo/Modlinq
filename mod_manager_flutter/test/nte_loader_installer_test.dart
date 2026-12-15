@@ -22,9 +22,9 @@ void main() {
     assetRoot = p.join(tmp.path, 'assets');
     gameRoot = p.join(tmp.path, 'game');
 
-    _writeFile(p.join(assetRoot, 'assets/nte_loader/loader.asi'), 'asi');
-    _writeFile(p.join(assetRoot, 'assets/nte_loader/subloader.dll'), 'sub');
-    _writeFile(p.join(assetRoot, 'assets/nte_loader/loader.dll'), 'proxy');
+    _writeFile(p.join(assetRoot, 'nte_loader/loader.asi'), 'asi');
+    _writeFile(p.join(assetRoot, 'nte_loader/subloader.dll'), 'sub');
+    _writeFile(p.join(assetRoot, 'nte_loader/loader.dll'), 'proxy');
   });
 
   tearDown(() => tmp.deleteSync(recursive: true));
@@ -123,7 +123,7 @@ void main() {
 
     test('a changed bundled file replaces the installed one', () async {
       await installerFor(NteEdition.global).install();
-      _writeFile(p.join(assetRoot, 'assets/nte_loader/loader.asi'), 'asi v2');
+      _writeFile(p.join(assetRoot, 'nte_loader/loader.asi'), 'asi v2');
 
       await installerFor(NteEdition.global).install();
 
@@ -131,7 +131,7 @@ void main() {
     });
 
     test('fails loudly when a bundled file is missing', () async {
-      File(p.join(assetRoot, 'assets/nte_loader/loader.asi')).deleteSync();
+      File(p.join(assetRoot, 'nte_loader/loader.asi')).deleteSync();
 
       expect(
         () => installerFor(NteEdition.global).install(),

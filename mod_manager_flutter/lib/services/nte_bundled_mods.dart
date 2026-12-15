@@ -62,11 +62,11 @@ class NteBundledModsInstaller {
 
   static const Map<NteBundledMod, _BundledModSpec> _specs = {
     NteBundledMod.anticensor: _BundledModSpec(
-      assetDir: 'assets/nte_bundled/Anticensor',
+      assetDir: 'nte_bundled/Anticensor',
       files: ['Anticensor.asi'],
     ),
     NteBundledMod.hideUid: _BundledModSpec(
-      assetDir: 'assets/nte_bundled/Hide_UID',
+      assetDir: 'nte_bundled/Hide_UID',
       files: ['Hide_UID_P.pak', 'Hide_UID_P.ucas', 'Hide_UID_P.utoc'],
       uiFolder: 'Hide_UID',
     ),

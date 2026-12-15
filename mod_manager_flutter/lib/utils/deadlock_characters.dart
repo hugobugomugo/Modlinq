@@ -7,7 +7,7 @@ import 'zzz_characters.dart';
 /// subcategory names slugged, so a marketplace mod tagged "Grey Talon" maps
 /// onto `grey_talon` without a second table.
 ///
-/// Icons live in `assets/characters_deadlock/<id>.png`. Valve's hero art sits
+/// Icons live in `packs/deadlock/characters_deadlock/<id>.png`. Valve's hero art sits
 /// in the game's VPKs as compiled textures, so GameBanana's 40x40 category
 /// icons are no help; `scripts/fetch_deadlock_icons.py` pulls the same
 /// portraits Valve uses in the hero picker and squares them off. Rerun it

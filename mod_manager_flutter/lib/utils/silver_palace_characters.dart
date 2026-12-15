@@ -7,7 +7,7 @@ import 'zzz_characters.dart';
 /// so a marketplace mod tagged "Captain Kaboom" maps onto `captain_kaboom`
 /// without a second table.
 ///
-/// Icons live in `assets/characters_sp/<id>.png`: each subcategory's
+/// Icons live in `packs/sp/characters_sp/<id>.png`: each subcategory's
 /// `_sIconUrl` from GameBanana. They are 40x40; no source with larger square
 /// portraits for all twenty existed when this was written.
 const List<CharacterData> silverPalaceCharactersData = [

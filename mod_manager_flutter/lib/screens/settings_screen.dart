@@ -17,11 +17,12 @@ import '../games/deadlock/deadlock_detection.dart';
 import '../games/game_registry.dart';
 import '../games/deadlock/deadlock_manager.dart';
 import '../games/silver_palace/silver_palace_detection.dart';
+import '../packs/pack_contents.dart';
+import '../packs/pack_installer.dart';
+import '../packs/pack_store.dart';
 import '../services/app_log.dart';
-import '../services/integrity_repair.dart';
 import '../services/defender_exclusions.dart';
 import '../services/diagnostics_report.dart';
-import '../services/integrity_service.dart';
 import '../services/uninstall_service.dart';
 import '../services/uninstall_wiring.dart';
 import '../services/platform_service_factory.dart';
@@ -1982,122 +1983,61 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         'Diagnostics.';
   }
 
-  /// Verifies the files this app shipped and offers to put back what is gone.
+  /// Checks every installed game pack and reinstalls the damaged ones, one
+  /// at a time, so antivirus damage is fixed without a full reinstall.
   Future<void> _checkAndRepairInstall() async {
     setState(() => _repairBusy = true);
     try {
-      final service = IntegrityService(
-        installDir: UpdateService.installDir(),
+      final store = PackStore(PackStore.defaultRoot());
+      final installer = PackInstaller(
+        store: store,
+        installDir: UpdateService.installDir().path,
+        appVersion: appVersion,
       );
-      final report = await service.check();
-
-      AppLog.info(
-        'Integrity check: ${report.healthy ? 'ok' : '${report.broken.length} damaged'}',
-        details: report.files
-            .map((f) => '${f.state.name.padRight(7)} ${f.assetKey}')
-            .join('\n'),
-      );
-
-      if (!mounted) return;
-      if (report.healthy) {
-        _showSnack('Installation intact, ${report.files.length} files verified');
-        return;
+      final lines = <String>[];
+      var failed = false;
+      for (final key in packKeys) {
+        if (!Directory(store.dirOf(key)).existsSync()) continue;
+        final line = await _checkAndRepairPack(store, installer, key);
+        failed = failed || line.contains('failed');
+        lines.add(line);
       }
 
-      final confirmed = await _confirmRepair(report);
-      if (confirmed != true || !mounted) return;
-
-      final result = await IntegrityRepair.forInstalledApp().run(report);
-      final after = await service.check();
-
+      AppLog.info('Pack check', details: lines.join('\n'));
       if (!mounted) return;
       _showSnack(
-        after.healthy
-            ? 'Restored ${result.restored.length} file(s). '
-                  'Add the antivirus exclusion, or they will be removed again.'
-            : 'Repair ran but ${after.broken.length} file(s) are still '
-                  'damaged — antivirus is most likely deleting them again.',
-        isError: !after.healthy,
+        lines.isEmpty ? 'No game files installed' : lines.join('   '),
+        isError: failed,
       );
     } catch (e, stack) {
-      AppLog.error('Integrity check or repair failed', error: e, stack: stack);
+      AppLog.error('Pack check or repair failed', error: e, stack: stack);
       if (mounted) _showSnack('$e', isError: true);
     } finally {
       if (mounted) setState(() => _repairBusy = false);
     }
   }
 
-  /// Names the likely cause and the exclusion, because repairing without one
-  /// only buys minutes before the same files are removed again.
+  /// One line for one pack: its state, or what the repair did.
+  static Future<String> _checkAndRepairPack(
+    PackStore store,
+    PackInstaller installer,
+    String key,
+  ) async {
+    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
+    final status = await store.verify(key, appVersion);
+    if (status.state != PackState.damaged) return '$key ${status.state.name}';
+
+    AppLog.warn('Pack $key damaged', details: status.detail);
+    try {
+      final repaired = await installer.install(key);
+      return '$key repaired ${repaired.state.name}';
+    } catch (e) {
+      AppLog.error('Pack repair failed for $key', error: e);
+      return '$key repair failed: $e';
+    }
+  }
+
   static const _monoSmall = TextStyle(fontSize: 11, fontFamily: 'monospace');
-
-  Future<bool?> _confirmRepair(IntegrityReport report) {
-    final mb = (report.brokenBytes / (1024 * 1024)).toStringAsFixed(1);
-
-    return showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Damaged installation'),
-        content: SizedBox(
-          width: 520,
-          child: SingleChildScrollView(child: _buildRepairDetails(report)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Clipboard.setData(
-              ClipboardData(text: _exclusionCommands()),
-            ),
-            child: const Text('Copy commands'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text('Repair ($mb MB of files)'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRepairDetails(IntegrityReport report) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          '${report.broken.length} of ${report.files.length} files '
-          'Modlinq ships are missing or altered. The mod loader is a '
-          'DLL injector, so antivirus removes it on sight.',
-        ),
-        const SizedBox(height: 12),
-        for (final file in report.broken)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: SelectableText(
-              '${file.state.name}: ${file.assetKey}',
-              style: _monoSmall,
-            ),
-          ),
-        const SizedBox(height: 12),
-        const Text(
-          'Repair downloads the full release package this build came '
-          'from and puts only these files back, after checking every '
-          'byte against this build. Without an exclusion they will be '
-          'deleted again within minutes.',
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          'Run in PowerShell as administrator first:',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 4),
-        SelectableText(_exclusionCommands(), style: _monoSmall),
-      ],
-    );
-  }
 
   /// Writes one file that answers what this install looks like.
   ///

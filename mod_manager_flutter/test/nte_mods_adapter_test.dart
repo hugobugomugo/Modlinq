@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 import 'package:modlinq/models/game_type.dart';
 import 'package:modlinq/models/nte_mod.dart';
@@ -99,7 +100,7 @@ void main() {
       expect(categories.map((c) => c.name), ['Grey Talon', 'Mo & Krill']);
       expect(
         categories.first.iconPath,
-        'assets/characters_deadlock/grey_talon.png',
+        endsWith(p.join('packs', 'deadlock', 'characters_deadlock', 'grey_talon.png')),
       );
     });
 
@@ -230,7 +231,10 @@ void main() {
       final categories = adapter.buildCategories(adapter.listMods());
 
       expect(categories.single.id, 'adler');
-      expect(categories.single.iconPath, 'assets/characters_nte/adler.png');
+      expect(
+        categories.single.iconPath,
+        endsWith(p.join('packs', 'nte', 'characters_nte', 'adler.png')),
+      );
     });
   });
 }

@@ -1,4 +1,7 @@
+import 'package:path/path.dart' as p;
+
 import '../models/game_type.dart';
+import '../packs/pack_store.dart';
 import 'deadlock_characters.dart';
 import 'mod_categories.dart';
 import 'nte_characters.dart';
@@ -12,11 +15,17 @@ import 'zzz_characters.dart';
 /// another game's roster.
 class GameRoster {
   final List<String> characterIds;
+
+  /// Pack that carries the icons, which is the game's key.
+  final String packKey;
+
+  /// Folder inside that pack holding `<id>.png`.
   final String assetFolder;
   final String Function(String id) displayNameOf;
 
   const GameRoster({
     required this.characterIds,
+    required this.packKey,
     required this.assetFolder,
     required this.displayNameOf,
   });
@@ -24,32 +33,45 @@ class GameRoster {
   static GameRoster of(GameType game) => switch (game) {
     GameType.zzz => GameRoster(
       characterIds: zzzCharacters,
-      assetFolder: 'assets/characters',
+      packKey: 'zzz',
+      assetFolder: 'characters',
       displayNameOf: getCharacterDisplayName,
     ),
     GameType.wutheringWaves => GameRoster(
       characterIds: wwCharacters,
-      assetFolder: 'assets/characters_ww',
+      packKey: 'ww',
+      assetFolder: 'characters_ww',
       displayNameOf: getWwCharacterDisplayName,
     ),
     GameType.nte => GameRoster(
       characterIds: nteCharacters,
-      assetFolder: 'assets/characters_nte',
+      packKey: 'nte',
+      assetFolder: 'characters_nte',
       displayNameOf: getNteCharacterDisplayName,
     ),
     GameType.deadlock => GameRoster(
       characterIds: deadlockCharacters,
-      assetFolder: 'assets/characters_deadlock',
+      packKey: 'deadlock',
+      assetFolder: 'characters_deadlock',
       displayNameOf: getDeadlockCharacterDisplayName,
     ),
     GameType.silverPalace => GameRoster(
       characterIds: silverPalaceCharacters,
-      assetFolder: 'assets/characters_sp',
+      packKey: 'sp',
+      assetFolder: 'characters_sp',
       displayNameOf: getSilverPalaceCharacterDisplayName,
     ),
   };
 
-  String iconPathFor(String characterId) => '$assetFolder/$characterId.png';
+  /// Absolute path of [characterId]'s icon in the installed pack. The file
+  /// is missing until the pack is downloaded; callers show a placeholder.
+  /// NTE categories are typed by the user, so separators are flattened
+  /// rather than allowed to point outside the pack.
+  String iconPathFor(String characterId) {
+    final safe = characterId.replaceAll(RegExp(r'[/\\:]'), '_');
+    final name = safe.isEmpty || safe == '.' || safe == '..' ? '_' : safe;
+    return p.join(PackStore.defaultRoot(), packKey, assetFolder, '$name.png');
+  }
 
   /// The roster id a human-readable [label] names, or null when it names
   /// nobody on this roster.

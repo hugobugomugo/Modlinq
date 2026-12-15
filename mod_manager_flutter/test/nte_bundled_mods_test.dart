@@ -25,16 +25,16 @@ void main() {
     assetRoot = p.join(tmp.path, 'assets');
     gameRoot = p.join(tmp.path, 'game');
 
-    _writeFile(p.join(assetRoot, 'assets/nte_loader/loader.asi'), 'asi');
-    _writeFile(p.join(assetRoot, 'assets/nte_loader/subloader.dll'), 'sub');
-    _writeFile(p.join(assetRoot, 'assets/nte_loader/loader.dll'), 'proxy');
+    _writeFile(p.join(assetRoot, 'nte_loader/loader.asi'), 'asi');
+    _writeFile(p.join(assetRoot, 'nte_loader/subloader.dll'), 'sub');
+    _writeFile(p.join(assetRoot, 'nte_loader/loader.dll'), 'proxy');
     _writeFile(
-      p.join(assetRoot, 'assets/nte_bundled/Anticensor/Anticensor.asi'),
+      p.join(assetRoot, 'nte_bundled/Anticensor/Anticensor.asi'),
       'anticensor',
     );
     for (final ext in ['pak', 'ucas', 'utoc']) {
       _writeFile(
-        p.join(assetRoot, 'assets/nte_bundled/Hide_UID/Hide_UID_P.$ext'),
+        p.join(assetRoot, 'nte_bundled/Hide_UID/Hide_UID_P.$ext'),
         ext,
       );
     }

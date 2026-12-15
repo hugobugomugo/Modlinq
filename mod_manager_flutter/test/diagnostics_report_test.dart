@@ -1,7 +1,5 @@
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,36 +7,30 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:modlinq/services/config_service.dart';
 import 'package:modlinq/services/defender_exclusions.dart';
 import 'package:modlinq/services/diagnostics_report.dart';
-import 'package:modlinq/services/integrity_service.dart';
+import 'package:modlinq/core/app_version.dart';
+import 'package:modlinq/packs/pack_contents.dart';
+import 'package:modlinq/packs/pack_manifest.dart';
+import 'package:modlinq/packs/pack_store.dart';
 
-const _asi = 'assets/nte_loader/loader.asi';
+/// A store whose check blows up, to prove one section cannot sink the rest.
+class _ThrowingStore extends PackStore {
+  _ThrowingStore(super.root);
+
+  @override
+  Future<PackStatus> verify(String key, String appVersion) async =>
+      throw StateError('store exploded');
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory tmp;
-  late Directory installDir;
+  late PackStore packs;
   late ConfigService config;
 
-  String manifest(String body) => jsonEncode({
-    'files': [
-      {
-        'asset': _asi,
-        'bytes': utf8.encode(body).length,
-        'sha256': sha256.convert(utf8.encode(body)).toString(),
-      },
-    ],
-  });
-
-  DiagnosticsReport report({
-    String manifestBody = 'loader',
-    DefenderExclusions? defender,
-  }) => DiagnosticsReport(
+  DiagnosticsReport report({DefenderExclusions? defender}) => DiagnosticsReport(
     config: config,
-    integrity: IntegrityService(
-      installDir: installDir,
-      readManifest: () async => manifest(manifestBody),
-    ),
+    packs: packs,
     defender:
         defender ?? DefenderExclusions(supported: false, run: (_) async => throw 'no'),
     logTail: () => 'LOGLINE-ONE\nLOGLINE-TWO',
@@ -48,7 +40,7 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     tmp = Directory.systemTemp.createTempSync('modlinq_diag_');
-    installDir = Directory(p.join(tmp.path, 'app'))..createSync();
+    packs = PackStore(p.join(tmp.path, 'packs'));
     config = ConfigService(
       await SharedPreferences.getInstance(),
       configDirectory: tmp.path,
@@ -89,10 +81,7 @@ void main() {
 
     final text = await DiagnosticsReport(
       config: fresh,
-      integrity: IntegrityService(
-        installDir: installDir,
-        readManifest: () async => manifest('loader'),
-      ),
+      packs: packs,
       defender: DefenderExclusions(supported: false, run: (_) async => throw 'no'),
       logTail: () => '',
     ).build();
@@ -100,30 +89,43 @@ void main() {
     expect(text, contains('some_legacy_key = kept'));
   });
 
-  test('a missing bundled file is called out as damaged', () async {
+  test('every pack is listed, missing ones included', () async {
     final text = await report().build();
 
-    expect(text, contains('DAMAGED'));
-    expect(text, contains('missing'));
-    expect(text, contains(_asi));
+    for (final key in packKeys) {
+      expect(text, matches(RegExp('^$key +missing\$', multiLine: true)));
+    }
   });
 
-  test('an intact bundle reads as intact', () async {
-    final file = File(p.join(installDir.path, 'data', 'flutter_assets', _asi))
+  test('a damaged pack is named with its problem', () async {
+    final dir = packs.dirOf('nte');
+    File(p.join(dir, 'nte_loader', 'loader.asi'))
       ..createSync(recursive: true)
       ..writeAsStringSync('loader');
-    expect(file.existsSync(), isTrue);
+    File(p.join(dir, packManifestName))
+        .writeAsStringSync(buildManifestSync(dir, 'nte', appVersion).encode());
+    File(p.join(dir, 'nte_loader', 'loader.asi')).deleteSync();
 
-    expect(await report().build(), contains('intact'));
+    final text = await report().build();
+
+    expect(text, matches(RegExp(r'^nte +damaged +missing nte_loader/loader.asi$', multiLine: true)));
+  });
+
+  test('an intact pack reads as ok', () async {
+    final dir = packs.dirOf('sp');
+    File(p.join(dir, 'characters_sp', 'red_rose.png'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('png');
+    File(p.join(dir, packManifestName))
+        .writeAsStringSync(buildManifestSync(dir, 'sp', appVersion).encode());
+
+    expect(await report().build(), matches(RegExp(r'^sp +ok$', multiLine: true)));
   });
 
   test('a section that throws does not take the report with it', () async {
     final text = await DiagnosticsReport(
       config: config,
-      integrity: IntegrityService(
-        installDir: installDir,
-        readManifest: () async => 'not json at all',
-      ),
+      packs: _ThrowingStore(p.join(tmp.path, 'packs')),
       defender: DefenderExclusions(supported: false, run: (_) async => throw 'no'),
       logTail: () => 'STILL-HERE',
     ).build();

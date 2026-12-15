@@ -64,9 +64,9 @@ class NteLoaderInstaller {
     required this.source,
   });
 
-  static const String loaderAsiAsset = 'assets/nte_loader/loader.asi';
-  static const String subloaderAsset = 'assets/nte_loader/subloader.dll';
-  static const String proxyDllAsset = 'assets/nte_loader/loader.dll';
+  static const String loaderAsiAsset = 'nte_loader/loader.asi';
+  static const String subloaderAsset = 'nte_loader/subloader.dll';
+  static const String proxyDllAsset = 'nte_loader/loader.dll';
 
   static const String loaderAsiName = 'loader.asi';
   static const String cutilsName = 'cutils.dll';

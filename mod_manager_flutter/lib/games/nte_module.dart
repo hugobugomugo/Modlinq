@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart';
+
 import '../models/game_type.dart';
 import 'package:path/path.dart' as p;
 
@@ -5,6 +7,7 @@ import '../services/config_service.dart';
 import '../services/nte_loader_service.dart';
 import '../services/nte_mod_manager.dart';
 import 'game_module.dart';
+import 'nte/nte_settings_page.dart';
 
 class NteModule extends GameModule {
   const NteModule();
@@ -14,6 +17,9 @@ class NteModule extends GameModule {
 
   @override
   String get shortLabel => 'NTE';
+
+  @override
+  Widget buildSettingsPage() => const NteSettingsPage();
 
   @override
   String get displayName => 'Neverness to Everness';

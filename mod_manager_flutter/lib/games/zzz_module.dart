@@ -1,7 +1,10 @@
+import 'package:flutter/widgets.dart';
+
 import '../models/game_type.dart';
 import '../services/config_service.dart';
 import 'game_module.dart';
 import 'mod_links.dart';
+import 'zzz/zzz_settings_page.dart';
 
 class ZzzModule extends GameModule {
   const ZzzModule();
@@ -11,6 +14,9 @@ class ZzzModule extends GameModule {
 
   @override
   String get shortLabel => 'ZZZ';
+
+  @override
+  Widget buildSettingsPage() => const ZzzSettingsPage();
 
   @override
   String get displayName => 'Zenless Zone Zero';

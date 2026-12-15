@@ -1,7 +1,10 @@
+import 'package:flutter/widgets.dart';
+
 import '../../models/game_type.dart';
 import '../../services/config_service.dart';
 import '../game_module.dart';
 import 'silver_palace_manager.dart';
+import 'silver_palace_settings_page.dart';
 
 class SilverPalaceModule extends GameModule {
   const SilverPalaceModule();
@@ -11,6 +14,9 @@ class SilverPalaceModule extends GameModule {
 
   @override
   String get shortLabel => 'SP';
+
+  @override
+  Widget buildSettingsPage() => const SilverPalaceSettingsPage();
 
   @override
   String get displayName => 'Silver Palace';

@@ -1,7 +1,10 @@
+import 'package:flutter/widgets.dart';
+
 import '../models/game_type.dart';
 import '../services/config_service.dart';
 import 'game_module.dart';
 import 'mod_links.dart';
+import 'wuwa/wuwa_settings_page.dart';
 
 class WuwaModule extends GameModule {
   const WuwaModule();
@@ -11,6 +14,9 @@ class WuwaModule extends GameModule {
 
   @override
   String get shortLabel => 'WW';
+
+  @override
+  Widget buildSettingsPage() => const WuwaSettingsPage();
 
   @override
   String get displayName => 'Wuthering Waves';

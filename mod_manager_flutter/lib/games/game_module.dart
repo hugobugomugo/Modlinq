@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart';
+
 import '../models/game_type.dart';
 import '../services/config_service.dart';
 
@@ -63,6 +65,10 @@ abstract class GameModule {
   /// Executable names that mean the game is running. Removal is refused
   /// while any of them is up.
   List<String> get processNames;
+
+  /// The game's page in Settings: paths, its tools and hidden mods. A
+  /// column without a title; the settings screen scrolls it.
+  Widget buildSettingsPage();
 
   /// Config keys deleted whenever the game is removed: paths into the game,
   /// enabled state, hidden mods and the game's own switches.

@@ -1,6 +1,11 @@
+import 'dart:async';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../games/game_module.dart';
+import '../../l10n/app_localizations.dart';
 import '../../utils/state_providers.dart';
 
 /// Most characters a piece of settings copy may hold.
@@ -210,6 +215,165 @@ class SettingsSaveButton extends StatelessWidget {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
+    );
+  }
+}
+
+/// Asks for a folder. Null when the user closed the picker.
+Future<String?> pickFolder() async {
+  final picked = await FilePicker.getDirectoryPath();
+  if (picked == null) return null;
+  return picked.trim().isEmpty ? null : picked;
+}
+
+/// The floating "saved" note a page shows after Save.
+void showSettingsSaved(BuildContext context) {
+  if (!context.mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(context.loc.t('settings.save_success')),
+      behavior: SnackBarBehavior.floating,
+      width: 200,
+    ),
+  );
+}
+
+/// A red note for a setting that could not be saved.
+void showSettingsError(BuildContext context, Object error) {
+  if (!context.mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(context.loc.t('settings.errors.generic', params: {'message': '$error'})),
+      backgroundColor: Colors.red,
+    ),
+  );
+}
+
+/// What the XXMI games' Save does to the folders, in a blue info box.
+class SymlinkInfo extends StatelessWidget {
+  const SymlinkInfo({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = context.loc.t('settings.info.symlinks');
+    if (text.isEmpty) throw StateError('symlink note missing from the translations');
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0EA5E9).withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFF0EA5E9).withValues(alpha: 0.1)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.info_outline, size: 20, color: Color(0xFF0EA5E9)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(text, style: TextStyle(fontSize: 13, color: Colors.grey[600])),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+const String _persistLabel = 'Persist settings across skin swaps';
+
+/// The General switch: whether 3DMigoto mod state survives a skin swap in
+/// any game. Each XXMI game also has its own toggle under it.
+class PersistModSettingsRow extends ConsumerWidget {
+  const PersistModSettingsRow({super.key});
+
+  Future<void> _set(BuildContext context, WidgetRef ref, bool value) async {
+    final saved = await ref.read(persistModSettingsProvider.notifier).set(value);
+    if (saved || !context.mounted) return;
+    showSettingsError(context, StateError('could not save $_persistLabel'));
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final value = ref.watch(persistModSettingsProvider).value;
+    if (_persistLabel.isEmpty) throw StateError('persist row without a label');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SettingRow(
+          label: _persistLabel,
+          trailing: Switch(
+            value: value ?? true,
+            onChanged: value == null ? null : (next) => _set(context, ref, next),
+          ),
+        ),
+        const SizedBox(height: 8),
+        const SettingNote(
+          'When enabled (default), in-game settings changed via keybinds are saved by 3DMigoto and restored when you switch back to a mod. Disable to always reset to defaults on deactivation.',
+        ),
+      ],
+    );
+  }
+}
+
+/// One game's own persist toggle. It only counts while the General switch
+/// is on, so it is disabled, with a note, while that is off.
+class GamePersistModSettingsRow extends ConsumerStatefulWidget {
+  final GameModule game;
+
+  const GamePersistModSettingsRow({super.key, required this.game});
+
+  @override
+  ConsumerState<GamePersistModSettingsRow> createState() => _GamePersistModSettingsRowState();
+}
+
+class _GamePersistModSettingsRowState extends ConsumerState<GamePersistModSettingsRow> {
+  bool? _value;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    if (widget.game.key.isEmpty) throw StateError('game without a key');
+    final config = await ref.read(configServiceProvider.future);
+    if (!mounted) return;
+    setState(() => _value = config.persistModSettingsOf(widget.game.key));
+  }
+
+  Future<void> _set(bool value) async {
+    final before = _value;
+    if (before == null) return;
+    setState(() => _value = value);
+    final config = await ref.read(configServiceProvider.future);
+    final saved = await config.setPersistModSettingsOf(widget.game.key, value);
+    if (saved || !mounted) return;
+    setState(() => _value = before);
+    showSettingsError(context, StateError('could not save $_persistLabel'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final global = ref.watch(persistModSettingsProvider).value;
+    final value = _value;
+    final usable = global == true && value != null;
+    if (widget.game.key.isEmpty) throw StateError('game without a key');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SettingRow(
+          label: _persistLabel,
+          trailing: Switch(
+            value: value ?? true,
+            onChanged: usable ? (next) => unawaited(_set(next)) : null,
+          ),
+        ),
+        if (global == false) ...[const SizedBox(height: 8), const SettingNote('Turned off in General')],
+      ],
     );
   }
 }

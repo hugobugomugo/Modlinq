@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import '../core/app_version.dart';
 import '../core/constants.dart';
@@ -13,30 +12,20 @@ import '../services/api_service.dart';
 import '../utils/format_bytes.dart';
 import '../utils/path_helper.dart';
 import '../utils/state_providers.dart';
-import '../utils/game_roster.dart';
-import '../games/deadlock/deadlock_detection.dart';
 import '../games/game_registry.dart';
-import '../games/deadlock/deadlock_manager.dart';
-import '../games/silver_palace/silver_palace_detection.dart';
 import '../packs/pack_contents.dart';
 import '../packs/pack_installer.dart';
 import '../packs/pack_store.dart';
 import '../packs/packs_provider.dart';
 import '../services/app_log.dart';
+import '../services/config_service.dart';
 import '../services/defender_exclusions.dart';
 import '../services/diagnostics_report.dart';
 import '../services/uninstall_service.dart';
 import '../services/uninstall_wiring.dart';
 import '../services/platform_service_factory.dart';
-import '../services/nte_bundled_mods.dart';
-import '../services/nte_game_detection.dart';
-import '../services/nte_loader_installer.dart';
-import '../services/nte_loader_service.dart';
-import '../services/nte_mod_manager.dart';
 import '../services/update_service.dart';
 import 'components/games_panel.dart';
-import 'settings/hidden_mods_list.dart';
-import 'settings/path_picker_field.dart';
 import 'settings/settings_widgets.dart';
 import 'components/update_dialog.dart';
 import '../l10n/app_localizations.dart';
@@ -49,25 +38,10 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProviderStateMixin {
-  final _modsPathController = TextEditingController();
-  final _saveModsPathController = TextEditingController();
-  final _wwModsPathController = TextEditingController();
-  final _wwSaveModsPathController = TextEditingController();
-  final _nteGamePathController = TextEditingController();
-  final _nteLibraryPathController = TextEditingController();
-  final _deadlockGamePathController = TextEditingController();
-  final _deadlockLibraryPathController = TextEditingController();
-  final _spGamePathController = TextEditingController();
   bool isLoading = false;
   String _selectedLanguage = 'en';
   bool _isUpdatingLanguage = false;
-  bool _persistModSettings = true;
   bool _testChannel = false;
-  NteLoaderService? _nteLoader;
-  NteLoaderStatus? _nteLoaderStatus;
-  bool _nteAnticensor = false;
-  bool _nteHideUid = false;
-  bool _nteLoaderBusy = false;
   bool _repairBusy = false;
   bool _uninstallBusy = false;
   bool _defenderBusy = false;
@@ -96,15 +70,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
   @override
   void dispose() {
     _loadingAnimationController.dispose();
-    _modsPathController.dispose();
-    _saveModsPathController.dispose();
-    _wwModsPathController.dispose();
-    _wwSaveModsPathController.dispose();
-    _nteGamePathController.dispose();
-    _nteLibraryPathController.dispose();
-    _deadlockGamePathController.dispose();
-    _deadlockLibraryPathController.dispose();
-    _spGamePathController.dispose();
     super.dispose();
   }
 
@@ -114,193 +79,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       final config = await ApiService.getConfig();
       final configService = await ApiService.getConfigService();
       setState(() {
-        _modsPathController.text = config['mods_path'] ?? '';
-        _saveModsPathController.text = config['save_mods_path'] ?? '';
-        _wwModsPathController.text = config['mods_path_ww'] ?? '';
-        _wwSaveModsPathController.text = config['save_mods_path_ww'] ?? '';
-        _nteGamePathController.text = configService.nteGamePath ?? '';
-        _nteLibraryPathController.text = NteModManager.resolveLibraryPath(configService);
-        _deadlockGamePathController.text = configService.deadlockGamePath ?? '';
-        _deadlockLibraryPathController.text =
-            DeadlockModManager.resolveLibraryPath(configService);
-        _spGamePathController.text =
-            configService.gamePathOf(GameType.silverPalace.key) ?? '';
         _selectedLanguage = config['language'] ?? 'en';
-        _persistModSettings = configService.persistModSettings;
         _testChannel = configService.testChannel;
         isLoading = false;
       });
 
-      _nteLoader = NteLoaderService.fromConfig(configService);
-      _refreshNteLoader();
     } catch (e) {
       setState(() => isLoading = false);
-    }
-  }
-
-  Future<void> pickModsPath() async {
-    final result = await FilePicker.getDirectoryPath();
-    if (result != null) {
-      setState(() => _modsPathController.text = result);
-    }
-  }
-
-  Future<void> pickSaveModsPath() async {
-    final result = await FilePicker.getDirectoryPath();
-    if (result != null) {
-      setState(() => _saveModsPathController.text = result);
-    }
-  }
-
-  Future<void> pickWwModsPath() async {
-    final result = await FilePicker.getDirectoryPath();
-    if (result != null) {
-      setState(() => _wwModsPathController.text = result);
-    }
-  }
-
-  Future<void> pickWwSaveModsPath() async {
-    final result = await FilePicker.getDirectoryPath();
-    if (result != null) {
-      setState(() => _wwSaveModsPathController.text = result);
-    }
-  }
-
-  Future<void> pickNteGamePath() async {
-    final result = await FilePicker.getDirectoryPath();
-    if (result == null) return;
-
-    if (!NteGameDetection.validate(result).valid) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.loc.t(
-                'nte.setup.invalid_folder',
-                params: {'game': GameType.nte.displayName},
-              ),
-            ),
-            backgroundColor: const Color(0xFFDC2626),
-          ),
-        );
-      }
-      return;
-    }
-
-    setState(() => _nteGamePathController.text = result);
-  }
-
-  /// Finds Deadlock in a Steam library, so the user rarely has to browse.
-  Future<void> pickDeadlockGamePath() async {
-    final result = await FilePicker.getDirectoryPath();
-    if (result == null) return;
-
-    if (!DeadlockDetection.validate(result).valid) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Not a Deadlock folder (game/citadel is missing)'),
-          ),
-        );
-      }
-      return;
-    }
-
-    setState(() => _deadlockGamePathController.text = result);
-  }
-
-  Future<void> pickSilverPalaceGamePath() async {
-    final result = await FilePicker.getDirectoryPath();
-    if (result == null) return;
-
-    if (!SilverPalaceDetection.validate(result).valid) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Not a Silver Palace folder (SilverPalace/Content/Paks is missing)',
-            ),
-          ),
-        );
-      }
-      return;
-    }
-
-    setState(() => _spGamePathController.text = result);
-  }
-
-  /// Probes the launcher's fixed folder in every Wine / Proton prefix. A
-  /// prefix kept outside Steam and the usual launchers needs Browse.
-  Future<void> detectSilverPalaceGamePath() async {
-    final install = SilverPalaceDetection.autoDetect();
-    if (!mounted) return;
-
-    if (!install.valid || install.path.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Silver Palace not found in any Wine or Proton prefix'),
-        ),
-      );
-      return;
-    }
-    setState(() => _spGamePathController.text = install.path);
-  }
-
-  Future<void> pickDeadlockLibraryPath() async {
-    final result = await FilePicker.getDirectoryPath();
-    if (result != null) {
-      setState(() => _deadlockLibraryPathController.text = result);
-    }
-  }
-
-  Future<void> pickNteLibraryPath() async {
-    final result = await FilePicker.getDirectoryPath();
-    if (result != null) {
-      setState(() => _nteLibraryPathController.text = result);
-    }
-  }
-
-  Future<void> saveConfig() async {
-    final loc = context.loc;
-    try {
-      final configService = await ApiService.getConfigService();
-      await configService.setNteGamePath(_nteGamePathController.text);
-      await configService.setNteLibraryPath(_nteLibraryPathController.text);
-      await configService.setDeadlockGamePath(_deadlockGamePathController.text);
-      await configService.setDeadlockLibraryPath(
-        _deadlockLibraryPathController.text,
-      );
-      final spSaved = await configService.setGamePathOf(
-        GameType.silverPalace.key,
-        _spGamePathController.text,
-      );
-      if (!spSaved) throw StateError('could not save the Silver Palace folder');
-      await ApiService.updateConfig(
-        modsPath: _modsPathController.text,
-        saveModsPath: _saveModsPathController.text,
-        wwModsPath: _wwModsPathController.text,
-        wwSaveModsPath: _wwSaveModsPathController.text,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(loc.t('settings.save_success')),
-            behavior: SnackBarBehavior.floating,
-            width: 200,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              loc.t('settings.errors.generic', params: {'message': '$e'}),
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
     }
   }
 
@@ -457,10 +242,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
                   activeThumbColor: const Color(0xFF0EA5E9),
                 ),
               ),
-              const SizedBox(height: 32),
-              _buildSaveButton(loc),
-              const SizedBox(height: 16),
-              _buildSymlinkInfo(loc),
             ],
           ),
         ),
@@ -478,33 +259,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       subtitle: loc.t('settings.sections.paths'),
       isDarkMode: isDarkMode,
       initiallyExpanded: selectedGame == GameType.zzz,
-      children: [
-        PathPickerField(
-          label: loc.t('settings.paths.mods'),
-          hint: loc.t('settings.paths.mods_hint'),
-          controller: _modsPathController,
-          onBrowse: pickModsPath,
-          browseLabel: loc.t('settings.paths.browse'),
-        ),
-        const SizedBox(height: 16),
-        PathPickerField(
-          label: loc.t('settings.paths.save_mods'),
-          hint: loc.t('settings.paths.save_mods_hint'),
-          controller: _saveModsPathController,
-          onBrowse: pickSaveModsPath,
-          browseLabel: loc.t('settings.paths.browse'),
-        ),
-        const SizedBox(height: 24),
-        // F10 reload drives 3DMigoto through the ZZZ
-        // launcher, so it is offered for ZZZ only.
-        SettingsSectionTitle(loc.t('settings.sections.auto_f10')),
-        const SizedBox(height: 16),
-        _buildF10Section(loc, isDarkMode),
-        const SizedBox(height: 24),
-        SettingsSectionTitle('Hidden mods'),
-        const SizedBox(height: 16),
-        HiddenModsList(game: GameRegistry.of(GameType.zzz)),
-      ],
+      children: [GameRegistry.of(GameType.zzz).buildSettingsPage()],
     );
   }
 
@@ -518,27 +273,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       subtitle: loc.t('settings.sections.paths'),
       isDarkMode: isDarkMode,
       initiallyExpanded: selectedGame == GameType.wutheringWaves,
-      children: [
-        PathPickerField(
-          label: loc.t('settings.paths.mods'),
-          hint: loc.t('settings.paths.mods_hint'),
-          controller: _wwModsPathController,
-          onBrowse: pickWwModsPath,
-          browseLabel: loc.t('settings.paths.browse'),
-        ),
-        const SizedBox(height: 16),
-        PathPickerField(
-          label: loc.t('settings.paths.save_mods'),
-          hint: loc.t('settings.paths.save_mods_hint'),
-          controller: _wwSaveModsPathController,
-          onBrowse: pickWwSaveModsPath,
-          browseLabel: loc.t('settings.paths.browse'),
-        ),
-        const SizedBox(height: 24),
-        SettingsSectionTitle('Hidden mods'),
-        const SizedBox(height: 16),
-        HiddenModsList(game: GameRegistry.of(GameType.wutheringWaves)),
-      ],
+      children: [GameRegistry.of(GameType.wutheringWaves).buildSettingsPage()],
     );
   }
 
@@ -552,29 +287,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       subtitle: loc.t('settings.sections.paths'),
       isDarkMode: isDarkMode,
       initiallyExpanded: selectedGame == GameType.nte,
-      children: [
-        PathPickerField(
-          label: loc.t('settings.paths.nte_game'),
-          hint: loc.t('settings.paths.nte_game_hint'),
-          controller: _nteGamePathController,
-          onBrowse: pickNteGamePath,
-          browseLabel: loc.t('settings.paths.browse'),
-        ),
-        const SizedBox(height: 16),
-        PathPickerField(
-          label: loc.t('settings.paths.nte_library'),
-          hint: loc.t('settings.paths.nte_library_hint'),
-          controller: _nteLibraryPathController,
-          onBrowse: pickNteLibraryPath,
-          browseLabel: loc.t('settings.paths.browse'),
-        ),
-        const SizedBox(height: 24),
-        _buildNteLoaderSection(isDarkMode),
-        const SizedBox(height: 24),
-        SettingsSectionTitle('Hidden mods'),
-        const SizedBox(height: 16),
-        HiddenModsList(game: GameRegistry.of(GameType.nte)),
-      ],
+      children: [GameRegistry.of(GameType.nte).buildSettingsPage()],
     );
   }
 
@@ -588,29 +301,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       subtitle: loc.t('settings.sections.paths'),
       isDarkMode: isDarkMode,
       initiallyExpanded: selectedGame == GameType.deadlock,
-      children: [
-        PathPickerField(
-          label: 'Deadlock folder',
-          hint: r'...\steamapps\common\Deadlock',
-          controller: _deadlockGamePathController,
-          onBrowse: pickDeadlockGamePath,
-          browseLabel: loc.t('settings.paths.browse'),
-        ),
-        const SizedBox(height: 16),
-        PathPickerField(
-          label: 'Mod library',
-          hint: '~/.local/share/modlinq/deadlock_mods',
-          controller: _deadlockLibraryPathController,
-          onBrowse: pickDeadlockLibraryPath,
-          browseLabel: loc.t('settings.paths.browse'),
-        ),
-        const SizedBox(height: 16),
-        _buildDeadlockTools(isDarkMode),
-        const SizedBox(height: 24),
-        SettingsSectionTitle('Hidden mods'),
-        const SizedBox(height: 16),
-        HiddenModsList(game: GameRegistry.of(GameType.deadlock)),
-      ],
+      children: [GameRegistry.of(GameType.deadlock).buildSettingsPage()],
     );
   }
 
@@ -624,25 +315,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       subtitle: loc.t('settings.sections.paths'),
       isDarkMode: isDarkMode,
       initiallyExpanded: selectedGame == GameType.silverPalace,
-      children: [
-        PathPickerField(
-          label: 'Silver Palace folder',
-          hint: r'...\SilverPalaceLauncherGlobal\Silver Palace',
-          controller: _spGamePathController,
-          onBrowse: pickSilverPalaceGamePath,
-          browseLabel: loc.t('settings.paths.browse'),
-        ),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          onPressed: detectSilverPalaceGamePath,
-          icon: const Icon(Icons.search, size: 16),
-          label: const Text('Detect automatically'),
-        ),
-        const SizedBox(height: 24),
-        SettingsSectionTitle('Hidden mods'),
-        const SizedBox(height: 16),
-        HiddenModsList(game: GameRegistry.of(GameType.silverPalace)),
-      ],
+      children: [GameRegistry.of(GameType.silverPalace).buildSettingsPage()],
     );
   }
 
@@ -655,27 +328,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         const SizedBox(height: 16),
         _buildLanguageSelector(loc, isDarkMode),
         const SizedBox(height: 24),
-        SettingsSectionTitle(loc.t('settings.sections.auto_tag')),
-        const SizedBox(height: 16),
-        _buildAutoTagSection(loc, isDarkMode),
-        const SizedBox(height: 24),
         SettingsSectionTitle('Mod Settings Persistence'),
         const SizedBox(height: 16),
-        SettingRow(
-          label: 'Persist settings across skin swaps',
-          trailing: Switch(
-            value: _persistModSettings,
-            onChanged: (value) async {
-              setState(() => _persistModSettings = value);
-              final configService = await ApiService.getConfigService();
-              await configService.setPersistModSettings(value);
-            },
-          ),
-        ),
-        const SizedBox(height: 8),
-        SettingNote(
-          'When enabled (default), in-game settings changed via keybinds are saved by 3DMigoto and restored when you switch back to a mod. Disable to always reset to defaults on deactivation.',
-        ),
+        const PersistModSettingsRow(key: ValueKey('setting-persist_mod_settings')),
         const SizedBox(height: 24),
         SettingsSectionTitle('Updates'),
         const SizedBox(height: 16),
@@ -712,56 +367,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
       const SizedBox(height: 16),
       _buildUninstall(isDarkMode),
     ];
-  }
-
-  Widget _buildSaveButton(AppLocalizations loc) {
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: saveConfig,
-        icon: const Icon(Icons.save_outlined, size: 18),
-        label: Text(loc.t('settings.actions.save_configuration')),
-        style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFF0EA5E9),
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSymlinkInfo(AppLocalizations loc) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0EA5E9).withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: const Color(0xFF0EA5E9).withValues(alpha: 0.1),
-        ),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.info_outline,
-            size: 20,
-            color: Color(0xFF0EA5E9),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              loc.t('settings.info.symlinks'),
-              style: TextStyle(
-                fontSize: 13,
-                color: Colors.grey[600],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _buildLanguageSelector(AppLocalizations loc, bool isDarkMode) {
@@ -851,588 +456,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         setState(() => _isUpdatingLanguage = false);
       }
     }
-  }
-
-  Widget _buildAutoTagSection(AppLocalizations loc, bool isDarkMode) {
-    final characterCount =
-        GameRoster.of(ref.watch(selectedGameProvider)).characterIds.length;
-
-    return FeatureCard(
-      children: [
-        FeatureHeader(
-          icon: Icons.auto_awesome,
-          gradient: const [Color(0xFF8B5CF6), Color(0xFFA855F7)],
-          title: loc.t('settings.auto_tag.title'),
-        ),
-        const SizedBox(height: 16),
-        FeatureDescription(loc.t('settings.auto_tag.description')),
-        const SizedBox(height: 16),
-        RequirementRow(icon: '✓', text: loc.t('settings.auto_tag.import_hint'), color: Colors.green),
-        const SizedBox(height: 8),
-        RequirementRow(icon: '✓', text: loc.t(
-            'settings.auto_tag.characters_supported',
-            params: {'count': '$characterCount'},
-          ), color: Colors.green),
-        const SizedBox(height: 8),
-        RequirementRow(icon: '✓', text: loc.t('settings.auto_tag.naming_hint'), color: Colors.blue),
-        const SizedBox(height: 16),
-        _buildAutoTagExample(loc),
-        const SizedBox(height: 16),
-        _buildAutoTagRunButton(loc),
-        const SizedBox(height: 8),
-        Text(
-          loc.t('settings.auto_tag.note'),
-          style: TextStyle(
-            fontSize: 12,
-            color: Colors.grey[500],
-            fontStyle: FontStyle.italic,
-          ),
-          textAlign: TextAlign.center,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAutoTagExample(AppLocalizations loc) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
-        ),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.lightbulb_outline,
-            color: Color(0xFF8B5CF6),
-            size: 20,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              loc.t('settings.auto_tag.example'),
-              style: TextStyle(fontSize: 13, color: Colors.grey[700]),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAutoTagRunButton(AppLocalizations loc) {
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: _autoTagAllMods,
-        icon: const Icon(Icons.auto_awesome, size: 18),
-        label: Text(loc.t('settings.auto_tag.run_action')),
-        style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFF8B5CF6),
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _autoTagAllMods() async {
-    final loc = context.loc;
-    setState(() => isLoading = true);
-    var dialogShown = false;
-
-    try {
-      if (mounted) {
-        dialogShown = true;
-        unawaited(_showAutoTagProgress(loc));
-      }
-
-      final autoTags = await ApiService.autoTagAllMods();
-
-      if (mounted && dialogShown) {
-        Navigator.of(context).pop();
-        dialogShown = false;
-      }
-
-      if (!mounted) return;
-      if (autoTags.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(loc.t('settings.auto_tag.no_mods')),
-            backgroundColor: Colors.orange,
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      } else {
-        unawaited(_showAutoTagSummary(loc, autoTags));
-      }
-    } catch (e) {
-      // The progress dialog cannot be dismissed by hand, so leaving it up
-      // would lock the whole window.
-      if (mounted && dialogShown) {
-        Navigator.of(context).pop();
-      }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              loc.t('settings.auto_tag.error', params: {'message': '$e'}),
-            ),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => isLoading = false);
-      }
-    }
-  }
-
-  Future<void> _showAutoTagProgress(AppLocalizations loc) {
-    return showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 50,
-                height: 50,
-                child: CircularProgressIndicator(
-                  strokeWidth: 4,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    Color(0xFF8B5CF6),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                loc.t('settings.auto_tag.dialog_title'),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                loc.t('settings.auto_tag.dialog_message'),
-                style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showAutoTagSummary(
-    AppLocalizations loc,
-    Map<String, String> autoTags,
-  ) {
-    final tagLabel = autoTags.length == 1
-        ? loc.t('settings.auto_tag.tag_single')
-        : loc.t('settings.auto_tag.tag_plural');
-    final summaryText = loc.t(
-      'settings.auto_tag.summary',
-      params: {'count': '${autoTags.length}', 'plural': tagLabel},
-    );
-
-    return showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.auto_awesome, color: Color(0xFF8B5CF6), size: 28),
-            const SizedBox(width: 8),
-            Text(loc.t('settings.auto_tag.success_title')),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              summaryText,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 12),
-            _buildAutoTagList(loc, autoTags),
-            const SizedBox(height: 12),
-            Text(
-              loc.t('settings.auto_tag.success_message'),
-              style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-            ),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF8B5CF6),
-            ),
-            child: Text(loc.t('settings.auto_tag.ok')),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// The first five tags handed out, and how many more there were.
-  Widget _buildAutoTagList(AppLocalizations loc, Map<String, String> autoTags) {
-    final roster = GameRoster.of(ref.read(selectedGameProvider));
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.label, color: Color(0xFF8B5CF6), size: 18),
-              const SizedBox(width: 6),
-              Text(
-                loc.t('settings.auto_tag.list_title'),
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF8B5CF6),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          for (final entry in autoTags.entries.take(5))
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Text(
-                '• ${entry.key} → ${roster.displayNameOf(entry.value)}',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ),
-          if (autoTags.length > 5)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                loc.t(
-                  'mods.import.auto_tag_and_more',
-                  params: {'count': '${autoTags.length - 5}'},
-                ),
-                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildF10Section(AppLocalizations loc, bool isDarkMode) {
-    return FeatureCard(
-      children: [
-        FeatureHeader(
-          icon: Icons.keyboard,
-          gradient: const [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-          title: loc.t('settings.auto_f10.title'),
-        ),
-        const SizedBox(height: 16),
-        FeatureDescription(loc.t('settings.auto_f10.description')),
-        const SizedBox(height: 16),
-        RequirementRow(icon: '✓', text: loc.t('settings.auto_f10.requirements.launcher'), color: Colors.green),
-        const SizedBox(height: 8),
-        RequirementRow(icon: '✓', text: loc.t('settings.auto_f10.requirements.config'), color: Colors.green),
-        const SizedBox(height: 8),
-        RequirementRow(icon: '⚡', text: loc.t('settings.auto_f10.requirements.tools'), color: Colors.orange),
-        const SizedBox(height: 16),
-        // Auto F10 Status
-        _buildAutoF10Status(loc, isDarkMode),
-        const SizedBox(height: 16),
-        _buildF10Actions(loc),
-      ],
-    );
-  }
-
-  Widget _buildF10Actions(AppLocalizations loc) {
-    return Row(
-      children: [
-        Expanded(
-          child: OutlinedButton.icon(
-            onPressed: _installF10Dependencies,
-            icon: const Icon(Icons.download, size: 16),
-            label: Text(loc.t('settings.auto_f10.install_dependencies')),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFF0EA5E9),
-              side: const BorderSide(color: Color(0xFF0EA5E9)),
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: FilledButton.icon(
-            onPressed: _showF10Instructions,
-            icon: const Icon(Icons.help_outline, size: 16),
-            label: Text(loc.t('settings.auto_f10.show_instructions')),
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF0EA5E9),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAutoF10Status(AppLocalizations loc, bool isDarkMode) {
-    final autoF10Enabled = ref.watch(autoF10ReloadProvider);
-    final stateColor =
-        autoF10Enabled ? const Color(0xFF10B981) : const Color(0xFFEF4444);
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: stateColor.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: stateColor.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: stateColor,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: stateColor.withValues(alpha: 0.4),
-                  blurRadius: 8,
-                  spreadRadius: 1,
-                ),
-              ],
-            ),
-            child: Icon(
-              autoF10Enabled ? Icons.power : Icons.power_off,
-              color: Colors.white,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(child: _buildAutoF10Label(loc, isDarkMode, autoF10Enabled)),
-          Switch(
-            value: autoF10Enabled,
-            onChanged: (value) {
-              ref.read(autoF10ReloadProvider.notifier).setValue(value);
-            },
-            activeThumbColor: const Color(0xFF10B981),
-            inactiveThumbColor: const Color(0xFFEF4444),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAutoF10Label(
-    AppLocalizations loc,
-    bool isDarkMode,
-    bool autoF10Enabled,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          loc.t('settings.auto_f10.status_title'),
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: isDarkMode ? Colors.white : Colors.black87,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          autoF10Enabled
-              ? loc.t('settings.auto_f10.enabled')
-              : loc.t('settings.auto_f10.disabled'),
-          style: TextStyle(
-            fontSize: 13,
-            color: Colors.grey[600],
-            height: 1.4,
-          ),
-        ),
-      ],
-    );
-  }
-
-  void _installF10Dependencies() async {
-    final modManagerService = await ref.read(modManagerServiceProvider.future);
-    await modManagerService.installF10Dependencies();
-    
-    if (mounted) {
-      final loc = context.loc;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(loc.t('settings.dialogs.dependencies_message')),
-          backgroundColor: const Color(0xFF0EA5E9),
-        ),
-      );
-    }
-  }
-
-  void _showF10Instructions() {
-    final loc = context.loc;
-    unawaited(showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(loc.t('settings.dialogs.instructions_title')),
-        content: SizedBox(
-          width: 600,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ..._buildF10SetupSteps(loc),
-                const SizedBox(height: 16),
-                _buildF10Warning(loc),
-                const SizedBox(height: 16),
-                ..._buildF10Workflow(loc),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(loc.t('settings.dialogs.ok')),
-          ),
-        ],
-      ),
-    ));
-  }
-
-  Widget _stepTitle(String text) {
-    return Text(text, style: const TextStyle(fontWeight: FontWeight.bold));
-  }
-
-  /// Grey box with something the user is meant to copy.
-  Widget _codeBox(String text, {double? fontSize, EdgeInsets? margin}) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      margin: margin,
-      decoration: BoxDecoration(
-        color: Colors.grey[100],
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(fontFamily: 'monospace', fontSize: fontSize),
-      ),
-    );
-  }
-
-  List<Widget> _buildF10SetupSteps(AppLocalizations loc) {
-    return [
-      _stepTitle(loc.t('settings.auto_f10.instructions.step1_title')),
-      const SizedBox(height: 8),
-      Text(loc.t('settings.auto_f10.instructions.step1_link')),
-      const SizedBox(height: 16),
-      _stepTitle(loc.t('settings.auto_f10.instructions.step2_title')),
-      const SizedBox(height: 8),
-      _codeBox(loc.t('settings.auto_f10.instructions.step2_code')),
-      const SizedBox(height: 16),
-      _stepTitle(loc.t('settings.auto_f10.instructions.step3_title')),
-      const SizedBox(height: 8),
-      Text(loc.t('settings.auto_f10.instructions.step3_platform')),
-      _codeBox(
-        loc.t('settings.auto_f10.instructions.step3_code'),
-        fontSize: 12,
-        margin: const EdgeInsets.only(top: 4, bottom: 8),
-      ),
-      const SizedBox(height: 16),
-      _stepTitle(loc.t('settings.auto_f10.instructions.step4_title')),
-      const SizedBox(height: 8),
-      _codeBox(
-        loc.t('settings.auto_f10.instructions.step4_code'),
-        fontSize: 11,
-      ),
-    ];
-  }
-
-  Widget _buildF10Warning(AppLocalizations loc) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.orange[50],
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.orange[200]!),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.warning_amber, color: Colors.orange[700]),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  loc.t('settings.auto_f10.instructions.warning_title'),
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.orange[900],
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  loc.t('settings.auto_f10.instructions.warning_body'),
-                  style: TextStyle(fontSize: 13, color: Colors.orange[900]),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  static const _f10WorkflowSteps = [
-    'settings.auto_f10.instructions.workflow_step1',
-    'settings.auto_f10.instructions.workflow_step2',
-    'settings.auto_f10.instructions.workflow_step3',
-    'settings.auto_f10.instructions.workflow_step4',
-    'settings.auto_f10.instructions.workflow_step5',
-  ];
-
-  List<Widget> _buildF10Workflow(AppLocalizations loc) {
-    return [
-      _stepTitle(loc.t('settings.auto_f10.instructions.workflow_title')),
-      const SizedBox(height: 8),
-      for (final step in _f10WorkflowSteps)
-        Text(loc.t(step), style: const TextStyle(fontSize: 13)),
-      const SizedBox(height: 16),
-      Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.blue[50],
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.blue[200]!),
-        ),
-        child: Text(
-          loc.t('settings.auto_f10.instructions.details_file'),
-          style: TextStyle(color: Colors.blue[900], fontSize: 12),
-        ),
-      ),
-    ];
   }
 
   /// Log file, its tail, and a way to hand both to someone who can read them.
@@ -1776,19 +799,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     );
   }
 
-  /// Turns a Flutter asset failure into something a user can act on.
-  ///
-  /// `Unable to load asset: ...` is what antivirus removal looks like from
-  /// inside the app, and it tells the user nothing at all.
-  static String _friendlyError(Object error) {
-    final text = '$error';
-    if (!text.contains('Unable to load asset')) return text;
-
-    return 'A file Modlinq ships is missing, which almost always means '
-        'antivirus removed it. Use "Check & repair installation" under '
-        'Diagnostics.';
-  }
-
   /// Checks every installed game pack and reinstalls the damaged ones, one
   /// at a time, so antivirus damage is fixed without a full reinstall.
   Future<void> _checkAndRepairInstall() async {
@@ -1884,7 +894,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         return;
       }
 
-      final paths = _exclusionPaths();
+      final paths = _exclusionPaths(await ref.read(configServiceProvider.future));
       final missing = await defender.missing(paths);
       if (!mounted) return;
 
@@ -1934,7 +944,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
         actions: [
           TextButton(
             onPressed: () => Clipboard.setData(
-              ClipboardData(text: _exclusionCommands()),
+              ClipboardData(text: _exclusionCommands(paths)),
             ),
             child: const Text('Copy commands'),
           ),
@@ -2027,19 +1037,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
   }
 
   /// Every folder the loader files pass through.
-  List<String> _exclusionPaths() {
-    final gamePath = _nteGamePathController.text.trim();
+  static List<String> _exclusionPaths(ConfigService config) {
+    final gamePath = (config.nteGamePath ?? '').trim();
+    final installDir = UpdateService.installDir().path;
+    if (installDir.isEmpty) throw StateError('no install folder');
 
     return DefenderExclusions.pathsFor(
-      installDir: UpdateService.installDir().path,
+      installDir: installDir,
       appDataDir: PathHelper.getAppDataPath(),
       nteGamePath: gamePath.isEmpty ? null : gamePath,
     );
   }
 
-  String _exclusionCommands() => _exclusionPaths()
-      .map((path) => 'Add-MpPreference -ExclusionPath "$path"')
-      .join('\n');
+  static Widget _stepTitle(String text) {
+    if (text.isEmpty) throw ArgumentError.value(text, 'text', 'must not be empty');
+    if (text.length > 500) throw ArgumentError.value(text.length, 'text', 'too long');
+    return Text(text, style: const TextStyle(fontWeight: FontWeight.bold));
+  }
+
+  static String _exclusionCommands(List<String> paths) {
+    if (paths.isEmpty) throw ArgumentError.value(paths, 'paths', 'must not be empty');
+    if (paths.length > 64) throw ArgumentError.value(paths.length, 'paths', 'too many');
+    return paths.map((path) => 'Add-MpPreference -ExclusionPath "$path"').join('\n');
+  }
 
   Future<void> _copyDiagnostics() async {
     final header = [
@@ -2067,89 +1087,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(AppLog.directoryPath)),
     );
-  }
-
-  /// Auto-detect plus the gameinfo repair, which is the fix for "all my mods
-  /// vanished after a game update".
-  Widget _buildDeadlockTools(bool isDarkMode) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: () async {
-                final install = DeadlockDetection.autoDetect();
-                if (!mounted) return;
-
-                if (!install.valid) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Deadlock not found in any Steam library'),
-                    ),
-                  );
-                  return;
-                }
-
-                setState(() => _deadlockGamePathController.text = install.path);
-              },
-              icon: const Icon(Icons.search, size: 16),
-              label: const Text('Detect automatically'),
-            ),
-            OutlinedButton.icon(
-              onPressed: _repairDeadlockGameinfo,
-              icon: const Icon(Icons.healing_rounded, size: 16),
-              label: const Text('Repair gameinfo.gi'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            'Deadlock updates overwrite gameinfo.gi and drop the addons search '
-            'path, which stops every mod from loading. This puts the line back; '
-            'enabling a mod does it automatically anyway.',
-            style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _repairDeadlockGameinfo() async {
-    final configService = await ApiService.getConfigService();
-    final manager = DeadlockModManager.fromConfig(configService);
-    if (!mounted) return;
-
-    if (manager == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Set the Deadlock folder first')),
-      );
-      return;
-    }
-
-    try {
-      final repaired = await manager.repairGameinfo();
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            repaired
-                ? 'addons search path restored'
-                : 'gameinfo.gi was already fine',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('$e')));
-    }
   }
 
   /// Version row with a manual check, so nobody has to restart the app to
@@ -2245,213 +1182,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
     }
   }
 
-  /// Reads what is actually in the game folder rather than what config says.
-  /// A folder cleaned by hand then shows as off instead of lying to the user.
-  void _refreshNteLoader() {
-    final loader = _nteLoader;
-    if (!mounted) return;
-
-    setState(() {
-      _nteLoaderStatus = loader?.status;
-      _nteAnticensor =
-          loader?.isBundledModInstalled(NteBundledMod.anticensor) ?? false;
-      _nteHideUid = loader?.isBundledModInstalled(NteBundledMod.hideUid) ?? false;
-    });
-  }
-
-  Future<void> _runNteLoaderAction(
-    _NteLoaderAction action, {
-    bool enable = false,
-    List<String> asiNames = const [],
-  }) async {
-    final loader = _nteLoader;
-    if (loader == null || _nteLoaderBusy) return;
-
-    setState(() => _nteLoaderBusy = true);
-    try {
-      await _applyNteLoaderAction(loader, action, enable, asiNames);
-    } catch (e, stack) {
-      // Only ever shown in a snackbar before, so a user report arrived with
-      // an error nobody could look up afterwards.
-      AppLog.error('Loader action failed', error: e, stack: stack);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(_friendlyError(e))));
-      }
-    } finally {
-      if (mounted) setState(() => _nteLoaderBusy = false);
-      _refreshNteLoader();
-    }
-  }
-
-  Future<void> _applyNteLoaderAction(
-    NteLoaderService loader,
-    _NteLoaderAction action,
-    bool enable,
-    List<String> asiNames,
-  ) async {
-    switch (action) {
-      case _NteLoaderAction.install:
-        await loader.install();
-      case _NteLoaderAction.uninstall:
-        await loader.uninstall();
-      case _NteLoaderAction.clean:
-        await loader.clean(installedAsiNames: asiNames);
-      case _NteLoaderAction.anticensor:
-        final configService = await ApiService.getConfigService();
-        await configService.setNteAnticensor(enable);
-        await loader.setBundledMod(NteBundledMod.anticensor, enable);
-      case _NteLoaderAction.hideUid:
-        final configService = await ApiService.getConfigService();
-        await configService.setNteHideUid(enable);
-        await loader.setBundledMod(NteBundledMod.hideUid, enable);
-    }
-  }
-
-  /// File names of `.asi` mods in the library. They live next to the loader,
-  /// so wiping `~mods` alone would leave them running.
-  Future<List<String>> _nteInstalledAsiNames() async {
-    final configService = await ApiService.getConfigService();
-    final manager = NteModManager.fromConfig(configService);
-    if (manager == null) return const [];
-
-    return manager
-        .listMods()
-        .where((mod) => mod.isAsi)
-        .expand((mod) => mod.files.map(p.basename))
-        .toList();
-  }
-
-  Future<void> _confirmNteClean() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Clean game folder'),
-        content: const Text(
-          'Removes every installed mod, the loader, Anticensor and Hide UID '
-          'from the game folder. Your mod library is not touched.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Clean'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    final asiNames = await _nteInstalledAsiNames();
-    await _runNteLoaderAction(_NteLoaderAction.clean, asiNames: asiNames);
-  }
-
-  Widget _buildNteLoaderSection(bool isDarkMode) {
-    final loader = _nteLoader;
-    final status = _nteLoaderStatus;
-
-    if (loader == null) {
-      return SettingNote('Set a valid game folder to manage the mod loader.');
-    }
-
-    final installed = status?.valid ?? false;
-    final packUsable = ref.watch(packsProvider).statuses['nte']?.usable ?? false;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SettingsSectionTitle('Mod loader'),
-        const SizedBox(height: 8),
-        if (!packUsable) ...[
-          SettingNote(nteFilesDamagedMessage),
-          const SizedBox(height: 8),
-        ],
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            installed
-                ? 'Installed for ${loader.edition.key.toUpperCase()} (${status!.proxyNames.join(', ')})'
-                : 'Missing: ${status?.missingFiles.join(', ') ?? 'unknown'}. '
-                      'Installs automatically when you enable a mod.',
-            style: TextStyle(
-              fontSize: 12,
-              color: installed ? Colors.green[600] : Colors.grey[600],
-              height: 1.4,
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        _buildNteBundledSwitch(
-          'Anticensor',
-          _nteAnticensor,
-          _NteLoaderAction.anticensor,
-          isDarkMode,
-          enabled: packUsable,
-        ),
-        const SizedBox(height: 8),
-        _buildNteBundledSwitch(
-          'Hide UID',
-          _nteHideUid,
-          _NteLoaderAction.hideUid,
-          isDarkMode,
-          enabled: packUsable,
-        ),
-        const SizedBox(height: 16),
-        _buildNteLoaderButtons(installed, packUsable: packUsable),
-      ],
-    );
-  }
-
-  Widget _buildNteBundledSwitch(
-    String label,
-    bool value,
-    _NteLoaderAction action,
-    bool isDarkMode, {
-    required bool enabled,
-  }) {
-    return SettingRow(
-      label: label,
-      trailing: Switch(
-        value: value,
-        // Installing a bundled mod needs the NTE pack's files.
-        onChanged: _nteLoaderBusy || !enabled
-            ? null
-            : (enable) => _runNteLoaderAction(action, enable: enable),
-      ),
-    );
-  }
-
-  Widget _buildNteLoaderButtons(bool installed, {required bool packUsable}) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        OutlinedButton(
-          // Removing and cleaning need no pack files, installing does.
-          onPressed: _nteLoaderBusy || !packUsable
-              ? null
-              : () => _runNteLoaderAction(_NteLoaderAction.install),
-          child: Text(installed ? 'Reinstall loader' : 'Install loader'),
-        ),
-        OutlinedButton(
-          onPressed: _nteLoaderBusy
-              ? null
-              : () => _runNteLoaderAction(_NteLoaderAction.uninstall),
-          child: const Text('Remove loader'),
-        ),
-        OutlinedButton(
-          onPressed: _nteLoaderBusy ? null : _confirmNteClean,
-          child: const Text('Clean game folder'),
-        ),
-      ],
-    );
-  }
-
   /// Collapsible group, so only the settings for the game being worked on are
   /// on screen at once.
   Widget _buildCollapsibleSection({
@@ -2506,4 +1236,3 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with TickerProv
 /// What the antivirus dialog was answered with.
 enum _DefenderChoice { add, remove }
 
-enum _NteLoaderAction { install, uninstall, clean, anticensor, hideUid }

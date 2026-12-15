@@ -1,7 +1,10 @@
+import 'package:flutter/widgets.dart';
+
 import '../../models/game_type.dart';
 import '../../services/config_service.dart';
 import '../game_module.dart';
 import 'deadlock_manager.dart';
+import 'deadlock_settings_page.dart';
 
 class DeadlockModule extends GameModule {
   const DeadlockModule();
@@ -11,6 +14,9 @@ class DeadlockModule extends GameModule {
 
   @override
   String get shortLabel => 'DL';
+
+  @override
+  Widget buildSettingsPage() => const DeadlockSettingsPage();
 
   @override
   String get displayName => 'Deadlock';

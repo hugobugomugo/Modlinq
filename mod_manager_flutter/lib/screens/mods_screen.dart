@@ -31,6 +31,7 @@ import '../services/config_service.dart';
 import '../services/ini_parser_service.dart';
 import '../games/deadlock/deadlock_manager.dart';
 import '../games/silver_palace/silver_palace_manager.dart';
+import '../games/silver_palace/silver_palace_module.dart';
 import '../services/nte_mod_manager.dart';
 import '../services/nte_mods_adapter.dart';
 import 'components/character_cards_list_widget.dart';
@@ -591,6 +592,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   Future<void> _toggleNteMod(ModInfo mod) async {
     final adapter = _nteAdapter;
     if (adapter == null) return;
+    if (!await _acceptAntiCheatRisk(adapter.gameType, !mod.isActive)) return;
 
     // Single mode is a library rule, not a 3DMigoto one: pak games used to
     // ignore it because this branch returns before the shared handling.
@@ -1453,6 +1455,41 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       oldName,
       newName,
     );
+  }
+
+  /// Asks once before the first Silver Palace mod goes on. Cancel aborts the
+  /// toggle and asks again next time.
+  Future<bool> _acceptAntiCheatRisk(GameType game, bool enabling) async {
+    final config = _cachedConfigService;
+    if (config == null) return false;
+    if (!needsAntiCheatNotice(game, enabling, config)) return true;
+
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Silver Palace ships AntiCheatExpert'),
+        content: const Text(
+          'Pak mods are widely used for this game, but the anti-cheat can '
+          'still flag them. Enabling mods is at your own risk.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Enable'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true) return false;
+
+    if (!await config.setNoticeShown(antiCheatNoticeId)) {
+      AppLog.warn('Could not remember the anti-cheat notice');
+    }
+    return true;
   }
 
   Future<void> _deleteMod(ModInfo mod) async {

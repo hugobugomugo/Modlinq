@@ -26,3 +26,13 @@ class SilverPalaceModule extends GameModule {
   bool isConfigured(ConfigService config) =>
       (config.gamePathOf(key) ?? '').isNotEmpty;
 }
+
+/// Remembered once the user accepted the anti-cheat warning.
+const String antiCheatNoticeId = 'sp_anticheat';
+
+/// Whether switching a mod on must first warn about AntiCheatExpert: only
+/// for Silver Palace, only when enabling, and only until accepted once.
+bool needsAntiCheatNotice(GameType game, bool enabling, ConfigService config) {
+  if (game != GameType.silverPalace || !enabling) return false;
+  return !config.noticeShown(antiCheatNoticeId);
+}

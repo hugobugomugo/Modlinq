@@ -44,6 +44,7 @@ class _NteLoaderSectionState extends ConsumerState<NteLoaderSection> {
   }
 
   Future<void> _load() async {
+    if (!mounted || _loaded) return;
     final config = await ref.read(configServiceProvider.future);
     if (!mounted) return;
     _loader = NteLoaderService.fromConfig(config);
@@ -53,6 +54,7 @@ class _NteLoaderSectionState extends ConsumerState<NteLoaderSection> {
 
   void _refresh() {
     if (!mounted) return;
+    if (!_loaded) return;
     final loader = _loader;
     setState(() {
       _status = loader?.status;
@@ -67,6 +69,7 @@ class _NteLoaderSectionState extends ConsumerState<NteLoaderSection> {
   /// inside the app, and it tells the user nothing at all.
   static String _friendlyError(Object error) {
     final text = '$error';
+    if (text.trim().isEmpty) return 'Unknown error';
     if (!text.contains('Unable to load asset')) return text;
 
     return 'A file Modlinq ships is missing, which almost always means '

@@ -289,6 +289,7 @@ class PersistModSettingsRow extends ConsumerWidget {
   const PersistModSettingsRow({super.key});
 
   Future<void> _set(BuildContext context, WidgetRef ref, bool value) async {
+    if (!context.mounted) return;
     final saved = await ref.read(persistModSettingsProvider.notifier).set(value);
     if (saved || !context.mounted) return;
     showSettingsError(context, StateError('could not save $_persistLabel'));

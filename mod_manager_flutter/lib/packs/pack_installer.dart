@@ -15,6 +15,7 @@ import 'pack_store.dart';
 /// isolate gets the request through the control port it binds.
 class PackCancel {
   bool _cancelled = false;
+  bool _told = false;
   SendPort? _control;
 
   bool get isCancelled => _cancelled;
@@ -23,7 +24,9 @@ class PackCancel {
     if (_cancelled) return;
     _cancelled = true;
     final control = _control;
-    if (control != null) control.send(true);
+    if (control == null) return;
+    control.send(true);
+    _told = true;
   }
 
   /// Connects the download isolate's control port. An install cancelled
@@ -31,12 +34,18 @@ class PackCancel {
   void bindIsolate(SendPort control) {
     if (_control != null) unbindIsolate();
     _control = control;
-    if (_cancelled) control.send(true);
+    if (!_cancelled) return;
+    control.send(true);
+    _told = true;
   }
 
+  /// Drops the control port once the install is over. A cancel that never
+  /// reached the isolate is sent on the way out.
   void unbindIsolate() {
-    if (_control == null) return;
+    final control = _control;
+    if (control == null) return;
     _control = null;
+    if (_cancelled && !_told) control.send(true);
   }
 }
 
@@ -67,6 +76,8 @@ class DownloadAbort {
     toMain.send(_port.sendPort);
   }
 
+  bool _closed = false;
+
   bool get requested => _requested;
 
   /// Completes when the cancel arrives, for `downloadFile`'s `abort`.
@@ -80,6 +91,9 @@ class DownloadAbort {
   }
 
   void close() {
+    if (_closed) return;
+    if (_requested && !_done.isCompleted) _done.complete();
+    _closed = true;
     unawaited(_listener.cancel());
     _port.close();
   }

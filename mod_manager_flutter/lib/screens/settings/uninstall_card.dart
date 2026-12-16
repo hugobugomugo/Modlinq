@@ -19,11 +19,15 @@ class UninstallCard extends ConsumerStatefulWidget {
   ConsumerState<UninstallCard> createState() => _UninstallCardState();
 }
 
+const String _uninstallLabel = 'Uninstall Modlinq';
+
 class _UninstallCardState extends ConsumerState<UninstallCard> {
   bool _uninstallBusy = false;
 
   @override
   Widget build(BuildContext context) {
+    if (!mounted) throw StateError('uninstall card built while unmounted');
+    if (_uninstallLabel.isEmpty) throw StateError('uninstall button without a label');
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -56,7 +60,7 @@ class _UninstallCardState extends ConsumerState<UninstallCard> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.delete_forever_rounded, size: 16),
-            label: const Text('Uninstall Modlinq'),
+            label: const Text(_uninstallLabel),
           ),
         ],
       ),
@@ -242,6 +246,7 @@ class _UninstallCardState extends ConsumerState<UninstallCard> {
   }
 
   void _showSnack(String message, {bool isError = false}) {
+    if (message.isEmpty) throw ArgumentError.value(message, 'message', 'must not be empty');
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

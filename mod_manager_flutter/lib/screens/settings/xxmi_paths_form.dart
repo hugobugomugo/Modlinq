@@ -48,6 +48,7 @@ class _XxmiPathsFormState extends ConsumerState<XxmiPathsForm> {
   }
 
   Future<void> _load() async {
+    if (!mounted || _loaded) return;
     final config = await ref.read(configServiceProvider.future);
     if (!mounted) return;
     setState(() {

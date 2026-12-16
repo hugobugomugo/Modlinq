@@ -33,6 +33,7 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
   }
 
   Future<void> _load() async {
+    if (!mounted || _loaded) return;
     final config = await ref.read(configServiceProvider.future);
     if (!mounted) return;
     setState(() {
@@ -114,6 +115,8 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
   }
 
   Widget _buildLanguageSelector(AppLocalizations loc, bool isDarkMode) {
+    if (!mounted) throw StateError('language row built while unmounted');
+    if (_selectedLanguage.isEmpty) throw StateError('no language selected');
     final languageItems = {
       'en': loc.t('language_names.en'),
     };
@@ -262,6 +265,8 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
   }
 
   Widget _buildVersionStatus(String status, Color color, bool isDarkMode) {
+    if (status.isEmpty) throw ArgumentError.value(status, 'status', 'must not be empty');
+    if (appVersion.isEmpty) throw StateError('no app version');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

@@ -94,6 +94,10 @@ class _DefenderExclusionsButtonState extends ConsumerState<DefenderExclusionsBut
     List<String> paths,
     List<String> missing,
   ) {
+    if (!mounted) throw StateError('antivirus dialog while unmounted');
+    if (paths.isEmpty || missing.length > paths.length) {
+      throw ArgumentError('${missing.length} missing of ${paths.length} exclusions');
+    }
     return showDialog<_DefenderChoice>(
       context: context,
       barrierDismissible: false,
@@ -142,6 +146,8 @@ class _DefenderExclusionsButtonState extends ConsumerState<DefenderExclusionsBut
   /// Why the exclusions are wanted, which folders they cover, and what the
   /// user gives up by adding them.
   Widget _buildDefenderExplanation(List<String> paths, List<String> missing) {
+    if (paths.isEmpty) throw ArgumentError.value(paths, 'paths', 'must not be empty');
+    if (missing.length > paths.length) throw ArgumentError.value(missing.length, 'missing');
     final alreadySet = paths.length - missing.length;
 
     return Column(
@@ -226,6 +232,7 @@ class _DefenderExclusionsButtonState extends ConsumerState<DefenderExclusionsBut
   }
 
   void _showSnack(String message, {bool isError = false}) {
+    if (message.isEmpty) throw ArgumentError.value(message, 'message', 'must not be empty');
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

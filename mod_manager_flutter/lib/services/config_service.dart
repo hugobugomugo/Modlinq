@@ -644,9 +644,12 @@ class ConfigService {
       _prefs.getBool(_perGame(_keyPersistModSettings, gameKey)) ?? true;
 
   Future<bool> setPersistModSettingsOf(String gameKey, bool value) async {
+    if (gameKey.isEmpty) throw ArgumentError.value(gameKey, 'gameKey', 'must not be empty');
     final key = _perGame(_keyPersistModSettings, gameKey);
     try {
-      return await _prefs.setBool(key, value);
+      final saved = await _prefs.setBool(key, value);
+      if (!saved) AppLog.warn('Could not save $key');
+      return saved;
     } catch (e) {
       AppLog.error('Could not save $key', error: e);
       return false;

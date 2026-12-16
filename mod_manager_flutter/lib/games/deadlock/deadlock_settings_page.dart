@@ -41,6 +41,7 @@ class _DeadlockSettingsPageState extends ConsumerState<DeadlockSettingsPage> {
   }
 
   Future<void> _load() async {
+    if (!mounted || _loaded) return;
     final config = await ref.read(configServiceProvider.future);
     if (!mounted) return;
     setState(() {
@@ -67,6 +68,7 @@ class _DeadlockSettingsPageState extends ConsumerState<DeadlockSettingsPage> {
   }
 
   Future<void> _browseLibrary() async {
+    if (!_loaded) return;
     final picked = await pickFolder();
     if (picked == null || !mounted) return;
     setState(() => _libraryPath.text = picked);

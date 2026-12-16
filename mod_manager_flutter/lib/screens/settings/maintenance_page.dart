@@ -82,7 +82,9 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
   /// what the window looked like. This is the part that turns that into a
   /// timestamped file.
   Widget _buildDiagnostics(bool isDarkMode) {
+    if (!mounted) throw StateError('diagnostics built while unmounted');
     final entries = AppLog.recent(limit: 200);
+    if (entries.length > 200) throw StateError('more log entries than asked for');
     final problems = entries
         .where((e) => e.level == LogLevel.warn || e.level == LogLevel.error)
         .length;
@@ -226,6 +228,7 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
   }
 
   Future<void> _copyDiagnostics() async {
+    if (!mounted) return;
     final header = [
       'Modlinq $appVersion',
       'platform: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
@@ -244,6 +247,10 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
   }
 
   Future<void> _openLogFolder() async {
+    if (AppLog.directoryPath.isEmpty) {
+      _showSnack('No log folder', isError: true);
+      return;
+    }
     final opened = await PlatformServiceFactory.getInstance()
         .openUrlInBrowser(AppLog.directoryPath);
 
@@ -254,6 +261,7 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
   }
 
   void _showSnack(String message, {bool isError = false}) {
+    if (message.isEmpty) throw ArgumentError.value(message, 'message', 'must not be empty');
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

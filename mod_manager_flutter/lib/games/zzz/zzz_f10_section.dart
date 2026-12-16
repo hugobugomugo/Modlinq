@@ -179,6 +179,7 @@ class _ZzzF10SectionState extends ConsumerState<ZzzF10Section> {
   void _showInstructions() {
     if (!mounted) return;
     final loc = context.loc;
+    if (loc.t('settings.dialogs.instructions_title').isEmpty) throw StateError('F10 instructions missing');
     unawaited(
       showDialog(
         context: context,

@@ -7,15 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_version.dart';
-import '../../packs/pack_contents.dart';
-import '../../packs/pack_installer.dart';
-import '../../packs/pack_store.dart';
 import '../../packs/packs_provider.dart';
 import '../../services/app_log.dart';
 import '../../services/defender_exclusions.dart';
 import '../../services/diagnostics_report.dart';
 import '../../services/platform_service_factory.dart';
-import '../../services/update_service.dart';
 import '../../utils/state_providers.dart';
 import 'defender_exclusions_button.dart';
 import 'settings_widgets.dart';
@@ -177,24 +173,18 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
     );
   }
 
-  /// Checks every installed game pack and reinstalls the damaged ones, one
-  /// at a time, so antivirus damage is fixed without a full reinstall.
+  /// Checks every installed game pack and repairs the damaged ones through
+  /// the Games panel's downloads, so antivirus damage is fixed without a
+  /// full reinstall and each repair can be cancelled there.
   Future<void> _checkAndRepairInstall() async {
+    if (!mounted) return;
+    if (_repairBusy) throw StateError('check files is already running');
     setState(() => _repairBusy = true);
     try {
-      final store = PackStore(PackStore.defaultRoot());
-      final installer = PackInstaller(
-        store: store,
-        installDir: UpdateService.installDir().path,
-        appVersion: appVersion,
-      );
-      final lines = <String>[];
+      final lines = await ref.read(packsProvider.notifier).checkFiles();
       var failed = false;
-      for (final key in packKeys) {
-        if (!Directory(store.dirOf(key)).existsSync()) continue;
-        final line = await _checkAndRepairPack(store, installer, key);
+      for (final line in lines) {
         failed = failed || line.contains('failed');
-        lines.add(line);
       }
 
       AppLog.info('Pack check', details: lines.join('\n'));
@@ -208,26 +198,6 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
       if (mounted) _showSnack('$e', isError: true);
     } finally {
       if (mounted) setState(() => _repairBusy = false);
-    }
-  }
-
-  /// One line for one pack: its state, or what the repair did.
-  static Future<String> _checkAndRepairPack(
-    PackStore store,
-    PackInstaller installer,
-    String key,
-  ) async {
-    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
-    final status = await store.verify(key, appVersion);
-    if (status.state != PackState.damaged) return '$key ${status.state.name}';
-
-    AppLog.warn('Pack $key damaged', details: status.detail);
-    try {
-      final repaired = await installer.install(key);
-      return '$key repaired ${repaired.state.name}';
-    } catch (e) {
-      AppLog.error('Pack repair failed for $key', error: e);
-      return '$key repair failed: $e';
     }
   }
 

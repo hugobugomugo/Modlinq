@@ -166,6 +166,47 @@ void main() {
     expect(state.jobs.containsKey('nte'), isFalse);
   });
 
+  /// Leaves an unreadable manifest in [key]'s pack folder.
+  void damage(String key) {
+    File(p.join(store.dirOf(key), 'manifest.json'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('{}');
+  }
+
+  test('check files repairs a damaged pack through the download job', () async {
+    final (container, packs) = open(_ScriptedPacks(config: config, store: store));
+    damage('nte');
+
+    final lines = await container.read(packsProvider.notifier).checkFiles();
+
+    expect(packs.fetched, ['nte']);
+    expect(lines, contains('nte repaired ok'));
+    expect(container.read(packsProvider).jobs['nte']?.running, isFalse);
+    expect(container.read(packsProvider).jobs['nte']?.error, isNull);
+  });
+
+  test('check files leaves a running download alone and reports it busy', () async {
+    final gate = Completer<void>();
+    final (container, packs) = open(_ScriptedPacks(config: config, store: store, gate: gate));
+    final notifier = container.read(packsProvider.notifier);
+    damage('nte');
+
+    final run = notifier.install('nte');
+    for (var i = 0; i < 100; i++) {
+      if (container.read(packsProvider).jobs['nte']?.running ?? false) break;
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(container.read(packsProvider).jobs['nte']?.running, isTrue);
+
+    final lines = await notifier.checkFiles();
+
+    expect(lines, contains('nte busy'));
+    expect(packs.fetched, ['nte']);
+    gate.complete();
+    await run;
+    expect(packs.fetched, ['nte']);
+  });
+
   test('cancel without a running download changes nothing', () async {
     final (container, _) = open(_ScriptedPacks(config: config, store: store));
     final before = container.read(packsProvider);

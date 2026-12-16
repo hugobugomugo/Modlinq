@@ -243,6 +243,50 @@ class PacksNotifier extends Notifier<PacksState> {
     }
   }
 
+  /// Checks every installed game's pack and repairs a damaged one with the
+  /// same download the Games panel runs, so it shows there and can be
+  /// cancelled. A game whose download is already running is left alone
+  /// and reported busy. One line per game.
+  Future<List<String>> checkFiles() async {
+    if (!ref.mounted) throw StateError('packs state is gone');
+    final installed = GameRegistry.installed(await loadConfig());
+    if (installed.length > packKeys.length) throw StateError('more games installed than exist');
+
+    final lines = <String>[];
+    for (final module in installed) {
+      lines.add(await _checkAndRepair(module.key));
+    }
+    return lines;
+  }
+
+  /// One line for [key]: its state, or what the repair did.
+  Future<String> _checkAndRepair(String key) async {
+    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
+    if (!ref.mounted) return '$key not checked';
+    if (_running(key)) return '$key busy';
+    final status = await _verifyQuietly(key);
+    if (status.state != PackState.damaged) return '$key ${status.state.name}';
+
+    AppLog.warn('Pack $key damaged', details: status.detail);
+    // The Games panel may have started it while the check ran.
+    if (!ref.mounted) return '$key not repaired';
+    if (_running(key)) return '$key busy';
+    await _fetch(key, addToInstalled: false);
+    if (!ref.mounted) return '$key not repaired';
+
+    final job = state.jobs[key];
+    if (job == null) return '$key repair cancelled';
+    final error = job.error;
+    if (error != null) return '$key repair failed: $error';
+    return '$key repaired ${state.statuses[key]?.state.name ?? 'gone'}';
+  }
+
+  bool _running(String key) {
+    if (!packKeys.contains(key)) throw ArgumentError.value(key, 'key');
+    if (state.jobs.length > packKeys.length) throw StateError('more pack jobs than packs');
+    return state.jobs[key]?.running ?? false;
+  }
+
   /// Checks every installed game's pack again, e.g. after a removal.
   Future<void> refresh() async {
     try {

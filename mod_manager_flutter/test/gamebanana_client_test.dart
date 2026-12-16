@@ -478,4 +478,43 @@ void main() {
       expect(await client.files(1), isEmpty);
     });
   });
+
+  group('files', () {
+    Map<String, dynamic> file(int id, String name) => {
+          '_idRow': id,
+          '_sFile': name,
+          '_nFilesize': 1835831,
+          '_sDownloadUrl': 'https://gamebanana.com/dl/$id',
+          '_sMd5Checksum': '71371a5d36b8ad52402b5d23f44e68a9',
+          '_sAnalysisResult': 'ok',
+          '_sAvResult': 'clean',
+        };
+
+    test('falls back to archived files when a mod has no current one', () async {
+      final client = GameBananaClient(
+        client: MockClient((_) async => http.Response(
+              jsonEncode({'_aArchivedFiles': [file(1888753, 'zankou_autumn_vignette.zip')]}),
+              200,
+            )),
+      );
+
+      final files = await client.files(740384);
+      expect(files.map((f) => f.name), ['zankou_autumn_vignette.zip']);
+    });
+
+    test('prefers current files over archived ones', () async {
+      final client = GameBananaClient(
+        client: MockClient((_) async => http.Response(
+              jsonEncode({
+                '_aFiles': [file(2, 'new.zip')],
+                '_aArchivedFiles': [file(1, 'old.zip')],
+              }),
+              200,
+            )),
+      );
+
+      final files = await client.files(1);
+      expect(files.map((f) => f.name), ['new.zip']);
+    });
+  });
 }

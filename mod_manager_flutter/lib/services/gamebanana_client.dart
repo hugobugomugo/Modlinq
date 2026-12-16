@@ -354,15 +354,31 @@ class GameBananaClient {
   };
 
   /// Files attached to a mod, newest first as GameBanana returns them.
+  ///
+  /// A mod whose author archived every upload lists them only under
+  /// `_aArchivedFiles`; they stay downloadable, so they are used when there is
+  /// no current file.
   Future<List<GameBananaFile>> files(int modId) async {
-    final json = await _get(Uri.parse('$base/Mod/$modId/DownloadPage'));
-    final files = (json['_aFiles'] as List?) ?? const [];
+    if (modId <= 0) throw ArgumentError.value(modId, 'modId', 'must be positive');
 
-    return files
-        .cast<Map<String, dynamic>>()
-        .map(GameBananaFile.fromJson)
-        .toList();
+    final json = await _get(Uri.parse('$base/Mod/$modId/DownloadPage'));
+    final current = json['_aFiles'];
+    final archived = json['_aArchivedFiles'];
+    final raw = current is List && current.isNotEmpty
+        ? current
+        : (archived is List ? archived : const <Object?>[]);
+    if (raw.length > _maxFiles) {
+      throw StateError('mod $modId lists ${raw.length} files');
+    }
+
+    final files = <GameBananaFile>[];
+    for (final entry in raw) {
+      if (entry is Map<String, dynamic>) files.add(GameBananaFile.fromJson(entry));
+    }
+    return files;
   }
+
+  static const _maxFiles = 256;
 
   /// Pages by the size the server reports, not the one asked for: search
   /// serves 15 no matter what `_nPerpage` says, and trusting the request ended

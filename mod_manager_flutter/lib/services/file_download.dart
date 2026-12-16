@@ -109,15 +109,7 @@ Future<void> _download(
     await Future.wait(eagerError: true, [
       _fill(client, node, first, 0, min(part, total), writeAt, count),
       for (var start = part; start < total; start += part)
-        _fill(
-          client,
-          node,
-          null,
-          start,
-          min(start + part, total),
-          writeAt,
-          count,
-        ),
+        _fill(client, node, null, start, min(start + part, total), writeAt, count),
     ]);
   } finally {
     await writes.catchError((_) {});

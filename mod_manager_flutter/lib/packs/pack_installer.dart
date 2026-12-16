@@ -54,17 +54,23 @@ class PackCancelled implements Exception {
 /// to [toMain] and remembers a `true` arriving on it.
 class DownloadAbort {
   final ReceivePort _port = ReceivePort();
+  final Completer<void> _done = Completer<void>();
   late final StreamSubscription<Object?> _listener;
   bool _requested = false;
 
   DownloadAbort(SendPort toMain) {
     _listener = _port.listen((message) {
-      if (message == true) _requested = true;
+      if (message != true) return;
+      _requested = true;
+      if (!_done.isCompleted) _done.complete();
     });
     toMain.send(_port.sendPort);
   }
 
   bool get requested => _requested;
+
+  /// Completes when the cancel arrives, for `downloadFile`'s `abort`.
+  Future<void> get done => _done.future;
 
   /// Throws an [Error], not an [Exception], so the download's reconnect
   /// handling lets it through.
@@ -215,7 +221,7 @@ class PackInstaller {
       try {
         // One message per whole percent, so a covered window is not flooded.
         var percent = -1;
-        await downloadFile(url, path, (value) {
+        await downloadFile(url, path, abort: abort.done, (value) {
           abort.throwIfRequested();
           final now = (value * 100).floor();
           if (now == percent) return;

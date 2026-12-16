@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -183,6 +184,36 @@ void main() {
       );
     },
   );
+
+  test('an abort during a stall ends the download at once and leaves no file', () async {
+    final hold = Completer<void>();
+    addTearDown(() {
+      if (!hold.isCompleted) hold.complete();
+    });
+    final server = await serve(
+      100000,
+      custom: (request, _) async {
+        request.response
+          ..statusCode = HttpStatus.partialContent
+          ..headers.set(HttpHeaders.contentRangeHeader, 'bytes 0-99999/100000')
+          ..add(List.filled(1000, 1));
+        await request.response.flush();
+        await hold.future;
+        return true;
+      },
+    );
+    final abort = Completer<void>();
+    final clock = Stopwatch()..start();
+    final _ = Future<void>.delayed(const Duration(milliseconds: 300), abort.complete);
+
+    await expectLater(
+      downloadFile(server.url, target, (_) {}, minSegmented: 1024 * 1024, abort: abort.future),
+      throwsA(anything),
+    );
+
+    expect(clock.elapsed, lessThan(const Duration(milliseconds: 1500)));
+    expect(File(target).existsSync(), isFalse);
+  });
 
   test('a missing file is an error', () async {
     final server = await serve(

@@ -22,14 +22,52 @@ const int _maxReconnects = 3;
 /// isolate shares its thread with GTK, and while the window is covered every
 /// frame waits about a second for the compositor: a download there moved one
 /// 8 KB chunk per frame. [onProgress] gets 0..1 when the size is known.
+///
+/// Completing [abort] ends the download at once, a stalled connection too,
+/// deletes what was written and throws a [StateError].
 Future<void> downloadFile(
   String url,
   String path,
   void Function(double progress) onProgress, {
   int segments = downloadSegments,
   int minSegmented = minSegmentedSize,
+  Future<void>? abort,
 }) async {
+  if (url.isEmpty) throw ArgumentError.value(url, 'url', 'must not be empty');
+  if (path.isEmpty) throw ArgumentError.value(path, 'path', 'must not be empty');
   final client = HttpClient()..userAgent = 'modlinq-marketplace';
+  var aborted = false;
+  // Closing the client drops every connection, so a stalled one does not
+  // wait for its next chunk or for stallTimeout.
+  abort
+      ?.whenComplete(() {
+        aborted = true;
+        client.close(force: true);
+      })
+      .ignore();
+  try {
+    await _download(client, url, path, onProgress, segments, minSegmented);
+    if (aborted) throw StateError('download aborted');
+  } on Object {
+    if (!aborted) rethrow;
+    await _deleteQuietly(path);
+    throw StateError('download aborted');
+  } finally {
+    client.close(force: true);
+  }
+}
+
+/// [downloadFile]'s work on a [client] the caller closes.
+Future<void> _download(
+  HttpClient client,
+  String url,
+  String path,
+  void Function(double progress) onProgress,
+  int segments,
+  int minSegmented,
+) async {
+  if (segments < 1) throw ArgumentError.value(segments, 'segments');
+  if (minSegmented < 0) throw ArgumentError.value(minSegmented, 'minSegmented');
   final file = await File(path).open(mode: FileMode.write);
 
   // A RandomAccessFile takes one operation at a time and has one position,
@@ -84,7 +122,16 @@ Future<void> downloadFile(
   } finally {
     await writes.catchError((_) {});
     await file.close();
-    client.close(force: true);
+  }
+}
+
+Future<void> _deleteQuietly(String path) async {
+  if (path.isEmpty) throw ArgumentError.value(path, 'path');
+  if (!await File(path).exists()) return;
+  try {
+    final _ = await File(path).delete();
+  } on FileSystemException {
+    // The caller's own cleanup or the next start sweeps it.
   }
 }
 

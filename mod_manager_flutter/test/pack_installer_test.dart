@@ -36,6 +36,17 @@ Future<int> _pollAbort(SendPort toMain) => Isolate.run(() async {
   return 10000;
 });
 
+/// Waits on a [DownloadAbort]'s done future, the way downloadFile does.
+Future<bool> _awaitAbort(SendPort toMain) => Isolate.run(() async {
+  final abort = DownloadAbort(toMain);
+  try {
+    await abort.done.timeout(const Duration(seconds: 5));
+    return abort.requested;
+  } finally {
+    abort.close();
+  }
+});
+
 void main() {
   late Directory tmp;
   late String installDir;
@@ -164,6 +175,23 @@ void main() {
 
     await expectLater(_pollAbort(port.sendPort), throwsA(isA<StateError>()));
     expect(cancel.isCancelled, isTrue);
+  });
+
+  test('cancel completes the abort a stalled download waits on', () async {
+    final cancel = PackCancel();
+    final port = ReceivePort();
+    final sub = port.listen((message) {
+      if (message is SendPort) {
+        cancel.bindIsolate(message);
+        cancel.cancel();
+      }
+    });
+    addTearDown(() async {
+      await sub.cancel();
+      port.close();
+    });
+
+    expect(await _awaitAbort(port.sendPort), isTrue);
   });
 
   test('a cancelled install names its pack', () {

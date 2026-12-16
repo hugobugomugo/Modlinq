@@ -184,6 +184,54 @@ void main() {
     expect(inRow('deadlock', 'Retry'), findsOneWidget);
   });
 
+  testWidgets('a long failure wraps to three lines with the full text on hover', (tester) async {
+    final error = 'no release v9.9.9: ${'x' * 300}';
+    final detail = 'changed ${'a/' * 150}b.vpk';
+    await pumpPanel(
+      tester,
+      PacksState(
+        ready: true,
+        statuses: {'deadlock': PackStatus(PackState.damaged, detail)},
+        jobs: {'deadlock': PackJob(error: error)},
+      ),
+    );
+
+    final failed = tester.widget<Text>(inRow('deadlock', 'Failed: $error'));
+    expect(failed.maxLines, 3);
+    expect(find.byTooltip('Failed: $error'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a damaged pack shows its detail on up to three lines', (tester) async {
+    final detail = 'changed ${'a/' * 150}b.vpk';
+    await pumpPanel(
+      tester,
+      PacksState(ready: true, statuses: {'sp': PackStatus(PackState.damaged, detail)}),
+    );
+
+    expect(tester.widget<Text>(inRow('sp', detail)).maxLines, 3);
+    expect(tester.widget<Text>(inRow('sp', 'Damaged')).maxLines, 3);
+    expect(find.byTooltip(detail), findsOneWidget);
+  });
+
+  testWidgets('each action button names its game for screen readers', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpPanel(
+      tester,
+      const PacksState(
+        ready: true,
+        statuses: {'sp': PackStatus(PackState.damaged, 'missing a.png')},
+        jobs: {'nte': PackJob(running: true, progress: 0.5)},
+      ),
+    );
+
+    expect(find.bySemanticsLabel('Install Wuthering Waves'), findsOneWidget);
+    expect(find.bySemanticsLabel('Cancel Neverness to Everness'), findsOneWidget);
+    expect(find.bySemanticsLabel('Repair Silver Palace'), findsOneWidget);
+    expect(find.bySemanticsLabel('Remove… Silver Palace'), findsOneWidget);
+    semantics.dispose();
+  });
+
   test('the bar is full only when every file matches', () {
     expect(PackHealthBar.filledFor(1.0, 10), 10);
     expect(PackHealthBar.filledFor(0.99, 10), 9);

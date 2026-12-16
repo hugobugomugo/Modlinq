@@ -105,32 +105,7 @@ class _GameRow extends ConsumerWidget {
             width: 40,
             child: Text(module.shortLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
           ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  module.displayName,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (text.state != null)
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(text.state!, style: muted, overflow: TextOverflow.ellipsis),
-                      ),
-                      if (text.detail != null) ...[
-                        const SizedBox(width: 12),
-                        Flexible(
-                          child: Text(text.detail!, style: muted, overflow: TextOverflow.ellipsis),
-                        ),
-                      ],
-                    ],
-                  ),
-              ],
-            ),
-          ),
+          Expanded(child: _texts(text, muted)),
           if (size != null || bar != null) ...[
             const SizedBox(width: 12),
             Column(
@@ -149,6 +124,45 @@ class _GameRow extends ConsumerWidget {
     );
   }
 
+  /// The game's name over its state and damage detail.
+  Widget _texts(_RowText text, TextStyle muted) {
+    if (module.displayName.isEmpty) throw StateError('${module.key} has no name');
+    if (text.state == null && text.detail != null) throw StateError('detail without a state');
+    final state = text.state;
+    final detail = text.detail;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          module.displayName,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (state != null)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Flexible(child: _stateText(state, muted)),
+              if (detail != null) ...[
+                const SizedBox(width: 12),
+                Flexible(child: _stateText(detail, muted)),
+              ],
+            ],
+          ),
+      ],
+    );
+  }
+
+  /// Up to three lines, the whole text on hover.
+  static Widget _stateText(String text, TextStyle style) {
+    if (text.isEmpty) throw ArgumentError.value(text, 'text', 'must not be empty');
+    if (style.fontSize == null) throw ArgumentError.value(style, 'style', 'needs a font size');
+    return Tooltip(
+      message: text,
+      child: Text(text, style: style, maxLines: 3, overflow: TextOverflow.ellipsis),
+    );
+  }
+
   /// Download progress while a job runs, pack health once installed.
   static Widget? _bar(PackStatus? status, PackJob? job) {
     if (job != null && job.running) {
@@ -161,16 +175,17 @@ class _GameRow extends ConsumerWidget {
 
   List<Widget> _actions(BuildContext context, WidgetRef ref, PackStatus? status, PackJob? job) {
     if (!packKeys.contains(module.key)) throw StateError('no pack for ${module.key}');
-    if (job != null && job.running) return [_button('Cancel', () => _cancel(ref))];
+    final game = module.displayName;
+    if (job != null && job.running) return [_button('Cancel', game, () => _cancel(ref))];
     final installed = status != null;
-    if (!installed) return [_button('Install', () => _install(ref))];
+    if (!installed) return [_button('Install', game, () => _install(ref))];
 
     final fix = job?.error != null
         ? 'Retry'
         : (status.usable ? null : 'Repair');
     return [
-      if (fix != null) ...[_button(fix, () => _install(ref)), const SizedBox(width: 8)],
-      _button('Remove…', () => unawaited(RemoveGameDialog.run(context, module))),
+      if (fix != null) ...[_button(fix, game, () => _install(ref)), const SizedBox(width: 8)],
+      _button('Remove…', game, () => unawaited(RemoveGameDialog.run(context, module))),
     ];
   }
 
@@ -186,8 +201,14 @@ class _GameRow extends ConsumerWidget {
     unawaited(notifier.cancel(module.key));
   }
 
-  static Widget _button(String label, VoidCallback onPressed) {
+  /// [game] goes into what a screen reader says, so five Install buttons
+  /// are told apart.
+  static Widget _button(String label, String game, VoidCallback onPressed) {
     if (label.isEmpty) throw ArgumentError.value(label, 'label');
-    return OutlinedButton(onPressed: onPressed, child: Text(label));
+    if (game.isEmpty) throw ArgumentError.value(game, 'game');
+    return OutlinedButton(
+      onPressed: onPressed,
+      child: Text(label, semanticsLabel: '$label $game'),
+    );
   }
 }

@@ -101,6 +101,19 @@ void main() {
     expect(scan.problem, startsWith('changed '));
   });
 
+  test('a folder past the entry cap counts as unexpected, not as full health', () {
+    final manifest = buildManifestSync(dir, 'nte', '9.9.9');
+    final junk = Directory(p.join(dir, 'junk'))..createSync();
+    for (var i = 0; i < maxPackFiles * 2 + 1; i++) {
+      Directory(p.join(junk.path, '$i')).createSync();
+    }
+
+    final scan = scanDirSync(dir, manifest);
+
+    expect(scan.counts.unexpected, greaterThanOrEqualTo(1));
+    expect(scan.problem, startsWith('more than '));
+  });
+
   test('decode refuses malformed manifests', () {
     expect(() => PackManifest.decode('{"key":1}'), throwsFormatException);
     expect(() => PackManifest.decode('not json'), throwsFormatException);

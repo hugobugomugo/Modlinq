@@ -219,7 +219,9 @@ String? _fileProblem(String dir, PackFile file) {
   try {
     entries = _listBounded(dir);
   } on StateError catch (e) {
-    return (unexpected: 0, problem: e.message);
+    // Past the cap at most half the entries can be listed files, so the
+    // rest are extra: count the cap, never a full bar.
+    return (unexpected: _maxPackEntries, problem: e.message);
   }
   var unexpected = 0;
   String? problem;
@@ -235,13 +237,22 @@ String? _fileProblem(String dir, PackFile file) {
   return (unexpected: unexpected, problem: problem);
 }
 
+/// Every entry under [dir], links not followed, one folder at a time:
+/// throws a [StateError] as soon as there are more than [_maxPackEntries].
 List<FileSystemEntity> _listBounded(String dir) {
   final root = Directory(dir);
   if (!root.existsSync()) throw StateError('no folder $dir');
 
-  final entries = root.listSync(recursive: true, followLinks: false);
-  if (entries.length > _maxPackEntries) {
-    throw StateError('more than $_maxPackEntries entries in $dir');
+  final entries = <FileSystemEntity>[];
+  final folders = <Directory>[root];
+  for (var next = 0; next < folders.length && next <= _maxPackEntries; next++) {
+    for (final entity in folders[next].listSync(followLinks: false)) {
+      if (entries.length >= _maxPackEntries) {
+        throw StateError('more than $_maxPackEntries entries in $dir');
+      }
+      entries.add(entity);
+      if (entity is Directory) folders.add(entity);
+    }
   }
   return entries;
 }

@@ -104,6 +104,7 @@ void main() {
     });
     final prefs = await tester.runAsync(SharedPreferences.getInstance);
     final config = ConfigService(prefs!, configDirectory: tmp.path);
+    expect(await tester.runAsync(() => config.setModHidden('zzz', 'Ellen Joe', true)), isTrue);
     final packs = _FakePacks(_installed(['zzz', 'ww', 'nte', 'deadlock', 'sp']));
 
     Future<void> settle() async {
@@ -192,6 +193,41 @@ void main() {
       find.descendant(of: onPage('zzz', 'persist_mod_settings_zzz'), matching: find.text('Turned off in General')),
       findsOneWidget,
     );
+
+    // 6. Language shows the saved one and offers exactly the supported ones.
+    final container = ProviderScope.containerOf(tester.element(find.byType(SettingsScreen)));
+    await open('general');
+    final language = tester.widget<DropdownButton<String>>(
+      find.descendant(of: onPage('general', 'language'), matching: find.byType(DropdownButton<String>)),
+    );
+    expect(language.value, config.language);
+    expect([for (final item in language.items!) item.value], ConfigService.supportedLanguages);
+
+    // 7. Dark mode flips the app theme.
+    final darkBefore = container.read(isDarkModeProvider);
+    final dark = find.descendant(of: onPage('general', 'dark_mode'), matching: find.byType(Switch));
+    await tester.ensureVisible(dark);
+    await tester.tap(dark);
+    await settle();
+    expect(container.read(isDarkModeProvider), !darkBefore);
+
+    // 8. Auto-F10 turns the reload on.
+    await open('zzz');
+    expect(container.read(autoF10ReloadProvider), isFalse);
+    final f10 = find.descendant(of: onPage('zzz', 'auto_f10'), matching: find.byType(Switch));
+    await tester.ensureVisible(f10);
+    await tester.tap(f10);
+    await settle();
+    expect(container.read(autoF10ReloadProvider), isTrue);
+
+    // 9. Unhiding a mod drops it from the game's hidden list.
+    expect(config.hiddenMods('zzz'), ['Ellen Joe']);
+    final chip = find.descendant(of: onPage('zzz', 'hidden_mods'), matching: find.text('Ellen Joe'));
+    await tester.ensureVisible(chip);
+    await tester.tap(chip);
+    await settle();
+    expect(config.hiddenMods('zzz'), isEmpty);
+    expect(chip, findsNothing);
 
     // 3. The open game's page goes away with its game.
     await open('sp');

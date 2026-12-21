@@ -85,15 +85,17 @@ Future<void> _download(
 ) async {
   if (segments < 1) throw ArgumentError.value(segments, 'segments');
   if (minSegmented < 0) throw ArgumentError.value(minSegmented, 'minSegmented');
-  final file = await File(path).open(mode: FileMode.write);
+  RandomAccessFile? file;
 
   // A RandomAccessFile takes one operation at a time and has one position,
   // so the connections queue their writes here.
   var writes = Future<void>.value();
   Future<void> writeAt(int position, List<int> bytes) =>
       writes = writes.then((_) async {
-        await file.setPosition(position);
-        await file.writeFrom(bytes);
+        final open = file;
+        if (open == null) throw StateError('output file is not open');
+        await open.setPosition(position);
+        await open.writeFrom(bytes);
       });
 
   var received = 0;
@@ -115,12 +117,14 @@ Future<void> _download(
     if (first.statusCode == HttpStatus.ok) {
       total = first.contentLength;
       _checkSize(total, maxBytes, uri);
+      file = await File(path).open(mode: FileMode.write);
       await _fill(client, null, first, 0, null, writeAt, count);
       return;
     }
 
     total = _totalOf(first);
     _checkSize(total, maxBytes, uri);
+    file = await File(path).open(mode: FileMode.write);
     // The other ranges go to the cache node the redirects ended on, so every
     // part comes from the same copy of the file.
     final node = first.redirects.isEmpty
@@ -135,13 +139,17 @@ Future<void> _download(
     ]);
   } finally {
     await writes.catchError((_) {});
-    await file.close();
+    await file?.close();
   }
 }
 
 /// Refuses a size the server announced that is above [maxBytes]. A size of
 /// zero or less means the server did not announce one.
 void _checkSize(int size, int? maxBytes, Uri uri) {
+  if (maxBytes != null && maxBytes <= 0) {
+    throw ArgumentError.value(maxBytes, 'maxBytes', 'must be positive');
+  }
+  if (uri.host.isEmpty) throw ArgumentError.value(uri, 'uri', 'needs a host');
   if (maxBytes != null && size > maxBytes) {
     throw HttpException('Download is larger than $maxBytes bytes', uri: uri);
   }

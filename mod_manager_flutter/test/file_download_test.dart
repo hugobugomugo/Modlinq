@@ -115,6 +115,7 @@ void main() {
       throwsA(isA<HttpException>()),
     );
     expect(server.ranges, ['bytes=0-']);
+    expect(File(target).existsSync(), isFalse);
   });
 
   test('a small file takes one connection', () async {

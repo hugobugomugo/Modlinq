@@ -12,14 +12,23 @@ final RegExp _hexPattern = RegExp(r'^[0-9a-f]{64}$');
 /// Pure dart:io, so it runs inside `Isolate.run`. The bytes land in
 /// `<target>.part` first. Every failure deletes that file, leaves no
 /// [target] and throws a [StateError].
+/// https with a host, or plain http only to 127.0.0.1 with a port. Never a
+/// user-info part, which could move the real host behind an `@`.
+bool _allowedUrl(String url) {
+  if (url.isEmpty) throw ArgumentError.value(url, 'url');
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.userInfo.isNotEmpty || uri.host.isEmpty) return false;
+  if (uri.scheme == 'https') return true;
+  return uri.scheme == 'http' && uri.host == '127.0.0.1' && uri.hasPort;
+}
+
 Future<void> downloadVerified({
   required String url,
   required String target,
   required String sha256,
   required int maxBytes,
 }) async {
-  final local = url.startsWith('http://127.0.0.1:');
-  if (!url.startsWith('https://') && !local) {
+  if (!_allowedUrl(url)) {
     throw ArgumentError.value(url, 'url', 'must be https');
   }
   if (!_hexPattern.hasMatch(sha256)) {

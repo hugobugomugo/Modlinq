@@ -156,6 +156,16 @@ void main() {
       ),
       throwsArgumentError,
     );
+    for (final bad in [
+      'http://127.0.0.1:80@evil.com/x',
+      'https://user@raw.githubusercontent.com/x',
+    ]) {
+      expect(
+        () =>
+            downloadVerified(url: bad, target: target, sha256: h, maxBytes: 1),
+        throwsArgumentError,
+      );
+    }
     expect(
       () =>
           downloadVerified(url: u, target: target, sha256: 'abc', maxBytes: 1),

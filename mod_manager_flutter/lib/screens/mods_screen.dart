@@ -41,6 +41,7 @@ import '../services/nte_mods_adapter.dart';
 import 'components/character_cards_list_widget.dart';
 import 'components/mod_card_widget.dart';
 import 'components/mod_cover_image.dart';
+import 'components/mod_notes_dialog.dart';
 
 /// The mod grid: six fixed columns with 16px gutters. Named because the row
 /// height is derived from them at layout time.
@@ -1478,6 +1479,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   /// Read straight from the config because it is already in memory, which
   /// lets the context menu decide synchronously whether to offer the item.
   Uri? _storePageFor(ModInfo mod) {
+    final id = _marketplaceIdFor(mod);
+    return id == null ? null : Uri.parse('https://gamebanana.com/mods/$id');
+  }
+
+  /// The GameBanana id [mod] was installed from, or null.
+  int? _marketplaceIdFor(ModInfo mod) {
     final config = _cachedConfigService;
     if (config == null) return null;
 
@@ -1486,12 +1493,33 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     );
 
     for (final entry in installs.entries) {
-      if (entry.value == mod.id) {
-        return Uri.parse('https://gamebanana.com/mods/${entry.key}');
-      }
+      if (entry.value != mod.id) continue;
+      final id = int.tryParse(entry.key);
+      if (id != null && id > 0) return id;
     }
 
     return null;
+  }
+
+  /// Opens the readme files of a pak mod, plus its GameBanana description
+  /// when it came from the marketplace.
+  void _showNotesDialog(ModInfo mod) {
+    final notes = mod.notes;
+    final dirPath = _nteAdapter?.manager.library.findMod(mod.id)?.dirPath;
+    if (notes == null || notes.isEmpty || dirPath == null) {
+      _showSnack('The text files of this mod are gone', isError: true);
+      return;
+    }
+
+    unawaited(showDialog<void>(
+      context: context,
+      builder: (_) => ModNotesDialog(
+        modName: mod.name,
+        dirPath: dirPath,
+        notePaths: notes,
+        marketplaceId: _marketplaceIdFor(mod),
+      ),
+    ));
   }
 
   Future<void> _openStorePage(Uri page) async {
@@ -2119,6 +2147,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   ) async {
     final storePage = _storePageFor(mod);
     final keybindCount = mod.keybinds?.length ?? 0;
+    final hasNotes = mod.notes?.isNotEmpty ?? false;
 
     final picked = await showMenu<String>(
       context: context,
@@ -2149,6 +2178,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
             Icons.keyboard_outlined,
             'Keybinds ($keybindCount)',
           ),
+        if (hasNotes)
+          _contextMenuItem('notes', Icons.description_outlined, 'Keys & notes'),
         _contextMenuItem(
           'favorite',
           mod.isFavorite ? Icons.star : Icons.star_border,
@@ -2200,6 +2231,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         await _removeModImage(mod);
       case 'keybinds':
         _showKeybindsDialog(mod);
+      case 'notes':
+        _showNotesDialog(mod);
       case 'favorite':
         await _toggleFavorite(mod);
       case 'store':

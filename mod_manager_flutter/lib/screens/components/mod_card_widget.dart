@@ -154,6 +154,7 @@ class _ModCardWidgetState extends State<ModCardWidget> {
 
   Widget _buildCornerActions() {
     final keybinds = widget.mod.keybinds;
+    final notes = widget.mod.notes;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -161,6 +162,11 @@ class _ModCardWidgetState extends State<ModCardWidget> {
           Padding(
             padding: const EdgeInsets.only(right: 6),
             child: _buildKeybindCount(keybinds.length),
+          ),
+        if (notes != null && notes.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: _buildNotesBadge(),
           ),
         _buildFavoriteButton(),
       ],
@@ -240,6 +246,32 @@ class _ModCardWidgetState extends State<ModCardWidget> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Marks a pak mod that ships readme files, where its keys are written.
+  Widget _buildNotesBadge() {
+    return Tooltip(
+      message: 'Keys & notes in the right-click menu',
+      child: Semantics(
+        label: 'Has keys and notes',
+        child: Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0F172A),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: const Color(0xFFFBBF24).withValues(alpha: 0.3),
+              width: 1.5,
+            ),
+          ),
+          child: const Icon(
+            Icons.description_outlined,
+            size: 14,
+            color: Color(0xFFFBBF24),
+          ),
+        ),
       ),
     );
   }

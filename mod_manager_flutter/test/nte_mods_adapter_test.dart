@@ -127,6 +127,29 @@ void main() {
     });
   });
 
+  group('keys and notes', () {
+    test('a mod carries the text files found while listing it', () {
+      final adapter = adapterFor(GameType.nte, [
+        NteMod(
+          name: 'hat',
+          dirPath: '/lib/hat',
+          files: const [
+            '/lib/hat/hat.pak',
+            '/lib/hat/shortcut_key.txt',
+            '/lib/hat/docs/README.md',
+            '/lib/hat/docs/deep/ignored.txt',
+          ],
+        ),
+        NteMod(name: 'plain', dirPath: '/lib/plain', files: const ['/lib/plain/p.pak']),
+      ]);
+
+      final mods = {for (final mod in adapter.listMods()) mod.id: mod};
+
+      expect(mods['hat']!.notes, ['shortcut_key.txt', 'docs/README.md']);
+      expect(mods['plain']!.notes, isNull);
+    });
+  });
+
   group('single mode', () {
     // A hero wears one skin at a time. Pak games ignored this rule entirely:
     // two Graves skins could be enabled at once while the toggle said single.

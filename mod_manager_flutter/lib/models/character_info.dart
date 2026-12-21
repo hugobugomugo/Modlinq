@@ -42,6 +42,11 @@ class ModInfo {
   final bool isFavorite;
   final List<KeybindInfo>? keybinds;
 
+  /// Readme files inside a pak mod, relative to its folder: where those
+  /// authors write their keys, since there is no ini to read. Null for
+  /// mods without any and for the 3DMigoto games.
+  final List<String>? notes;
+
   ModInfo({
     required this.id,
     required this.name,
@@ -51,6 +56,7 @@ class ModInfo {
     this.description,
     this.isFavorite = false,
     this.keybinds,
+    this.notes,
   });
 
   factory ModInfo.fromJson(Map<String, dynamic> json) {
@@ -92,6 +98,7 @@ class ModInfo {
     String? description,
     bool? isFavorite,
     List<KeybindInfo>? keybinds,
+    List<String>? notes,
   }) {
     return ModInfo(
       id: id ?? this.id,
@@ -102,6 +109,7 @@ class ModInfo {
       description: description ?? this.description,
       isFavorite: isFavorite ?? this.isFavorite,
       keybinds: keybinds ?? this.keybinds,
+      notes: notes ?? this.notes,
     );
   }
 }

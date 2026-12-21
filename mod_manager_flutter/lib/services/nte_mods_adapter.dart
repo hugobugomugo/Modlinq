@@ -6,6 +6,7 @@ import '../utils/game_roster.dart';
 import '../utils/deadlock_characters.dart';
 import '../utils/nte_characters.dart';
 import '../utils/silver_palace_characters.dart';
+import 'mod_notes.dart';
 import 'nte_mod_library.dart';
 
 /// What the mods screen needs from a game whose mods are copied files rather
@@ -98,14 +99,21 @@ class NteModsAdapter {
     _ => detectNteCharacter(modName),
   };
 
-  ModInfo _toModInfo(NteMod mod) => ModInfo(
-    id: mod.name,
-    name: mod.name,
-    characterId: groupOf(mod),
-    isActive: mod.enabled,
-    imagePath: manager.previewImageFor(mod.name),
-    isFavorite: manager.isFavorite(mod.name),
-  );
+  ModInfo _toModInfo(NteMod mod) {
+    // The library already listed every file, so finding readmes costs no
+    // extra trip to the disk.
+    final notes = ModNotes.find(mod.dirPath, mod.files);
+
+    return ModInfo(
+      id: mod.name,
+      name: mod.name,
+      characterId: groupOf(mod),
+      isActive: mod.enabled,
+      imagePath: manager.previewImageFor(mod.name),
+      isFavorite: manager.isFavorite(mod.name),
+      notes: notes.isEmpty ? null : notes,
+    );
+  }
 
   /// Groups mods by character or user-defined category.
   ///

@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../utils/html_text.dart';
+
 /// One text file shipped inside a mod, as the notes dialog shows it.
 class ModNote {
   /// Path relative to the mod folder, with forward slashes.
@@ -40,12 +42,11 @@ class ModNotes {
 
   /// The text files among [files], which are absolute paths inside
   /// [dirPath], relative to it. Top-level files come first, then by name,
-  /// and at most [maxFiles] are kept.
+  /// and at most [maxFiles] are kept. A mod too big to look through gets
+  /// none rather than failing the whole library listing.
   static List<String> find(String dirPath, List<String> files) {
     if (dirPath.isEmpty) throw ArgumentError.value(dirPath, 'dirPath', 'must not be empty');
-    if (files.length > _maxListed) {
-      throw ArgumentError.value(files.length, 'files', 'too many to look at');
-    }
+    if (files.length > _maxListed) return const [];
 
     final found = <String>[];
     for (final file in files) {
@@ -93,9 +94,13 @@ class ModNotes {
     final type = await FileSystemEntity.type(path, followLinks: false);
     if (type != FileSystemEntityType.file) return null;
 
+    // A linked folder on the way could still lead out of the mod.
     final RandomAccessFile handle;
     try {
-      handle = await File(path).open();
+      final realRoot = await Directory(root).resolveSymbolicLinks();
+      final realPath = await File(path).resolveSymbolicLinks();
+      if (!p.isWithin(realRoot, realPath)) return null;
+      handle = await File(realPath).open();
     } on FileSystemException {
       return null;
     }
@@ -130,7 +135,8 @@ class ModNotes {
       text = utf8.decode(bytes, allowMalformed: true);
     }
 
-    return _mostlyUnreadable(text) ? null : text;
+    final clean = withoutLoneSurrogates(text);
+    return _mostlyUnreadable(clean) ? null : clean;
   }
 
   /// Decodes utf-16 after its two-byte mark. A trailing odd byte is dropped.

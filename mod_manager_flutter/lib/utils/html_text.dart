@@ -33,9 +33,38 @@ String htmlToPlainText(String html) {
   final source = html.length > maxHtmlLength ? html.substring(0, maxHtmlLength) : html;
   if (source.length > maxHtmlLength) throw StateError('html was not cut');
 
-  final text = _tidyLines(_decodeEntities(_stripTags(source)));
+  final text = withoutLoneSurrogates(_tidyLines(_decodeEntities(_stripTags(source))));
   if (text.length > source.length * 2) throw StateError('text outgrew its html');
   return text;
+}
+
+/// [text] with every unpaired utf-16 surrogate replaced by U+FFFD. Text
+/// widgets refuse to lay out a string holding one, and a cut-off file or a
+/// stray `\ud800` in JSON carries them in.
+String withoutLoneSurrogates(String text) {
+  if (text.length > maxHtmlLength * 2) throw ArgumentError.value(text.length, 'text');
+
+  final out = StringBuffer();
+  var i = 0;
+  // Every pass moves i forward by one or two.
+  for (var pass = 0; pass < text.length && i < text.length; pass++) {
+    final unit = text.codeUnitAt(i);
+    final next = i + 1 < text.length ? text.codeUnitAt(i + 1) : 0;
+    final high = unit >= 0xD800 && unit <= 0xDBFF;
+    if (high && next >= 0xDC00 && next <= 0xDFFF) {
+      out.write(text.substring(i, i + 2));
+      i += 2;
+      continue;
+    }
+
+    final lone = high || (unit >= 0xDC00 && unit <= 0xDFFF);
+    out.writeCharCode(lone ? 0xFFFD : unit);
+    i++;
+  }
+
+  final result = out.toString();
+  if (result.length != text.length) throw StateError('surrogate repair changed the length');
+  return result;
 }
 
 String _stripTags(String html) {

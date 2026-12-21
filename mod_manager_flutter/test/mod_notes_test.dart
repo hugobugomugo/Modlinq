@@ -43,6 +43,12 @@ void main() {
       expect(found.length, ModNotes.maxFiles);
     });
 
+    test('a mod with absurdly many files shows no notes instead of failing', () {
+      final files = List<String>.filled(100001, '$dir/x.txt');
+
+      expect(ModNotes.find(dir, files), isEmpty);
+    });
+
     test('a mod without text files has none', () {
       expect(ModNotes.find(dir, ['$dir/x.pak', '$dir/x.ucas']), isEmpty);
     });
@@ -76,6 +82,17 @@ void main() {
       final gbk = [0xD0, 0xA1, 0xBC, 0xFC, 0xC5, 0xCC, 0xC7, 0xD0, 0xBB, 0xBB];
 
       expect(ModNotes.decode(gbk), isNull);
+    });
+
+    test('utf-16 cut inside a surrogate pair stays well formed', () {
+      // U+1F600 is D83D DE00; only the high half made it in.
+      final text = ModNotes.decode([
+        0xFF, 0xFE,
+        for (final unit in 'Numpad 1 hat'.codeUnits) ...[unit, 0x00],
+        0x3D, 0xD8,
+      ]);
+
+      expect(text, 'Numpad 1 hat\uFFFD');
     });
 
     test('an empty file is empty text', () {
@@ -118,6 +135,15 @@ void main() {
 
       expect(await ModNotes.read(dir.path, ['../$name']), isEmpty);
       expect(await ModNotes.read(dir.path, [outside.path]), isEmpty);
+    });
+
+    test('never follows a linked folder out of the mod', () async {
+      final outside = Directory.systemTemp.createTempSync('mod_notes_outside_');
+      addTearDown(() => outside.deleteSync(recursive: true));
+      File(p.join(outside.path, 'x.txt')).writeAsStringSync('secret');
+      Link(p.join(dir.path, 'docs')).createSync(outside.path);
+
+      expect(await ModNotes.read(dir.path, ['docs/x.txt']), isEmpty);
     });
 
     test('a file gone since the listing is skipped', () async {

@@ -54,6 +54,11 @@ void main() {
       expect(htmlToPlainText('  Numpad\n\n   1\t toggles  '), 'Numpad 1 toggles');
     });
 
+    test('a lone surrogate from the json becomes a replacement character', () {
+      expect(htmlToPlainText('a\uD800b \uDC00'), 'a\uFFFDb \uFFFD');
+      expect(htmlToPlainText('ok \u{1F600}'), 'ok \u{1F600}');
+    });
+
     test('empty in, empty out', () {
       expect(htmlToPlainText(''), '');
     });

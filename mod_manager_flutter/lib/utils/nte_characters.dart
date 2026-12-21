@@ -3,12 +3,15 @@ import 'zzz_characters.dart';
 /// Playable Espers in Neverness to Everness, including announced ones.
 const List<CharacterData> nteCharactersData = [
   CharacterData(id: 'adler', displayName: 'Adler', assetName: 'adler'),
+  CharacterData(id: 'akane', displayName: 'Akane Rin', assetName: 'akane'),
   CharacterData(id: 'aurelia', displayName: 'Aurelia', assetName: 'aurelia'),
   CharacterData(id: 'baicang', displayName: 'Baicang', assetName: 'baicang'),
+  CharacterData(id: 'blackbird', displayName: 'Blackbird', assetName: 'blackbird'),
   CharacterData(id: 'chaos', displayName: 'Chaos', assetName: 'chaos'),
   CharacterData(id: 'chiz', displayName: 'Chiz', assetName: 'chiz'),
   CharacterData(id: 'daffodil', displayName: 'Daffodil', assetName: 'daffodil'),
   CharacterData(id: 'edgar', displayName: 'Edgar', assetName: 'edgar'),
+  CharacterData(id: 'elyms', displayName: 'Elyms', assetName: 'elyms'),
   CharacterData(id: 'fadia', displayName: 'Fadia', assetName: 'fadia'),
   CharacterData(id: 'haniel', displayName: 'Haniel', assetName: 'haniel'),
   CharacterData(id: 'hathor', displayName: 'Hathor', assetName: 'hathor'),
@@ -19,6 +22,7 @@ const List<CharacterData> nteCharactersData = [
   CharacterData(id: 'linko', displayName: 'Linko', assetName: 'linko'),
   CharacterData(id: 'mint', displayName: 'Mint', assetName: 'mint'),
   CharacterData(id: 'nanally', displayName: 'Nanally', assetName: 'nanally'),
+  CharacterData(id: 'nitsa', displayName: 'Nitsa', assetName: 'nitsa'),
   CharacterData(id: 'sakiri', displayName: 'Sakiri', assetName: 'sakiri'),
   CharacterData(id: 'shinku', displayName: 'Shinku', assetName: 'shinku'),
   CharacterData(id: 'skia', displayName: 'Skia', assetName: 'skia'),
@@ -27,9 +31,10 @@ const List<CharacterData> nteCharactersData = [
 ];
 
 const List<String> nteCharacters = [
-  'adler', 'aurelia', 'baicang', 'chaos', 'chiz', 'daffodil', 'edgar', 'fadia',
-  'haniel', 'hathor', 'hotori', 'iroi', 'jiuyuan', 'lacrimosa', 'linko', 'mint',
-  'nanally', 'sakiri', 'shinku', 'skia', 'zankou', 'zero',
+  'adler', 'akane', 'aurelia', 'baicang', 'blackbird', 'chaos', 'chiz',
+  'daffodil', 'edgar', 'elyms', 'fadia', 'haniel', 'hathor', 'hotori', 'iroi',
+  'jiuyuan', 'lacrimosa', 'linko', 'mint', 'nanally', 'nitsa', 'sakiri',
+  'shinku', 'skia', 'zankou', 'zero',
 ];
 
 /// Name fragments that identify a character in a mod folder name.
@@ -59,6 +64,10 @@ const Map<String, List<String>> nteCharacterAliases = {
   'skia': ['skia'],
   'aurelia': ['aurelia'],
   'zero': ['esper zero', 'esperzero'],
+  'akane': ['akane rin', 'akanerin', 'akane'],
+  'blackbird': ['black bird', 'blackbird'],
+  'elyms': ['elyms'],
+  'nitsa': ['nitsa'],
 };
 
 String getNteCharacterDisplayName(String id) {

@@ -117,5 +117,17 @@ void main() {
       expect(GameRoster.of(GameType.nte).idForLabel('Mint'), 'mint');
       expect(GameRoster.of(GameType.nte).idForLabel('Esper Zero'), 'zero');
     });
+
+    test('the NTE espers added after launch answer to their names', () {
+      final roster = GameRoster.of(GameType.nte);
+
+      expect(roster.idForLabel('Akane'), 'akane');
+      expect(roster.idForLabel('Akane Rin'), 'akane');
+      expect(roster.idForLabel('Blackbird'), 'blackbird');
+      expect(roster.idForLabel('Black Bird'), 'blackbird');
+      expect(roster.idForLabel('Elyms'), 'elyms');
+      expect(roster.idForLabel('Nitsa'), 'nitsa');
+      expect(roster.idForLabel('Zero (F)'), isNull);
+    });
   });
 }

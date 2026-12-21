@@ -225,6 +225,50 @@ void main() {
       expect(categories.single.name, 'My Stuff');
     });
 
+    test('a typed category naming an esper joins that esper', () {
+      // GameBanana files a mod under "Akane"; detection and a drag onto the
+      // card store "akane". Both have to land in one group with the icon.
+      final adapter = adapterFor(GameType.nte, [
+        _mod('typed', category: 'Akane'),
+        _mod('dragged', category: 'akane'),
+        _mod('akane_stage_outfit'),
+      ]);
+
+      final categories = adapter.buildCategories(adapter.listMods());
+
+      expect(categories.single.id, 'akane');
+      expect(categories.single.name, 'Akane Rin');
+      expect(categories.single.skins.length, 3);
+      expect(
+        categories.single.iconPath,
+        endsWith(p.join('packs', 'nte', 'characters_nte', 'akane.png')),
+      );
+    });
+
+    test('blackbird, elyms and nitsa resolve from their typed names', () {
+      final adapter = adapterFor(GameType.nte, [
+        _mod('one', category: 'Blackbird'),
+        _mod('two', category: 'ELYMS'),
+        _mod('three', category: 'Nitsa'),
+      ]);
+
+      final categories = adapter.buildCategories(adapter.listMods());
+
+      expect(categories.map((c) => c.id), ['blackbird', 'elyms', 'nitsa']);
+      expect(categories.map((c) => c.name), ['Blackbird', 'Elyms', 'Nitsa']);
+    });
+
+    test('variants and the shared buckets keep their own group', () {
+      final adapter = adapterFor(GameType.nte, [
+        _mod('fem_zero', category: 'Zero (F)'),
+        _mod('hud', category: ModCategories.misc),
+      ]);
+      final mods = adapter.listMods();
+
+      expect(adapter.buildCategories(mods).single.id, 'Zero (F)');
+      expect(adapter.specialBuckets(mods).keys, [ModCategories.misc]);
+    });
+
     test('espers still resolve through the NTE roster', () {
       final adapter = adapterFor(GameType.nte, [_mod('adler_outfit')]);
 

@@ -78,9 +78,16 @@ class NteModsAdapter {
   ///
   /// Detection follows the loaded game. Both pak games share this adapter, so
   /// a hardcoded roster here filed Deadlock mods under NTE's espers.
+  ///
+  /// An assigned category that names someone on the roster, typed as "Akane"
+  /// or filed that way by GameBanana, becomes the roster id: the icon file is
+  /// `akane.png`, and the same esper must not show up as two groups. Anything
+  /// else, such as "Zero (F)", stays the user's own group.
   String groupOf(NteMod mod) {
     final assigned = mod.category;
-    if (assigned != null && assigned.isNotEmpty) return assigned;
+    if (assigned != null && assigned.isNotEmpty) {
+      return GameRoster.of(gameType).idForLabel(assigned) ?? assigned;
+    }
 
     return _detect(mod.name) ?? ModCategories.unknown;
   }

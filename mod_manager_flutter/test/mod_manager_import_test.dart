@@ -15,6 +15,7 @@ void main() {
   late String modsPath;
   late ProviderContainer container;
   late ModManagerService manager;
+  late ConfigService config;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -26,7 +27,7 @@ void main() {
     Directory(linksPath).createSync(recursive: true);
 
     // Must stay inside tmp: without it this writes the real user config.
-    final config = ConfigService(
+    config = ConfigService(
       await SharedPreferences.getInstance(),
       configDirectory: tmp.path,
     );
@@ -91,7 +92,14 @@ void main() {
     });
 
     test('Wuthering Waves aliases are matched as words', () async {
+      expect(await config.setXxmiPaths('ww', config.zzzModsPath!, config.zzzSaveModsPath!), isTrue);
+      expect(await config.setCurrentGame('ww'), isTrue);
+
       expect(await tagOf('Spectro Rover Coat'), 'rover_spectro');
+    });
+
+    test('another game\'s names never tag a zzz mod', () async {
+      expect(await tagOf('Spectro Rover Coat'), isNull);
     });
 
     test('a name with no known agent stays untagged', () async {

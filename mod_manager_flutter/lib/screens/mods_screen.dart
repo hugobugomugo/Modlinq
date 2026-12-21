@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+
 import '../packs/packs_provider.dart';
 import '../core/constants.dart';
 import '../models/character_info.dart';
@@ -19,6 +21,7 @@ import '../services/api_service.dart';
 import '../services/app_log.dart';
 import '../services/archive_formats.dart';
 import '../services/archive_service.dart';
+import '../utils/dialog_close.dart';
 import '../utils/state_providers.dart';
 import '../utils/cancellation_token.dart';
 import '../utils/path_helper.dart';
@@ -185,7 +188,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   /// Misc is always offered so there is a drop target for game-wide mods such
   /// as RabbitFX; unknown only appears once auto-tagging has left something in
   /// it.
-  List<CharacterInfo> _buildSpecialCategories(Map<String, List<ModInfo>> modsByCategory) {
+  List<CharacterInfo> _buildSpecialCategories(
+    Map<String, List<ModInfo>> modsByCategory,
+  ) {
     final unknownMods = modsByCategory[ModCategories.unknown] ?? const [];
 
     return [
@@ -217,7 +222,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
   Future<void> _loadHiddenMods() async {
     final config = await ApiService.getConfigService();
-    final hidden = config.hiddenMods(ref.read(selectedGameProvider).key).toSet();
+    final hidden = config
+        .hiddenMods(ref.read(selectedGameProvider).key)
+        .toSet();
     if (!mounted) return;
 
     setState(() => _hiddenMods = hidden);
@@ -236,7 +243,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       GameType.nte => NteModManager.fromConfig(
         config,
         // Unknown until the start-up check is done, so wait for it.
-        loaderFilesReady: ref.read(packsProvider).statuses['nte']?.usable ?? false,
+        loaderFilesReady:
+            ref.read(packsProvider).statuses['nte']?.usable ?? false,
       ),
       GameType.deadlock => DeadlockModManager.fromConfig(config),
       GameType.silverPalace => SilverPalaceModManager.fromConfig(config),
@@ -276,12 +284,18 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     final favorites = mods.where((mod) => mod.isFavorite).toList();
     if (favorites.isNotEmpty) {
       characters.add(
-        CharacterInfo(id: 'favorites', name: loc.t('mods.favorites'), skins: favorites),
+        CharacterInfo(
+          id: 'favorites',
+          name: loc.t('mods.favorites'),
+          skins: favorites,
+        ),
       );
     }
 
     if (mods.isNotEmpty) {
-      characters.add(CharacterInfo(id: 'all', name: loc.t('mods.all'), skins: mods));
+      characters.add(
+        CharacterInfo(id: 'all', name: loc.t('mods.all'), skins: mods),
+      );
     }
 
     characters.addAll(adapter.buildCategories(mods));
@@ -335,8 +349,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
             : 'Mod loader was missing after a game update and was restored',
       );
     } else if (sync.gameRunning && sync.applied.isNotEmpty) {
-      _showSnack('Mods changed while the game is running — restart the game '
-          'for them to load');
+      _showSnack(
+        'Mods changed while the game is running — restart the game '
+        'for them to load',
+      );
     }
   }
 
@@ -355,7 +371,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   /// Requests that arrive while a load is running are deferred and replayed,
   /// so switching game mid-load lands on the game the user picked.
   Future<void> loadMods({bool showLoading = true}) => _modReloads.run(
-    (cancelled) => _loadModsOnce(showLoading: showLoading, cancelled: cancelled),
+    (cancelled) =>
+        _loadModsOnce(showLoading: showLoading, cancelled: cancelled),
   );
 
   Future<void> _loadModsOnce({
@@ -475,12 +492,14 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
       characters.addAll(
         gameCharacters
-            .map((charId) => CharacterInfo(
-                  id: charId,
-                  name: roster.displayNameOf(charId),
-                  iconPath: roster.iconPathFor(charId),
-                  skins: characterMods[charId] ?? [],
-                ))
+            .map(
+              (charId) => CharacterInfo(
+                id: charId,
+                name: roster.displayNameOf(charId),
+                iconPath: roster.iconPathFor(charId),
+                skins: characterMods[charId] ?? [],
+              ),
+            )
             .where((char) => char.skins.isNotEmpty)
             .toList(),
       );
@@ -489,7 +508,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
       try {
         final modManagerService = await ApiService.getModManagerService();
-        characters = await modManagerService.enrichCharactersWithKeybinds(characters);
+        characters = await modManagerService.enrichCharactersWithKeybinds(
+          characters,
+        );
       } catch (e) {
         AppLog.error('Failed to load keybinds: $e');
       }
@@ -523,9 +544,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         final newIndex = characters.indexWhere(
           (char) => char.id == previousSelectedId,
         );
-        ref.read(selectedCharacterIndexProvider.notifier).setValue(newIndex != -1
-            ? newIndex
-            : 0);
+        ref
+            .read(selectedCharacterIndexProvider.notifier)
+            .setValue(newIndex != -1 ? newIndex : 0);
       } else if (characters.isNotEmpty) {
         ref.read(selectedCharacterIndexProvider.notifier).setValue(0);
       }
@@ -784,9 +805,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       final allCharacters = ref.read(charactersProvider);
       final allChar = allCharacters.firstWhere(
         (c) => c.id == 'all',
-        orElse: () => CharacterInfo(id: 'all', name: '', iconPath: null, skins: []),
+        orElse: () =>
+            CharacterInfo(id: 'all', name: '', iconPath: null, skins: []),
       );
-      final activeIds = allChar.skins.where((m) => m.isActive).map((m) => m.id).toList();
+      final activeIds = allChar.skins
+          .where((m) => m.isActive)
+          .map((m) => m.id)
+          .toList();
       ref.read(savedActiveModsProvider.notifier).setValue(activeIds);
 
       setState(() => _isOperationInProgress = true);
@@ -816,7 +841,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     final isDisabled = ref.watch(allModsDisabledProvider);
 
     return Tooltip(
-      message: isDisabled ? 'Re-enable all mods' : 'Disable all mods temporarily',
+      message: isDisabled
+          ? 'Re-enable all mods'
+          : 'Disable all mods temporarily',
       child: GestureDetector(
         onTap: _isOperationInProgress ? null : _toggleAllMods,
         child: AnimatedContainer(
@@ -831,10 +858,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
             borderRadius: BorderRadius.circular(20),
             boxShadow: [
               BoxShadow(
-                color: (isDisabled
-                        ? const Color(0xFFF59E0B)
-                        : const Color(0xFF64748B))
-                    .withValues(alpha: 0.4),
+                color:
+                    (isDisabled
+                            ? const Color(0xFFF59E0B)
+                            : const Color(0xFF64748B))
+                        .withValues(alpha: 0.4),
                 blurRadius: 12,
                 spreadRadius: 1,
                 offset: const Offset(0, 4),
@@ -965,7 +993,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
             backgroundColor: const Color(0xFF0EA5E9),
             foregroundColor: Colors.white,
             elevation: 4,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
           ),
         ),
       ),
@@ -1265,7 +1295,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
     final choice = await showMenu<String>(
       context: context,
-      position: RelativeRect.fromLTRB(position.dx, position.dy, position.dx, position.dy),
+      position: RelativeRect.fromLTRB(
+        position.dx,
+        position.dy,
+        position.dx,
+        position.dy,
+      ),
       items: [
         PopupMenuItem(
           value: 'folder',
@@ -1353,7 +1388,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       await _loadNteMods(showLoading: false);
       _showSnack(loc.t('mods.snackbar.photo_updated'));
     } catch (e) {
-      _showSnack(loc.t('mods.snackbar.paste_error', params: {'message': '$e'}), isError: true);
+      _showSnack(
+        loc.t('mods.snackbar.paste_error', params: {'message': '$e'}),
+        isError: true,
+      );
     }
   }
 
@@ -1412,7 +1450,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Rename failed — name may already be taken')),
+        const SnackBar(
+          content: Text('Rename failed — name may already be taken'),
+        ),
       );
     }
   }
@@ -1539,7 +1579,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete mod'),
-        content: Text('Delete "${mod.name}"? This will permanently remove the mod folder from disk.'),
+        content: Text(
+          'Delete "${mod.name}"? This will permanently remove the mod folder from disk.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -1582,52 +1624,56 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       }).toList();
       ref.read(charactersProvider.notifier).setValue(updatedCharacters);
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('"${mod.name}" deleted')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('"${mod.name}" deleted')));
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to delete "${mod.name}"')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to delete "${mod.name}"')));
     }
   }
 
   void _showEditDialog(ModInfo mod) {
     final selectedChar = ValueNotifier<String>(mod.characterId);
 
-    unawaited(showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(loc.t('mods.dialog.edit_title')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              mod.name,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+    unawaited(
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(loc.t('mods.dialog.edit_title')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                mod.name,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                loc.t('mods.dialog.character_tag'),
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              _buildCharacterDropdown(selectedChar),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(loc.t('mods.dialog.cancel')),
             ),
-            const SizedBox(height: 16),
-            Text(
-              loc.t('mods.dialog.character_tag'),
-              style: const TextStyle(fontSize: 13),
+            FilledButton(
+              onPressed: () => _saveEditedTag(context, mod, selectedChar.value),
+              child: Text(loc.t('mods.dialog.save')),
             ),
-            const SizedBox(height: 8),
-            _buildCharacterDropdown(selectedChar),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(loc.t('mods.dialog.cancel')),
-          ),
-          FilledButton(
-            onPressed: () => _saveEditedTag(context, mod, selectedChar.value),
-            child: Text(loc.t('mods.dialog.save')),
-          ),
-        ],
       ),
-    ));
+    );
   }
 
   Future<void> _saveEditedTag(
@@ -1637,10 +1683,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   ) async {
     final nav = Navigator.of(dialogContext);
     final messenger = ScaffoldMessenger.of(dialogContext);
+    if (!closeIfCurrent(nav, ModalRoute.of(dialogContext))) return;
     await _saveTag(mod.id, characterId);
     await loadMods(showLoading: false);
     if (!mounted) return;
-    nav.pop();
     messenger.showSnackBar(
       SnackBar(
         content: Text(loc.t('mods.snackbar.tag_saved')),
@@ -1659,9 +1705,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         return DropdownButtonFormField<String>(
           initialValue: options.contains(value) ? value : options.first,
           decoration: InputDecoration(
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 12,
               vertical: 8,
@@ -1721,46 +1765,48 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         entry.key: TextEditingController(text: entry.value),
     };
 
-    unawaited(showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.edit_outlined, size: 24),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Edit Keybind: ${keybind.displayName}',
-                style: const TextStyle(fontSize: 18),
+    unawaited(
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Row(
+            children: [
+              const Icon(Icons.edit_outlined, size: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Edit Keybind: ${keybind.displayName}',
+                  style: const TextStyle(fontSize: 18),
+                ),
               ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildCycleVarTip(),
+                const SizedBox(height: 16),
+                for (final entry in controllers.entries)
+                  _buildKeybindField(entry.key, entry.value),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  _submitKeybindEdit(context, mod, keybind, controllers),
+              child: const Text('Save'),
             ),
           ],
         ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildCycleVarTip(),
-              const SizedBox(height: 16),
-              for (final entry in controllers.entries)
-                _buildKeybindField(entry.key, entry.value),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                _submitKeybindEdit(context, mod, keybind, controllers),
-            child: const Text('Save'),
-          ),
-        ],
       ),
-    ));
+    );
   }
 
   Widget _buildCycleVarTip() {
@@ -1822,8 +1868,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         if (entry.value.text.trim().isNotEmpty)
           entry.key: entry.value.text.trim(),
     };
+    if (!closeIfCurrent(nav, ModalRoute.of(dialogContext))) return;
     await _saveKeybindValues(mod, keybind, updatedValues);
-    nav.pop();
     await loadMods(showLoading: false);
   }
 
@@ -1851,7 +1897,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Saved $updatedCount field(s) in [${keybind.section}]'),
+              content: Text(
+                'Saved $updatedCount field(s) in [${keybind.section}]',
+              ),
               backgroundColor: const Color(0xFF10B981),
             ),
           );
@@ -1882,7 +1930,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
     final iniFiles = await modDir
         .list(recursive: true)
-        .where((entity) => entity is File && entity.path.toLowerCase().endsWith('.ini'))
+        .where(
+          (entity) =>
+              entity is File && entity.path.toLowerCase().endsWith('.ini'),
+        )
         .cast<File>()
         .toList();
 
@@ -1901,42 +1952,44 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
     if (validKeybinds.isEmpty) return;
 
-    unawaited(showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.keyboard_outlined, size: 24),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Keybinds: ${mod.name}',
-                style: const TextStyle(fontSize: 18),
+    unawaited(
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Row(
+            children: [
+              const Icon(Icons.keyboard_outlined, size: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Keybinds: ${mod.name}',
+                  style: const TextStyle(fontSize: 18),
+                ),
               ),
+            ],
+          ),
+          content: SizedBox(
+            width: 400,
+            child: SingleChildScrollView(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final keybind in validKeybinds)
+                    _buildKeybindChip(context, mod, keybind),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
             ),
           ],
         ),
-        content: SizedBox(
-          width: 400,
-          child: SingleChildScrollView(
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final keybind in validKeybinds)
-                  _buildKeybindChip(context, mod, keybind),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
       ),
-    ));
+    );
   }
 
   /// One keybind as name plus key; tapping it opens the editor.
@@ -2048,11 +2101,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     }
 
     final config = await ApiService.getConfigService();
-    await config.setModHidden(
-      ref.read(selectedGameProvider).key,
-      mod.id,
-      true,
-    );
+    await config.setModHidden(ref.read(selectedGameProvider).key, mod.id, true);
 
     await loadMods(showLoading: false);
     _showSnack('"${mod.name}" hidden');
@@ -2108,7 +2157,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
               : loc.t('mods.context_menu.favorite_add'),
         ),
         if (storePage != null)
-          _contextMenuItem('store', Icons.open_in_new_rounded, 'GameBanana page'),
+          _contextMenuItem(
+            'store',
+            Icons.open_in_new_rounded,
+            'GameBanana page',
+          ),
         _contextMenuItem(
           'toggle',
           mod.isActive ? Icons.toggle_off : Icons.toggle_on,
@@ -2116,7 +2169,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
               ? loc.t('mods.context_menu.deactivate')
               : loc.t('mods.context_menu.activate'),
         ),
-        _contextMenuItem('delete', Icons.delete_outline, 'Delete', color: Colors.red),
+        _contextMenuItem(
+          'delete',
+          Icons.delete_outline,
+          'Delete',
+          color: Colors.red,
+        ),
       ],
     );
 
@@ -2345,7 +2403,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
               characters: characters,
               selectedIndex: selectedIndex,
               onCharacterSelected: (int index) {
-                ref.read(selectedCharacterIndexProvider.notifier).setValue(index);
+                ref
+                    .read(selectedCharacterIndexProvider.notifier)
+                    .setValue(index);
               },
               onCharacterTagSaved: _saveTag,
               modCharacterTags: modCharacterTags,
@@ -2377,16 +2437,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         // Disable all mods toggle
         _buildDisableAllToggle(),
         const SizedBox(width: 12),
-        if (isZzz) ...[
-          _buildAutoF10Toggle(),
-          const SizedBox(width: 12),
-        ],
+        if (isZzz) ...[_buildAutoF10Toggle(), const SizedBox(width: 12)],
         _buildRefreshModsButton(),
         const SizedBox(width: 12),
-        if (isZzz) ...[
-          _buildF10ReloadButton(),
-          const SizedBox(width: 12),
-        ],
+        if (isZzz) ...[_buildF10ReloadButton(), const SizedBox(width: 12)],
         // Mode toggle buttons
         ModeToggleWidget(
           modeToggleAnimationController: _modeToggleAnimationController,
@@ -2463,9 +2517,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       switchOutCurve: Curves.easeInCubic,
       transitionBuilder: _modAreaTransition,
       child: Padding(
-        key: ValueKey(
-          'character_${selectedIndex}_${currentSkins.length}',
-        ),
+        key: ValueKey('character_${selectedIndex}_${currentSkins.length}'),
         padding: EdgeInsets.all(AppConstants.defaultPadding),
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -2502,9 +2554,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic));
 
-    final scaleAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
-      CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
-    );
+    final scaleAnimation = Tween<double>(
+      begin: 0.8,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic));
 
     return SlideTransition(
       position: animation.status == AnimationStatus.reverse
@@ -2609,10 +2662,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       child: ScaleAnimation(
         scale: 0.5,
         curve: Curves.easeOutBack,
-        child: FadeInAnimation(
-          curve: Curves.easeOut,
-          child: child,
-        ),
+        child: FadeInAnimation(curve: Curves.easeOut, child: child),
       ),
     );
   }
@@ -2845,9 +2895,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       ),
       boxShadow: [
         BoxShadow(
-          color: const Color(
-            AppConstants.activeModBorderColor,
-          ).withValues(alpha: 0.3),
+          color: const Color(AppConstants.activeModBorderColor)
+              .withValues(alpha: 0.3),
           blurRadius: AppConstants.modCardBlurRadiusActive,
           spreadRadius: AppConstants.modCardSpreadRadiusActive,
         ),
@@ -2994,7 +3043,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
       if (importedMods.isEmpty) {
         if (staged.temps.isNotEmpty) {
-          AppLog.warn('ModsScreen: cleaning up ${staged.temps.length} temp folders (import failed)...');
+          AppLog.warn(
+            'ModsScreen: cleaning up ${staged.temps.length} temp folders (import failed)...',
+          );
         }
         await _removeExtractTemps(staged.temps);
         _showImportDuplicatesSnack();
@@ -3006,7 +3057,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       await _deleteImportedArchives(staged.archives);
 
       if (staged.temps.isNotEmpty) {
-        AppLog.debug('ModsScreen: cleaning up ${staged.temps.length} temp folders...');
+        AppLog.debug(
+          'ModsScreen: cleaning up ${staged.temps.length} temp folders...',
+        );
       }
       await _removeExtractTemps(staged.temps);
 
@@ -3038,7 +3091,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     }
 
     if (archivesToExtract.isNotEmpty) {
-      AppLog.debug('ModsScreen: extracting ${archivesToExtract.length} archives...');
+      AppLog.debug(
+        'ModsScreen: extracting ${archivesToExtract.length} archives...',
+      );
     }
 
     final extractedArchives = <String>[];
@@ -3052,7 +3107,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       extractedArchives.add(archiveFile.path);
     }
 
-    return (folders: folderPaths, archives: extractedArchives, temps: tempFolders);
+    return (
+      folders: folderPaths,
+      archives: extractedArchives,
+      temps: tempFolders,
+    );
   }
 
   /// Unpacks one dropped archive. Null when it is gone or would not unpack,
@@ -3067,15 +3126,21 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     final result = await ArchiveService.extractArchive(archiveFile: file);
     final extracted = result.extractedFolders;
     if (result.success && extracted != null) {
-      AppLog.debug('ModsScreen: extracted ${extracted.length} folders from ${archiveFile.name}');
+      AppLog.debug(
+        'ModsScreen: extracted ${extracted.length} folders from ${archiveFile.name}',
+      );
       return extracted;
     }
 
-    AppLog.error('ModsScreen: extract failed for ${archiveFile.name}: ${result.error}');
+    AppLog.error(
+      'ModsScreen: extract failed for ${archiveFile.name}: ${result.error}',
+    );
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Extract failed for ${archiveFile.name}: ${result.error}'),
+          content: Text(
+            'Extract failed for ${archiveFile.name}: ${result.error}',
+          ),
           backgroundColor: Colors.orange,
         ),
       );
@@ -3145,9 +3210,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           children: [
             const Icon(Icons.info_outline, color: Colors.white, size: 20),
             const SizedBox(width: 8),
-            Expanded(
-              child: Text(loc.t('mods.snackbar.import_duplicates')),
-            ),
+            Expanded(child: Text(loc.t('mods.snackbar.import_duplicates'))),
           ],
         ),
         backgroundColor: Colors.orange,
@@ -3187,9 +3250,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
                 height: 50,
                 child: CircularProgressIndicator(
                   strokeWidth: 4,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    Color(0xFF0EA5E9),
-                  ),
+                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF0EA5E9)),
                 ),
               ),
               const SizedBox(height: 24),
@@ -3226,11 +3287,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       builder: (context) => AlertDialog(
         title: Row(
           children: [
-            const Icon(
-              Icons.check_circle,
-              color: Color(0xFF10B981),
-              size: 28,
-            ),
+            const Icon(Icons.check_circle, color: Color(0xFF10B981), size: 28),
             const SizedBox(width: 8),
             Text(loc.t('mods.snackbar.import_success_title')),
           ],
@@ -3246,10 +3303,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
                     : 'mods.import.success_plural',
                 params: {'count': count.toString()},
               ),
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
             if (autoTags.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -3368,7 +3422,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
               loc.t(
                 'mods.add.archive',
                 params: {
-                  'formats': _supportedArchiveExtensions.map((e) => '.$e').join(', '),
+                  'formats': _supportedArchiveExtensions
+                      .map((e) => '.$e')
+                      .join(', '),
                 },
               ),
             ),

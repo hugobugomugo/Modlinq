@@ -86,6 +86,35 @@ void main() {
     });
   });
 
+  group('idInModName', () {
+    test('short operator names only match as whole words', () {
+      final roster = GameRoster.of(GameType.endfield);
+
+      expect(roster.idInModName('Mega Menu Visible'), isNull);
+      expect(roster.idInModName('Okay Outfit'), isNull);
+      expect(roster.idInModName('Kay Outfit'), 'kay');
+      expect(roster.idInModName('Si Summer Dress'), 'si');
+    });
+
+    test('names with spaces, underscores or camel case find the operator', () {
+      final roster = GameRoster.of(GameType.endfield);
+
+      expect(roster.idInModName('Zhuang Fangyi Ink'), 'zhuang_fangyi');
+      expect(roster.idInModName('Last_Rite Maid'), 'last_rite');
+      expect(roster.idInModName('ChenQianyu Cheongsam'), 'chen_qianyu');
+      expect(roster.idInModName('Glow FX Decensor'), isNull);
+    });
+
+    test('zzz names glued together still find the agent', () {
+      final roster = GameRoster.of(GameType.zzz);
+
+      expect(roster.idInModName('YiXuan-yyzj-0.3-ZZZ2.1'), 'yixuan');
+      expect(roster.idInModName('astrashiningeridu800'), 'astra');
+      expect(roster.idInModName('Ju Fufu Tigerr!'), 'jufufu');
+      expect(roster.idInModName('Remielle_OG Variant Seraphic Sin'), 'remielle');
+    });
+  });
+
   group('idForLabel', () {
     test('maps an endfield operator subcategory onto a roster id', () {
       final roster = GameRoster.of(GameType.endfield);

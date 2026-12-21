@@ -426,13 +426,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         String charId = modCharacterTags[oldMod.id] ?? 'unknown';
 
         if (charId == 'unknown') {
-          for (var char in gameCharacters) {
-            if (oldMod.id.toLowerCase().contains(char.toLowerCase()) ||
-                oldMod.name.toLowerCase().contains(char.toLowerCase())) {
-              charId = char;
-              break;
-            }
-          }
+          charId = roster.idInModName(oldMod.id) ?? roster.idInModName(oldMod.name) ?? charId;
         }
 
         final localImagePath = path.join(

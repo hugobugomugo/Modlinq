@@ -8,6 +8,7 @@ import '../../screens/settings/hidden_mods_list.dart';
 import '../../screens/settings/path_picker_field.dart';
 import '../../screens/settings/settings_widgets.dart';
 import '../../utils/state_providers.dart';
+import 'everlight_section.dart';
 import 'silver_palace_detection.dart';
 import 'silver_palace_module.dart';
 
@@ -23,6 +24,7 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
   static const SilverPalaceModule _game = SilverPalaceModule();
   final _gamePath = TextEditingController();
   bool _loaded = false;
+  String _savedGamePath = '';
 
   @override
   void initState() {
@@ -42,6 +44,7 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
     if (!mounted) return;
     setState(() {
       _gamePath.text = config.gamePathOf(_game.key) ?? '';
+      _savedGamePath = _gamePath.text;
       _loaded = true;
     });
   }
@@ -81,7 +84,9 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
       if (!await config.setGamePathOf(_game.key, _gamePath.text)) {
         throw StateError('could not save the Silver Palace folder');
       }
-      if (mounted) showSettingsSaved(context);
+      if (!mounted) return;
+      setState(() => _savedGamePath = config.gamePathOf(_game.key) ?? '');
+      showSettingsSaved(context);
     } catch (e) {
       if (mounted) showSettingsError(context, e);
     }
@@ -118,6 +123,11 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
           key: const ValueKey('setting-save'),
           onPressed: () => unawaited(_save()),
           label: loc.t('settings.actions.save_configuration'),
+        ),
+        const SizedBox(height: 24),
+        KeyedSubtree(
+          key: const ValueKey('setting-everlight'),
+          child: EverlightSection(key: ValueKey('everlight-$_savedGamePath')),
         ),
         const SizedBox(height: 24),
         const SettingsSectionTitle('Hidden mods'),

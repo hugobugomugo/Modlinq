@@ -1,13 +1,21 @@
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
 
 import '../../models/game_type.dart';
 import '../../services/config_service.dart';
+import '../../services/game_process_watch.dart';
 import '../game_module.dart';
+import 'everlight_installer.dart';
+import 'silver_palace_detection.dart';
 import 'silver_palace_manager.dart';
 import 'silver_palace_settings_page.dart';
 
 class SilverPalaceModule extends GameModule {
-  const SilverPalaceModule();
+  const SilverPalaceModule({this.processes});
+
+  /// Replaced in tests; the real process check when null.
+  final GameProcessWatch? processes;
 
   @override
   GameType get type => GameType.silverPalace;
@@ -39,6 +47,7 @@ class SilverPalaceModule extends GameModule {
   @override
   List<String> get settingsKeys => const [
     'game_path_sp',
+    'sp_mods_folder_migrated',
     'enabled_mods_sp',
     'hidden_mods_sp',
     'notice_shown_sp_anticheat',
@@ -62,21 +71,42 @@ class SilverPalaceModule extends GameModule {
   @override
   String? libraryPath(ConfigService config) => SilverPalaceModManager.resolveLibraryPath(config);
 
-  /// Takes Modlinq's paks back out of `~mods`.
+  /// Takes the Everlight loader, `ModlinqMods` and Modlinq's old `~mods`
+  /// copies back out of the game. Foreign wrappers stay and are no failure.
   @override
   Future<void> removeGameChanges(ConfigService config) async {
-    final manager = SilverPalaceModManager.fromConfig(config);
-    if (manager == null) return;
+    final gamePath = config.gamePathOf(key);
+    if (gamePath == null || gamePath.isEmpty) return;
+    final install = SilverPalaceDetection.validate(gamePath);
+    if (!install.valid) return;
+    final watch = processes ?? GameProcessWatch();
+    final manager = SilverPalaceModManager.fromConfig(config, processes: watch);
+    if (manager == null) throw StateError('no mod manager for $gamePath');
+
+    final failed = <String>[];
+    try {
+      final _ = await EverlightInstaller(
+        install: install,
+        processes: watch,
+      ).remove();
+    } on EverlightRefusal catch (e) {
+      // The game runs: leave ModlinqMods and ~mods alone too.
+      throw StateError('still installed: ${e.message}');
+    } on Object catch (e) {
+      failed.add('Everlight loader ($e)');
+    }
+
+    final modsDir = Directory(install.pakModsPath);
+    try {
+      if (modsDir.existsSync()) modsDir.deleteSync(recursive: true);
+    } on FileSystemException catch (e) {
+      failed.add('ModlinqMods (${e.message})');
+    }
 
     final mods = manager.listMods();
     if (mods.length > 100000) throw StateError('library too large to clean');
-    final stuck = <String>[];
-    for (final mod in mods) {
-      if (!mod.enabled) continue;
-      final result = await manager.setEnabled(mod.name, false);
-      if (result.hasFailures) stuck.add(mod.name);
-    }
-    if (stuck.isNotEmpty) throw StateError('still installed: ${stuck.join(', ')}');
+    failed.addAll(manager.removeLegacyCopies(mods));
+    if (failed.isNotEmpty) throw StateError('still installed: ${failed.join(', ')}');
   }
 }
 

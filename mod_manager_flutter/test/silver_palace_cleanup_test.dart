@@ -93,6 +93,24 @@ void main() {
     expect(File(p.join(win64, 'other.dll')).existsSync(), isTrue);
   });
 
+  test('a library mod with asi and dll never costs a foreign Win64 dll', () async {
+    final lib = p.join(tmp.path, 'library', 'Hand');
+    write(p.join(lib, 'foo.asi'), 'asi');
+    write(p.join(lib, 'dbghelp.dll'), 'dll');
+    write(p.join(win64, 'foo.asi'), 'asi');
+    write(p.join(win64, 'dbghelp.dll'), 'dll');
+    final manager = SilverPalaceModManager.fromConfig(config, processes: watch())!;
+
+    final failed = manager.removeLegacyCopies(manager.listMods());
+    expect(failed, isEmpty);
+    expect(File(p.join(win64, 'dbghelp.dll')).existsSync(), isTrue);
+    expect(File(p.join(win64, 'foo.asi')).existsSync(), isTrue);
+
+    await SilverPalaceModule(processes: watch()).removeGameChanges(config);
+    expect(File(p.join(win64, 'dbghelp.dll')).existsSync(), isTrue);
+    expect(File(p.join(win64, 'foo.asi')).existsSync(), isTrue);
+  });
+
   test('a running game makes removeGameChanges throw and keeps every file', () async {
     gameRunning = true;
 

@@ -66,9 +66,12 @@ void main() {
   tearDown(() => tmp.deleteSync(recursive: true));
 
   void placeAll() {
-    for (final t in make().targets) {
-      write(t, 'x');
-    }
+    final t = make().targets;
+    write(t[0], 'w');
+    write(t[1], 'w');
+    write(t[2], 'a');
+    write(t[3], everlightCfg);
+    write(t[4], '[Everlight]\nFolder = ModlinqMods\n');
   }
 
   test('fresh folder is notInstalled', () async {
@@ -86,6 +89,32 @@ void main() {
     final s = await make().status();
     expect(s.state, EverlightState.missingFiles);
     expect(s.anyPresent, isTrue);
+  });
+
+  test('an asi that differs from the pin is missingFiles', () async {
+    placeAll();
+    write(make().asi, 'other asi');
+    final s = await make().status();
+    expect(s.state, EverlightState.missingFiles);
+    expect(s.anyPresent, isTrue);
+  });
+
+  test('a wrapper that differs from the pin is missingFiles', () async {
+    placeAll();
+    write(make().win64Wrapper, 'aurora wrapper');
+    expect((await make().status()).state, EverlightState.missingFiles);
+  });
+
+  test('a cfg that differs from everlightCfg is missingFiles', () async {
+    placeAll();
+    write(make().cfg, 'edited');
+    expect((await make().status()).state, EverlightState.missingFiles);
+  });
+
+  test('a sig pointing at AuroraMods is missingFiles', () async {
+    placeAll();
+    write(make().sig, '[Everlight]\nFolder = AuroraMods\n');
+    expect((await make().status()).state, EverlightState.missingFiles);
   });
 
   test('unknown exe hash is unsupported', () async {
@@ -272,6 +301,40 @@ void main() {
       expect(File(installer.rootWrapper).readAsStringSync(), 'other');
       expect(File(installer.asi).existsSync(), isFalse);
       expect(requests, 0);
+      expect(strays(), isEmpty);
+    });
+
+    test('a foreign wrapper dropped during the download is refused', () async {
+      final slow = HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final late = await slow;
+      final lateBase = 'http://127.0.0.1:${late.port}';
+      late.listen((req) {
+        write(installer.rootWrapper, 'foreign');
+        final prefix = '/${'b' * 40}/';
+        final body = served[req.uri.path.substring(prefix.length)] ?? '';
+        req.response.add(utf8.encode(body));
+        unawaited(req.response.close());
+      });
+      final racing = EverlightInstaller(
+        install: install,
+        pins: pins,
+        repoBase: lateBase,
+        processes: GameProcessWatch(
+          supported: true,
+          list: (exe) async => ProcessResult(0, 0, '', ''),
+        ),
+      );
+      await expectLater(
+        racing.install(),
+        throwsA(isA<EverlightRefusal>().having(
+          (e) => e.message,
+          'message',
+          '${racing.rootWrapper} is not a dbghelp.dll Modlinq installed. Move it away, then try again.',
+        )),
+      );
+      await late.close(force: true);
+      expect(File(racing.rootWrapper).readAsStringSync(), 'foreign');
+      expect(File(racing.asi).existsSync(), isFalse);
       expect(strays(), isEmpty);
     });
 

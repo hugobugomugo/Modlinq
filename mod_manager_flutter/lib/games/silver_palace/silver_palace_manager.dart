@@ -234,6 +234,7 @@ class SilverPalaceModManager implements FileModManager {
     final failed = <String>[];
 
     for (final mod in list) {
+      if (refusalOf(mod) != null) continue;
       try {
         legacy.disable(mod);
       } catch (e) {
@@ -249,7 +250,7 @@ class SilverPalaceModManager implements FileModManager {
   NteModInstaller _legacyInstaller() => NteModInstaller.forPaths(
     gameRoot: installer.gameRoot,
     pakTarget: _legacyPakPath,
-    asiTarget: installer.asiTarget,
+    asiTarget: _legacyPakPath,
   );
 
   /// A reason the copy into the new folder cannot work, or null. Nothing is

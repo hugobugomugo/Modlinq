@@ -13,6 +13,9 @@ enum EverlightState { notInstalled, installed, missingFiles, unsupported }
 
 const int _maxVersionChars = 32;
 const String _unknownVersion = '(unknown version)';
+const int _maxSigChars = 1024 * 1024;
+final RegExp _folderLine =
+    RegExp(r'^([ \t]*Folder[ \t]*=[ \t]*)[^\r\n]*', multiLine: true);
 
 String everlightUnsupportedMessage(String version) =>
     'Silver Palace $version is newer than the loader Modlinq knows. Update Modlinq.';
@@ -51,11 +54,15 @@ class EverlightStatus {
   /// When the loader last wrote its log, null when it never has.
   final DateTime? lastLoad;
 
+  /// False when a present file differs from what the pin installs.
+  final bool intact;
+
   const EverlightStatus({
     required this.pin,
     required this.gameVersion,
     required this.present,
     required this.lastLoad,
+    this.intact = true,
   });
 
   bool get anyPresent => present.values.any((v) => v);
@@ -63,7 +70,9 @@ class EverlightStatus {
   EverlightState get state {
     if (pin == null) return EverlightState.unsupported;
     if (!anyPresent) return EverlightState.notInstalled;
-    if (present.values.every((v) => v)) return EverlightState.installed;
+    if (intact && present.values.every((v) => v)) {
+      return EverlightState.installed;
+    }
     return EverlightState.missingFiles;
   }
 }
@@ -112,9 +121,10 @@ class EverlightInstaller {
     if (paths.any((e) => e.isEmpty)) {
       throw StateError('install has no binary paths');
     }
-    final hashes = await Isolate.run(() => _hashFiles(paths));
-    if (hashes.length != paths.length) {
-      throw StateError('expected ${paths.length} hashes, got ${hashes.length}');
+    final toHash = [...paths, rootWrapper, win64Wrapper, asi];
+    final hashes = await Isolate.run(() => _hashFiles(toHash));
+    if (hashes.length != toHash.length) {
+      throw StateError('expected ${toHash.length} hashes, got ${hashes.length}');
     }
     final candidate = hashes[0] == null ? null : pins[hashes[0]];
     final pin = candidate != null && candidate.baseDllSha256 == hashes[1]
@@ -129,12 +139,61 @@ class EverlightInstaller {
       gameVersion: _readVersion(),
       present: present,
       lastLoad: _lastLoad(),
+      intact: pin == null || _matchesPin(pin, hashes.sublist(2)),
     );
+  }
+
+  /// True when every present file is what [pin] installs. [hashes] are the
+  /// root wrapper, Win64 wrapper and asi, null where the file is missing.
+  bool _matchesPin(EverlightPin pin, List<String?> hashes) {
+    if (hashes.length != 3) throw ArgumentError.value(hashes.length, 'hashes');
+    final wrapper = pin.sha256ByRepoPath[everlightWrapperPath];
+    final loader = pin.sha256ByRepoPath[everlightAsiPath];
+    if (wrapper == null || loader == null) {
+      throw StateError('pin has no wrapper or asi hash');
+    }
+    final expected = [wrapper, wrapper, loader];
+    for (var i = 0; i < expected.length; i++) {
+      if (File(targets[i]).existsSync() && hashes[i] != expected[i]) {
+        return false;
+      }
+    }
+    return _cfgIsOurs() && _sigFolderIsOurs();
+  }
+
+  bool _cfgIsOurs() {
+    final file = File(cfg);
+    if (!file.existsSync()) return true;
+    try {
+      final bytes = file.readAsBytesSync();
+      return bytes.length == everlightCfg.length &&
+          bytes.indexed.every((e) => e.$2 == everlightCfg.codeUnitAt(e.$1));
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  bool _sigFolderIsOurs() {
+    final file = File(sig);
+    if (!file.existsSync()) return true;
+    try {
+      if (file.lengthSync() > everlightMaxFileBytes) return false;
+      final text = String.fromCharCodes(file.readAsBytesSync());
+      final m = _folderLine.firstMatch(text);
+      return m != null &&
+          m[0]!.substring(m[1]!.length).trim() ==
+              SilverPalaceInstall.modFolderName;
+    } on FileSystemException {
+      return false;
+    }
   }
 
   String _readVersion() {
     if (_game.versionFile.isEmpty) {
       throw StateError('install has no version file path');
+    }
+    if (!p.isWithin(_game.path, _game.versionFile)) {
+      throw StateError('version file is outside the game folder');
     }
     try {
       final lines = File(_game.versionFile).readAsLinesSync();
@@ -152,6 +211,9 @@ class EverlightInstaller {
   }
 
   DateTime? _lastLoad() {
+    if (_game.binariesPath.isEmpty) {
+      throw StateError('install has no binaries path');
+    }
     if (log.isEmpty || !p.isWithin(_game.binariesPath, log)) {
       throw StateError('log path is outside the game binaries folder');
     }
@@ -172,16 +234,13 @@ class EverlightInstaller {
     }
     await _refuseWhileRunning();
     final known = knownWrapperHashes(pins);
-    for (final w in [rootWrapper, win64Wrapper]) {
-      if (!await _isKnownWrapper(w, known, missingOk: true)) {
-        throw EverlightRefusal(_foreignWrapperMessage(w));
-      }
-    }
+    await _refuseForeignWrappers(known);
 
     final temp = Directory(_game.path).createTempSync(_stagePrefix);
     var keepTemp = false;
     try {
       final staged = await _stage(pin, temp.path);
+      await _refuseForeignWrappers(known);
       _placeAll(staged, p.join(temp.path, 'backup'));
     } on StateError catch (e) {
       keepTemp = e.message.startsWith(_undoFailedPrefix);
@@ -192,11 +251,24 @@ class EverlightInstaller {
     return status();
   }
 
+  Future<void> _refuseForeignWrappers(Set<String> known) async {
+    if (known.isEmpty) throw StateError('no known wrapper hashes');
+    for (final w in [rootWrapper, win64Wrapper]) {
+      if (!await _isKnownWrapper(w, known, missingOk: true)) {
+        throw EverlightRefusal(_foreignWrapperMessage(w));
+      }
+    }
+  }
+
   /// Removes what Modlinq installed. Returns the wrapper paths it kept
   /// because they are not Modlinq's.
   Future<List<String>> remove() async {
     await _refuseWhileRunning();
+    if (!Directory(_game.path).existsSync()) {
+      throw StateError('game folder is gone');
+    }
     final known = knownWrapperHashes(pins);
+    if (known.isEmpty) throw StateError('no known wrapper hashes');
     final kept = <String>[];
     for (final w in [rootWrapper, win64Wrapper]) {
       if (FileSystemEntity.typeSync(w) == FileSystemEntityType.notFound) {
@@ -225,7 +297,10 @@ class EverlightInstaller {
     if (folder.isEmpty || folder.contains('\r') || folder.contains('\n')) {
       throw ArgumentError.value(folder, 'folder', 'must be one line');
     }
-    final line = RegExp(r'^([ \t]*Folder[ \t]*=[ \t]*)[^\r\n]*', multiLine: true);
+    if (sig.length > _maxSigChars) {
+      throw ArgumentError.value(sig.length, 'sig', 'too long');
+    }
+    final line = _folderLine;
     if (line.hasMatch(sig)) {
       return sig.replaceFirstMapped(line, (m) => '${m[1]}$folder');
     }
@@ -234,6 +309,9 @@ class EverlightInstaller {
   }
 
   Future<void> _refuseWhileRunning() async {
+    if (!Directory(_game.path).existsSync()) {
+      throw StateError('game folder is gone');
+    }
     final watch = processes ?? GameProcessWatch();
     if (await watch.isRunning(SilverPalaceDetection.shippingExe)) {
       throw const EverlightRefusal(_closeGameMessage);
@@ -312,11 +390,11 @@ class EverlightInstaller {
         final i = _placeOrder[n];
         if (FileSystemEntity.typeSync(all[i]) != FileSystemEntityType.notFound) {
           final parked = p.join(backupDir, '$i');
-          File(all[i]).renameSync(parked);
+          final _ = File(all[i]).renameSync(parked);
           backups[i] = parked;
         }
         made.addAll(_makeParents(all[i]));
-        File(staged[i]).renameSync(all[i]);
+        final _ = File(staged[i]).renameSync(all[i]);
         placed.add(i);
       }
     } on Object catch (e) {
@@ -332,6 +410,7 @@ class EverlightInstaller {
   /// Creates the missing folders above [target], outermost first. Returns
   /// them in creation order.
   List<Directory> _makeParents(String target) {
+    if (target.isEmpty) throw ArgumentError.value(target, 'target', 'empty');
     if (!p.isWithin(_game.path, target)) {
       throw StateError('$target is outside the game folder');
     }
@@ -419,6 +498,7 @@ class EverlightInstaller {
   /// Deletes [path] when it is a folder with nothing in it.
   static void _deleteIfEmpty(String path) {
     if (path.isEmpty) throw ArgumentError.value(path, 'path', 'empty');
+    if (!p.isAbsolute(path)) throw ArgumentError.value(path, 'path', 'relative');
     final dir = Directory(path);
     if (!dir.existsSync()) return;
     try {

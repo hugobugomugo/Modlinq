@@ -32,8 +32,9 @@ class SilverPalaceModule extends GameModule {
   @override
   int get marketplaceGameId => 24145;
 
-  /// Pak mods copied into `Content/Paks/~mods`. Unlike NTE and Deadlock the
-  /// game reads them without a loader or patched config.
+  /// Pak mods copied into `Content/Paks/ModlinqMods`. Since 1.0.1.9 the game
+  /// loads them only through the Everlight loader, which Modlinq installs
+  /// from the Silver Palace settings.
   @override
   GameCaps get caps => const GameCaps(usesPakMods: true);
 

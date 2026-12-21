@@ -6,14 +6,8 @@ import 'file_download.dart';
 
 final RegExp _hexPattern = RegExp(r'^[0-9a-f]{64}$');
 
-/// Fetches [url] into [target] only when its sha256 is [sha256] and it is no
-/// larger than [maxBytes].
-///
-/// Pure dart:io, so it runs inside `Isolate.run`. The bytes land in
-/// `<target>.part` first. Every failure deletes that file, leaves no
-/// [target] and throws a [StateError].
-/// https with a host, or plain http only to 127.0.0.1 with a port. Never a
-/// user-info part, which could move the real host behind an `@`.
+/// Whether [url] may be fetched: https with a host, or plain http only to
+/// 127.0.0.1 with a port, and never with a user-info part.
 bool _allowedUrl(String url) {
   if (url.isEmpty) throw ArgumentError.value(url, 'url');
   final uri = Uri.tryParse(url);
@@ -22,6 +16,12 @@ bool _allowedUrl(String url) {
   return uri.scheme == 'http' && uri.host == '127.0.0.1' && uri.hasPort;
 }
 
+/// Fetches [url] into [target] only when its sha256 is [sha256] and it is no
+/// larger than [maxBytes].
+///
+/// Pure dart:io, so it runs inside `Isolate.run`. The bytes land in
+/// `<target>.part` first. Every failure deletes that file, leaves no
+/// [target] and throws a [StateError].
 Future<void> downloadVerified({
   required String url,
   required String target,

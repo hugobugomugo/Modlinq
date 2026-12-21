@@ -19,6 +19,7 @@ import 'config_service.dart';
 import 'file_download.dart';
 import 'gamebanana_client.dart';
 import 'marketplace_queue.dart';
+import 'serial_section.dart';
 import 'nte_mod_manager.dart';
 import 'nte_mods_adapter.dart';
 
@@ -29,6 +30,10 @@ import 'nte_mods_adapter.dart';
 /// the download. Everything the install needs is decided before it starts.
 class MarketplaceInstaller {
   final http.Client _client;
+
+  /// Downloads run side by side, the unpack into the library does not: two
+  /// imports at once could pick the same folder name and both write config.
+  final SerialSection _unpack = SerialSection();
 
   MarketplaceInstaller({http.Client? client})
     : _client = client ?? http.Client();
@@ -46,47 +51,64 @@ class MarketplaceInstaller {
     final temp = await Directory.systemTemp.createTemp('modlinq-marketplace');
     try {
       final archive = await _download(job.file, temp, onProgress);
-
-      final config = await ApiService.getConfigService();
-      final game = GameTypeX.fromKey(job.gameKey);
-
-      final replaces = job.replaces;
-      final installedName = replaces == null
-          ? await _importArchive(
-              archive,
-              game,
-              config,
-              ModName.sanitize(job.mod.name),
-            )
-          : await replaceInLibrary(
-              _fileManagerFor(game, config) ??
-                  (throw StateError('Set the game folder in settings first')),
-              archive.path,
-              replaces,
-            );
-
-      await config.setMarketplaceInstalled(
-        job.gameKey,
-        job.mod.id,
-        true,
-        name: installedName,
-      );
-
-      // An update keeps the category and preview the user already has.
-      if (replaces == null) {
-        await _applyCategory(job.mod, installedName, game, config);
-        await _savePreview(job.mod, installedName, game, config);
+      await _unpack.enter();
+      try {
+        return await _importDownloaded(job, archive, started);
+      } finally {
+        _unpack.leave();
       }
-
-      AppLog.info(
-        'Installed "$installedName" in '
-        '${DateTime.now().difference(started).inMilliseconds} ms',
-      );
-
-      return installedName;
     } finally {
       await temp.delete(recursive: true).catchError((_) => temp);
     }
+  }
+
+  Future<String> _importDownloaded(
+    MarketplaceJob job,
+    File archive,
+    DateTime started,
+  ) async {
+    if (!archive.existsSync()) {
+      throw StateError('download is gone: ${archive.path}');
+    }
+    if (job.gameKey.isEmpty) throw ArgumentError.value(job.gameKey, 'gameKey');
+
+    final config = await ApiService.getConfigService();
+    final game = GameTypeX.fromKey(job.gameKey);
+
+    final replaces = job.replaces;
+    final installedName = replaces == null
+        ? await _importArchive(
+            archive,
+            game,
+            config,
+            ModName.sanitize(job.mod.name),
+          )
+        : await replaceInLibrary(
+            _fileManagerFor(game, config) ??
+                (throw StateError('Set the game folder in settings first')),
+            archive.path,
+            replaces,
+          );
+
+    await config.setMarketplaceInstalled(
+      job.gameKey,
+      job.mod.id,
+      true,
+      name: installedName,
+    );
+
+    // An update keeps the category and preview the user already has.
+    if (replaces == null) {
+      await _applyCategory(job.mod, installedName, game, config);
+      await _savePreview(job.mod, installedName, game, config);
+    }
+
+    AppLog.info(
+      'Installed "$installedName" in '
+      '${DateTime.now().difference(started).inMilliseconds} ms',
+    );
+
+    return installedName;
   }
 
   /// Downloads [file] into [dir] in an isolate of its own (see
@@ -393,10 +415,7 @@ class MarketplaceInstaller {
       if (game.usesPakMods) {
         // These take free-form categories, so a hero the roster has not caught
         // up with still groups the mod under its own name.
-        await _fileManagerFor(
-          game,
-          config,
-        )?.setCategory(
+        await _fileManagerFor(game, config)?.setCategory(
           installedName,
           id ?? label.replaceAll(RegExp(r'[/\\]+'), ' '),
         );

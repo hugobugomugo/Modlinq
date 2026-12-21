@@ -107,6 +107,16 @@ void main() {
     expect(progress.last, 1.0);
   });
 
+  test('maxBytes stops a ranged download whose total is too big', () async {
+    final server = await serve(4096);
+
+    await expectLater(
+      downloadFile(server.url, target, (_) {}, maxBytes: 1024),
+      throwsA(isA<HttpException>()),
+    );
+    expect(server.ranges, ['bytes=0-']);
+  });
+
   test('a small file takes one connection', () async {
     final server = await serve(5000);
 

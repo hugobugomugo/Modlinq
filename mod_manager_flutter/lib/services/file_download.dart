@@ -25,6 +25,10 @@ const int _maxReconnects = 3;
 ///
 /// Completing [abort] ends the download at once, a stalled connection too,
 /// deletes what was written and throws a [StateError].
+///
+/// With [maxBytes] set, a size above it that the server announces ends the
+/// download with an [HttpException] before a byte is written, and a body that
+/// runs past it ends with a [StateError]. Null puts no limit on the size.
 Future<void> downloadFile(
   String url,
   String path,
@@ -32,8 +36,12 @@ Future<void> downloadFile(
   int segments = downloadSegments,
   int minSegmented = minSegmentedSize,
   Future<void>? abort,
+  int? maxBytes,
 }) async {
   if (url.isEmpty) throw ArgumentError.value(url, 'url', 'must not be empty');
+  if (maxBytes != null && maxBytes <= 0) {
+    throw ArgumentError.value(maxBytes, 'maxBytes', 'must be positive');
+  }
   if (path.isEmpty) throw ArgumentError.value(path, 'path', 'must not be empty');
   final client = HttpClient()..userAgent = 'modlinq-marketplace';
   var aborted = false;
@@ -46,7 +54,15 @@ Future<void> downloadFile(
       })
       .ignore();
   try {
-    await _download(client, url, path, onProgress, segments, minSegmented);
+    await _download(
+      client,
+      url,
+      path,
+      onProgress,
+      segments,
+      minSegmented,
+      maxBytes,
+    );
     if (aborted) throw StateError('download aborted');
   } on Object {
     if (!aborted) rethrow;
@@ -65,6 +81,7 @@ Future<void> _download(
   void Function(double progress) onProgress,
   int segments,
   int minSegmented,
+  int? maxBytes,
 ) async {
   if (segments < 1) throw ArgumentError.value(segments, 'segments');
   if (minSegmented < 0) throw ArgumentError.value(minSegmented, 'minSegmented');
@@ -83,6 +100,9 @@ Future<void> _download(
   var total = 0;
   void count(int bytes) {
     received += bytes;
+    if (maxBytes != null && received > maxBytes) {
+      throw StateError('download is larger than $maxBytes bytes');
+    }
     if (total > 0) onProgress(received / total);
   }
 
@@ -94,11 +114,13 @@ Future<void> _download(
     final first = await _open(client, uri, 0, null);
     if (first.statusCode == HttpStatus.ok) {
       total = first.contentLength;
+      _checkSize(total, maxBytes, uri);
       await _fill(client, null, first, 0, null, writeAt, count);
       return;
     }
 
     total = _totalOf(first);
+    _checkSize(total, maxBytes, uri);
     // The other ranges go to the cache node the redirects ended on, so every
     // part comes from the same copy of the file.
     final node = first.redirects.isEmpty
@@ -114,6 +136,14 @@ Future<void> _download(
   } finally {
     await writes.catchError((_) {});
     await file.close();
+  }
+}
+
+/// Refuses a size the server announced that is above [maxBytes]. A size of
+/// zero or less means the server did not announce one.
+void _checkSize(int size, int? maxBytes, Uri uri) {
+  if (maxBytes != null && size > maxBytes) {
+    throw HttpException('Download is larger than $maxBytes bytes', uri: uri);
   }
 }
 

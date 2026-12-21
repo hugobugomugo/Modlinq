@@ -177,3 +177,68 @@ explicit opt-in.
 - Find out what `CHKSUM` is and whether Modlinq has to touch it.
 - In-game check: done by the user, never by the builder. The builder never starts Silver
   Palace.
+
+## Builder findings
+
+Research on 2026-12-21, read-only. Aurora at `3dbffc4f8ff607b517f7c6571aceff3d9b2a672a`
+(newest `Bin/sp` commit), Bureau at `ee41e1a9f19372fbed9f09f012293aa6bff012a0`.
+
+- **Local build** (`Saved/Version/Version.txt`: `1.0.1.16`, no newline):
+  - `SilverPalaceClient-Win64-Shipping.exe`:
+    `a100d60c3fd46452060778bcb6931c290382a3a83080717ee4e717eebcda0b45`
+  - `SilverPalaceClient-Win64-ShippingBase.dll`:
+    `e653a4c3847d6e999549267ececaa9cdae10d0c7c74245ca7f029b8c2fa3b0f1`
+  - The exe hash is the same value Bureau pins as `// 1.0.1.11`
+    (`SEED_TRUSTED_EXE_SHA256` in `mod-session.js`). The exe alone cannot tell 1.0.1.11
+    from 1.0.1.16, which is why a pin also carries the base DLL hash.
+- **Commit: no commit proven.** `everlightPins` is `{}`.
+  - Neither hash nor the string `1.0.1.16` appears in any text file of the eight `Bin/sp`
+    commits (`3dbffc4`, `fb7195b`, `73f0813`, `bbd64e4`, `2723a4b`, `d024652`, `37ecb97`,
+    `3a8c795`).
+  - No release (latest `v2.4.0`) or commit message names 1.0.1.16.
+  - Bureau's pin (`bbd64e4…`) names 1.0.1.11, not 1.0.1.16, though with the user's exe hash.
+  - The three pinned files are byte-identical at `bbd64e4`, `73f0813`, `fb7195b` and
+    `3dbffc4` (same git blob ids). Aurora's "updated engine CREFs" in `fb7195b` changed
+    only files Modlinq does not download (`EverlightEngineLib-x64.asi` new, `Plugins/ipc.asi`).
+- **File hashes** (the same at all four commits above, and equal to Bureau's pin):
+  - `Bin/sp/Wrappers/dbghelp.dll`: `e89d0b88b085df15967a4ba4fb8c870b9b200901b3c9e697eb1d486e2cbae333`
+  - `Bin/sp/Everlight.asi`: `334263494b4794cc7af6dbc7fc93df325dc75361e9925a21d9bb71b949ba2f1d`
+  - `Bin/sp/Configurations/Everlight.sig`: `3463785fb9ee0fc5c4901686613e33fd5c49deee9fd978691bfe6180b548d73a`
+  - The repo paths are the ones in the plan.
+- **Dependencies: none beyond the three files and the written `.cfg`.**
+  - Aurora's own SP definition (`crates/shared/src/classes/games/sp.rs`) marks
+    `Everlight.asi` and `Everlight.cfg` required, `EverlightEngineLib-x64.asi` and
+    `Plugins/ipc.asi` optional.
+  - `strings`/`strings -el` on `Everlight.asi` and `dbghelp.dll`: no `\\.\pipe\`, `ipc`,
+    `127.0.0.1`, `http`, `localhost` or `Addons`. `Plugins` and `Modules` are folders
+    Everlight loads extra `.asi` from, skipped while `third_party_modules = false`.
+    `EverlightEngineLib-x64.asi` is loaded as an optional plugin after the renderer starts.
+  - Bureau runs with exactly wrapper, `.asi`, `.cfg` and `.sig`.
+- **`.sig` edit rule:** plain-text INI, LF line endings, no newline at the end of the file,
+  not signed. Aurora's app writes the same bytes from `production/engine/SP/everlight.sig`.
+  Line 3 of the `[Everlight]` section is `Folder = AuroraMods`; it is the only `Folder`
+  line. Replace that line's value and keep every other byte, like Bureau's `bureauSig()`.
+  With `ModlinqMods` the result hashes to
+  `2060dd8f0a19f2db131c09c28c885723219e359ac4b6a80737fb153ec505afcf`. `Debug  = true` is
+  already set upstream (Bureau forces it). All three targets patch only
+  `SilverPalaceClient-Win64-Shipping.exe` by byte pattern.
+- **Subfolders: allowed.** Bureau copies mods flat, so it does not answer this. Aurora,
+  with the same Everlight and `Folder = AuroraMods`, files every SP mod as
+  `AuroraMods/<mod>/…` or `AuroraMods/AU GRP - <group>/<mod>/…` and ignores loose files in
+  `AuroraMods/` (`scan_mods` in `crates/main/src/classes/pages/modmanager.rs`). Everlight
+  has no Aurora group naming in it. Modlinq's `ModlinqMods/<category>/<mod>/` is the same
+  depth. Not run in game; the user's in-game check confirms it.
+- **Log path: `Win64/Everlight.log`.** Disassembly of both `Everlight.asi` and the wrapper:
+  the log is `parent(GetModuleFileNameW(NULL))/Everlight.log`, the folder of the host exe.
+  Bureau looks in `Win64/Everlight/Everlight.log` first, then `Win64/Everlight.log`; only
+  the second matches the binaries. If the root `SilverPalaceClient.exe` loads the root
+  wrapper, a `root/Everlight.log` may appear too.
+- **`CHKSUM`:** a marker from NTE's `Bin/nte/Plugins/chksum.asi` ("chksum -- game build
+  guard", writes `CHKSUM` on a ResVersion mismatch). Aurora's CHKSUM watcher is shared by
+  both games. The SP payload has no `chksum.asi`, and neither `Everlight.asi` nor the SP
+  wrapper contains `CHKSUM`. Bureau removes it while the game runs and shows a
+  checksum-mismatch notice; its exit-time delete existed only in 1.2.0 (`f23e660`) and
+  was dropped in `ce53d50`. Nothing requires removing it between game starts, and the user's
+  `Win64` has none. **Decision:** Modlinq never touches `CHKSUM`, because Everlight does not
+  create it, so it stays off Remove's list.
+- **No stop condition holds.**

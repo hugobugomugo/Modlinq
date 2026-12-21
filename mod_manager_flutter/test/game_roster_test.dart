@@ -3,6 +3,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:modlinq/models/game_type.dart';
 import 'package:modlinq/utils/game_roster.dart';
+import 'package:modlinq/utils/endfield_characters.dart';
 import 'package:modlinq/utils/mod_categories.dart';
 import 'package:modlinq/utils/nte_characters.dart';
 import 'package:modlinq/utils/ww_characters.dart';
@@ -85,7 +86,52 @@ void main() {
     });
   });
 
+  group('idInModName', () {
+    test('short operator names only match as whole words', () {
+      final roster = GameRoster.of(GameType.endfield);
+
+      expect(roster.idInModName('Mega Menu Visible'), isNull);
+      expect(roster.idInModName('Okay Outfit'), isNull);
+      expect(roster.idInModName('Kay Outfit'), 'kay');
+      expect(roster.idInModName('Si Summer Dress'), 'si');
+    });
+
+    test('names with spaces, underscores or camel case find the operator', () {
+      final roster = GameRoster.of(GameType.endfield);
+
+      expect(roster.idInModName('Zhuang Fangyi Ink'), 'zhuang_fangyi');
+      expect(roster.idInModName('Last_Rite Maid'), 'last_rite');
+      expect(roster.idInModName('ChenQianyu Cheongsam'), 'chen_qianyu');
+      expect(roster.idInModName('Glow FX Decensor'), isNull);
+    });
+
+    test('zzz names glued together still find the agent', () {
+      final roster = GameRoster.of(GameType.zzz);
+
+      expect(roster.idInModName('YiXuan-yyzj-0.3-ZZZ2.1'), 'yixuan');
+      expect(roster.idInModName('astrashiningeridu800'), 'astra');
+      expect(roster.idInModName('Ju Fufu Tigerr!'), 'jufufu');
+      expect(roster.idInModName('Remielle_OG Variant Seraphic Sin'), 'remielle');
+    });
+  });
+
   group('idForLabel', () {
+    test('maps an endfield operator subcategory onto a roster id', () {
+      final roster = GameRoster.of(GameType.endfield);
+
+      expect(roster.characterIds, endfieldCharacters);
+      expect(roster.characterIds, hasLength(37));
+      expect(roster.idForLabel('Endministrator (F)'), 'endministrator_f');
+      expect(roster.idForLabel('Endministrator (M)'), 'endministrator_m');
+      expect(roster.idForLabel('Zhuang Fangyi'), 'zhuang_fangyi');
+      expect(roster.idForLabel('Operators'), isNull);
+      expect(roster.displayNameOf('chen_qianyu'), 'Chen Qianyu');
+      expect(
+        roster.iconPathFor('yvonne'),
+        endsWith(p.join('packs', 'endfield', 'characters_endfield', 'yvonne.png')),
+      );
+    });
+
     test('maps a silver palace subcategory onto a roster id', () {
       final roster = GameRoster.of(GameType.silverPalace);
       expect(roster.idForLabel('Captain Kaboom'), 'captain_kaboom');
@@ -116,6 +162,18 @@ void main() {
     test('works for the other games too, they share the mechanism', () {
       expect(GameRoster.of(GameType.nte).idForLabel('Mint'), 'mint');
       expect(GameRoster.of(GameType.nte).idForLabel('Esper Zero'), 'zero');
+    });
+
+    test('the NTE espers added after launch answer to their names', () {
+      final roster = GameRoster.of(GameType.nte);
+
+      expect(roster.idForLabel('Akane'), 'akane');
+      expect(roster.idForLabel('Akane Rin'), 'akane');
+      expect(roster.idForLabel('Blackbird'), 'blackbird');
+      expect(roster.idForLabel('Black Bird'), 'blackbird');
+      expect(roster.idForLabel('Elyms'), 'elyms');
+      expect(roster.idForLabel('Nitsa'), 'nitsa');
+      expect(roster.idForLabel('Zero (F)'), isNull);
     });
   });
 }

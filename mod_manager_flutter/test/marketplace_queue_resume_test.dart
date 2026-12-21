@@ -28,7 +28,11 @@ GameBananaFile _file(String name) => GameBananaFile(
 );
 
 MarketplaceJob _job(int id, String name, {String gameKey = 'deadlock'}) =>
-    MarketplaceJob(mod: _mod(id, name), file: _file('$name.zip'), gameKey: gameKey);
+    MarketplaceJob(
+      mod: _mod(id, name),
+      file: _file('$name.zip'),
+      gameKey: gameKey,
+    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -114,19 +118,30 @@ void main() {
   });
 
   group('restore', () {
-    MarketplaceQueue queueThatHangs() =>
-        MarketplaceQueue(worker: (job, onProgress) => Completer<String>().future);
+    MarketplaceQueue queueThatHangs() => MarketplaceQueue(
+      worker: (job, onProgress) => Completer<String>().future,
+    );
 
-    test('puts interrupted jobs back and starts the first one', () async {
-      final queue = queueThatHangs();
+    test(
+      'puts interrupted jobs back and starts up to the parallel limit',
+      () async {
+        final queue = queueThatHangs();
+        final jobs = [
+          for (var id = 1; id <= MarketplaceQueue.maxParallel + 1; id++)
+            _job(id, 'Mod $id'),
+        ];
 
-      queue.restore([_job(1, 'One'), _job(2, 'Two')]);
-      await Future<void>.delayed(Duration.zero);
+        queue.restore(jobs);
+        await Future<void>.delayed(Duration.zero);
 
-      expect(queue.pending, hasLength(2));
-      expect(queue.value.first.status, MarketplaceJobStatus.running);
-      expect(queue.value.last.status, MarketplaceJobStatus.queued);
-    });
+        expect(queue.pending, hasLength(jobs.length));
+        final running = queue.value
+            .where((job) => job.status == MarketplaceJobStatus.running)
+            .map((job) => job.mod.id);
+        expect(running, [1, 2, 3]);
+        expect(queue.value.last.status, MarketplaceJobStatus.queued);
+      },
+    );
 
     test('a mod already queued this session is not duplicated', () async {
       final queue = queueThatHangs();

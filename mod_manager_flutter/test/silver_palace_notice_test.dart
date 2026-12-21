@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:modlinq/games/game_module.dart';
 import 'package:modlinq/games/silver_palace/silver_palace_module.dart';
 import 'package:modlinq/models/game_type.dart';
 import 'package:modlinq/services/config_service.dart';

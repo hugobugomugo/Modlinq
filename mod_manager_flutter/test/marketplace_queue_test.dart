@@ -24,7 +24,9 @@ GameBananaMod _mod(int id) => GameBananaMod(
 
 void main() {
   test('a single job runs and reports the installed name', () async {
-    final queue = MarketplaceQueue(worker: (job, _) async => 'Installed ${job.mod.id}');
+    final queue = MarketplaceQueue(
+      worker: (job, _) async => 'Installed ${job.mod.id}',
+    );
 
     queue.enqueue(_mod(1), _file, 'zzz');
     await pumpEventQueue();
@@ -33,52 +35,67 @@ void main() {
     expect(queue.value.single.installedAs, 'Installed 1');
   });
 
-  test('jobs run one at a time, in the order they were added', () async {
-    final running = <int>[];
-    var concurrent = 0;
-    var maxConcurrent = 0;
+  test(
+    'at most three jobs run at once, started in the order they were added',
+    () async {
+      final started = <int>[];
+      final gates = <int, Completer<String>>{};
+      final queue = MarketplaceQueue(
+        worker: (job, _) {
+          started.add(job.mod.id);
+          return (gates[job.mod.id] = Completer<String>()).future;
+        },
+      );
 
-    final queue = MarketplaceQueue(
-      worker: (job, _) async {
-        concurrent++;
-        maxConcurrent = concurrent > maxConcurrent ? concurrent : maxConcurrent;
-        // A real await gap is enough to expose overlap; a timed delay would
-        // just make the test slow.
-        await Future<void>.delayed(Duration.zero);
-        running.add(job.mod.id);
-        concurrent--;
-        return 'ok';
-      },
-    );
+      for (var id = 1; id <= 5; id++) {
+        queue.enqueue(_mod(id), _file, 'zzz');
+      }
+      await pumpEventQueue();
 
-    queue.enqueue(_mod(1), _file, 'zzz');
-    queue.enqueue(_mod(2), _file, 'zzz');
-    queue.enqueue(_mod(3), _file, 'zzz');
-    await pumpEventQueue(times: 50);
+      expect(started, [1, 2, 3]);
+      expect(MarketplaceQueue.maxParallel, 3);
 
-    expect(running, [1, 2, 3]);
-    expect(maxConcurrent, 1);
-  });
+      gates[2]!.complete('ok');
+      await pumpEventQueue();
+      expect(started, [1, 2, 3, 4]);
 
-  test('a queued mod does not block the ones behind it when it fails', () async {
-    final done = <int>[];
+      for (final id in [1, 3, 4]) {
+        gates[id]!.complete('ok');
+      }
+      await pumpEventQueue();
+      gates[5]!.complete('ok');
+      await pumpEventQueue();
 
-    final queue = MarketplaceQueue(
-      worker: (job, _) async {
-        if (job.mod.id == 1) throw StateError('download failed');
-        done.add(job.mod.id);
-        return 'ok';
-      },
-    );
+      expect(started, [1, 2, 3, 4, 5]);
+      expect(
+        queue.value.every((job) => job.status == MarketplaceJobStatus.done),
+        isTrue,
+      );
+    },
+  );
 
-    queue.enqueue(_mod(1), _file, 'zzz');
-    queue.enqueue(_mod(2), _file, 'zzz');
-    await pumpEventQueue(times: 20);
+  test(
+    'a queued mod does not block the ones behind it when it fails',
+    () async {
+      final done = <int>[];
 
-    expect(queue.jobFor(1, 'zzz')!.status, MarketplaceJobStatus.failed);
-    expect(queue.jobFor(1, 'zzz')!.error, contains('download failed'));
-    expect(done, [2]);
-  });
+      final queue = MarketplaceQueue(
+        worker: (job, _) async {
+          if (job.mod.id == 1) throw StateError('download failed');
+          done.add(job.mod.id);
+          return 'ok';
+        },
+      );
+
+      queue.enqueue(_mod(1), _file, 'zzz');
+      queue.enqueue(_mod(2), _file, 'zzz');
+      await pumpEventQueue(times: 20);
+
+      expect(queue.jobFor(1, 'zzz')!.status, MarketplaceJobStatus.failed);
+      expect(queue.jobFor(1, 'zzz')!.error, contains('download failed'));
+      expect(done, [2]);
+    },
+  );
 
   test('the same mod is not queued twice while it is still pending', () async {
     final completer = Completer<String>();
@@ -146,7 +163,8 @@ void main() {
   test('finished jobs can be cleared, pending ones stay', () async {
     final completer = Completer<String>();
     final queue = MarketplaceQueue(
-      worker: (job, _) => job.mod.id == 1 ? Future.value('ok') : completer.future,
+      worker: (job, _) =>
+          job.mod.id == 1 ? Future.value('ok') : completer.future,
     );
 
     queue.enqueue(_mod(1), _file, 'zzz');

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -515,6 +516,78 @@ void main() {
 
       final files = await client.files(1);
       expect(files.map((f) => f.name), ['new.zip']);
+    });
+  });
+
+  group('description', () {
+    test('asks for the text property only and returns its html', () async {
+      Uri? asked;
+      final client = GameBananaClient(
+        client: MockClient((request) async {
+          asked = request.url;
+          return http.Response(jsonEncode({'_sText': '<p>Numpad 1 hat</p>'}), 200);
+        }),
+      );
+
+      expect(await client.description(612345), '<p>Numpad 1 hat</p>');
+      expect(asked.toString(), 'https://gamebanana.com/apiv11/Mod/612345?_csvProperties=_sText');
+    });
+
+    test('a mod without a description returns null', () async {
+      final client = GameBananaClient(
+        client: MockClient((_) async => http.Response(jsonEncode({'_sText': '  '}), 200)),
+      );
+
+      expect(await client.description(1), isNull);
+    });
+
+    test('an api error is surfaced', () async {
+      final client = GameBananaClient(
+        client: MockClient((_) async => http.Response('gone', 404)),
+      );
+
+      expect(() => client.description(1), throwsA(isA<http.ClientException>()));
+    });
+
+    test('refuses a declared body over the cap', () async {
+      final big = jsonEncode({'_sText': 'x' * GameBananaClient.maxDescriptionBytes});
+      final client = GameBananaClient(
+        client: MockClient((_) async => http.Response(big, 200)),
+      );
+
+      expect(() => client.description(1), throwsStateError);
+    });
+
+    test('stops reading a streamed body once it passes the cap', () async {
+      final chunk = List<int>.filled(64 * 1024, 0x20);
+      final client = GameBananaClient(
+        client: MockClient.streaming(
+          (_, _) async => http.StreamedResponse(
+            Stream.fromIterable([for (var i = 0; i < 20; i++) chunk]),
+            200,
+          ),
+        ),
+      );
+
+      expect(() => client.description(1), throwsStateError);
+    });
+
+    test('gives up after the timeout', () async {
+      final client = GameBananaClient(
+        client: MockClient((_) async {
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          return http.Response(jsonEncode({'_sText': 'late'}), 200);
+        }),
+      );
+
+      expect(
+        () => client.description(1, timeout: const Duration(milliseconds: 20)),
+        throwsA(isA<TimeoutException>()),
+      );
+    });
+
+    test('refuses an id that cannot exist', () {
+      expect(() => GameBananaClient().description(0), throwsArgumentError);
     });
   });
 }

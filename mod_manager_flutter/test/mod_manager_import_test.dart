@@ -15,6 +15,7 @@ void main() {
   late String modsPath;
   late ProviderContainer container;
   late ModManagerService manager;
+  late ConfigService config;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -26,7 +27,7 @@ void main() {
     Directory(linksPath).createSync(recursive: true);
 
     // Must stay inside tmp: without it this writes the real user config.
-    final config = ConfigService(
+    config = ConfigService(
       await SharedPreferences.getInstance(),
       configDirectory: tmp.path,
     );
@@ -46,6 +47,23 @@ void main() {
       ..createSync(recursive: true)
       ..writeAsStringSync(content);
   }
+
+  test('a game switch during an import keeps the mod in the first game', () async {
+    final efLib = p.join(tmp.path, 'ef_lib');
+    Directory(efLib).createSync(recursive: true);
+    await config.setXxmiPaths('endfield', efLib, p.join(tmp.path, 'ef_links'));
+    expect(await config.setCurrentGame('endfield'), isTrue);
+    final source = p.join(tmp.path, 'download', 'Yvonne Coat');
+    writeFile(p.join(source, 'mod.ini'), 'ini');
+
+    final pending = manager.importMods([source]);
+    expect(await config.setCurrentGame('zzz'), isTrue);
+    final (imported, _) = await pending;
+
+    expect(imported, ['Yvonne Coat']);
+    expect(Directory(p.join(efLib, 'Yvonne Coat')).existsSync(), isTrue);
+    expect(Directory(p.join(modsPath, 'Yvonne Coat')).existsSync(), isFalse);
+  });
 
   test('a folder is copied with its whole tree', () async {
     final source = p.join(tmp.path, 'download', 'CoolSkin');
@@ -91,7 +109,14 @@ void main() {
     });
 
     test('Wuthering Waves aliases are matched as words', () async {
+      expect(await config.setXxmiPaths('ww', config.zzzModsPath!, config.zzzSaveModsPath!), isTrue);
+      expect(await config.setCurrentGame('ww'), isTrue);
+
       expect(await tagOf('Spectro Rover Coat'), 'rover_spectro');
+    });
+
+    test('another game\'s names never tag a zzz mod', () async {
+      expect(await tagOf('Spectro Rover Coat'), isNull);
     });
 
     test('a name with no known agent stays untagged', () async {

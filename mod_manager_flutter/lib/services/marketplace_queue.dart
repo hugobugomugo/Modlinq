@@ -93,13 +93,17 @@ typedef MarketplaceWorker =
 /// Runs marketplace installs one after another.
 ///
 /// Clicking install on a second mod while the first is still downloading used
-/// to be impossible; now it queues. Sequential on purpose: parallel downloads
-/// of 200 MB archives fight for bandwidth and the unpack step is disk bound
-/// anyway.
+/// to be impossible; now it queues. A few jobs run side by side: one
+/// GameBanana download reached only 0.4 to 3 MB/s, far below a home line.
+/// The unpack step behind each download stays one at a time, see
+/// [MarketplaceInstaller].
 class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
   final MarketplaceWorker worker;
 
-  bool _isProcessing = false;
+  /// Jobs that run at once.
+  static const int maxParallel = 3;
+
+  int _workers = 0;
 
   /// Most jobs one drain works through. Far above any real session, so
   /// reaching it means a job never left the queued state.
@@ -129,7 +133,9 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
     if (existing != null && !existing.isFinished) return false;
 
     value = [
-      ...value.where((job) => !(job.mod.id == mod.id && job.gameKey == gameKey)),
+      ...value.where(
+        (job) => !(job.mod.id == mod.id && job.gameKey == gameKey),
+      ),
       MarketplaceJob(
         mod: mod,
         file: file,
@@ -172,10 +178,21 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
   void clearFinished() =>
       value = value.where((job) => !job.isFinished).toList();
 
+  /// Starts workers until [maxParallel] run. Each takes queued jobs, oldest
+  /// first, until none is left.
   Future<void> _drain() async {
-    if (_isProcessing) return;
-    _isProcessing = true;
+    final spare = maxParallel - _workers;
+    if (spare <= 0) return;
 
+    final workers = <Future<void>>[];
+    for (var i = 0; i < spare; i++) {
+      workers.add(_work());
+    }
+    await Future.wait(workers);
+  }
+
+  Future<void> _work() async {
+    _workers++;
     try {
       for (var i = 0; i < maxJobsPerDrain; i++) {
         final next = value.firstWhere(
@@ -184,11 +201,13 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
         );
         if (identical(next, _noJob)) return;
 
+        // _run marks the job running before its first await, so the next
+        // worker can never pick the same one.
         await _run(next);
       }
       AppLog.error('MarketplaceQueue: stopped after $maxJobsPerDrain jobs');
     } finally {
-      _isProcessing = false;
+      _workers--;
     }
   }
 

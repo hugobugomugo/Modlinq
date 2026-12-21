@@ -16,6 +16,12 @@ void main() {
     GameType.wutheringWaves: 'packs/ww/characters_ww is empty, no portraits yet',
   };
 
+  // Single characters whose portrait is still being picked. A file landing
+  // fails the second test below until its id is dropped from here.
+  const pendingPortraits = {
+    GameType.nte: {'akane', 'blackbird', 'elyms', 'nitsa'},
+  };
+
   for (final game in GameType.values) {
     final roster = GameRoster.of(game);
     // The pack sources in the repo, which tool/build_packs.dart zips.
@@ -24,11 +30,23 @@ void main() {
     group('${game.name} portraits', () {
       test('every character in the roster has an icon on disk',
           skip: missingArtwork[game], () {
+        final pending = pendingPortraits[game] ?? const <String>{};
         final missing = roster.characterIds
+            .where((id) => !pending.contains(id))
             .where((id) => !File(p.join(source, '$id.png')).existsSync())
             .toList();
 
         expect(missing, isEmpty, reason: 'no portrait for: $missing');
+      });
+
+      test('pending portraits are still missing and on the roster', () {
+        final pending = pendingPortraits[game] ?? const <String>{};
+        final landed = pending
+            .where((id) => File(p.join(source, '$id.png')).existsSync())
+            .toList();
+
+        expect(landed, isEmpty, reason: 'drop from pendingPortraits: $landed');
+        expect(roster.characterIds, containsAll(pending));
       });
 
       test('every icon on disk belongs to a character in the roster', () {

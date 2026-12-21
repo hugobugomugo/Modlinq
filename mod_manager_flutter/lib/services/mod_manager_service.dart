@@ -11,6 +11,7 @@ import 'config_service.dart';
 import 'platform_service.dart';
 import 'platform_service_factory.dart';
 import 'ini_parser_service.dart';
+import '../utils/endfield_characters.dart';
 import 'app_log.dart';
 
 class ModManagerService {
@@ -26,10 +27,9 @@ class ModManagerService {
   String? get modsPath => _configService.modsPath;
   String? get saveModsPath => _configService.saveModsPath;
 
-  Future<(bool, String)> validatePaths() async {
-    final mods = modsPath;
-    final saveMods = saveModsPath;
+  Future<(bool, String)> validatePaths() => _validatePaths(modsPath, saveModsPath);
 
+  Future<(bool, String)> _validatePaths(String? mods, String? saveMods) async {
     if (mods == null || mods.isEmpty || saveMods == null || saveMods.isEmpty) {
       return (false, 'Paths not configured. Set them in Settings.');
     }
@@ -526,13 +526,19 @@ class ModManagerService {
   }
 
   Future<(List<String>, Map<String, String>)> importMods(List<String> folderPaths) async {
+    // Read before the first await: a game switch while this copies must not
+    // send the rest of the folders into the other game's library.
+    final library = modsPath;
+    final links = saveModsPath;
+    if (folderPaths.isEmpty) return (<String>[], <String, String>{});
+
     try {
-      final (valid, _) = await validatePaths();
-      if (!valid) return (<String>[], <String, String>{});
+      final (valid, _) = await _validatePaths(library, links);
+      if (!valid || library == null) return (<String>[], <String, String>{});
 
       final importedMods = <String>[];
       final autoTags = <String, String>{};
-      final modsDir = Directory(modsPath!);
+      final modsDir = Directory(library);
 
       if (!await modsDir.exists()) {
         await modsDir.create(recursive: true);
@@ -543,7 +549,7 @@ class ModManagerService {
         if (!await sourceDir.exists()) continue;
 
         final modName = path.basename(folderPath);
-        final targetPath = path.join(modsPath!, modName);
+        final targetPath = path.join(library, modName);
         final targetDir = Directory(targetPath);
 
         if (await targetDir.exists()) continue;
@@ -683,13 +689,19 @@ class ModManagerService {
     'zhezhi': ['zhezhi'],
   };
 
-  /// Every alias as a whole-word match, compiled once, in table order: ZZZ
-  /// before WW, and "starlight billy" before "billy".
-  static final List<(String, String, RegExp)> _aliasPatterns = [
-    for (final table in [_zzzAliases, _wwAliases])
+  /// Every alias as a whole-word match, compiled once, in table order, each
+  /// tagged with the game whose roster it belongs to: "starlight billy"
+  /// before "billy".
+  static final List<(String, String, String, RegExp)> _aliasPatterns = [
+    for (final (game, table) in [
+      ('zzz', _zzzAliases),
+      ('ww', _wwAliases),
+      ('endfield', endfieldCharacterAliases),
+    ])
       for (final entry in table.entries)
         for (final alias in entry.value)
           (
+            game,
             entry.key,
             alias,
             RegExp(r'\b' + RegExp.escape(alias) + r'\b', caseSensitive: false),
@@ -761,9 +773,16 @@ class ModManagerService {
     return null;
   }
 
-  /// First alias found in [text] as (character id, alias), or null.
+  /// The current game's first alias found in [text] as (character id,
+  /// alias), or null. Another game's names never match: an Endfield "Yvonne"
+  /// skin is no ZZZ agent.
   (String, String)? _matchAlias(String text) {
-    for (final (charId, alias, pattern) in _aliasPatterns) {
+    if (text.isEmpty) return null;
+    final game = _configService.currentGame;
+    if (game.isEmpty) return null;
+
+    for (final (table, charId, alias, pattern) in _aliasPatterns) {
+      if (table != game) continue;
       if (pattern.hasMatch(text)) return (charId, alias);
     }
     return null;

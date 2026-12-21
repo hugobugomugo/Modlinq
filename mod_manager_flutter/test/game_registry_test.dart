@@ -69,6 +69,34 @@ void main() {
       expect(GameType.silverPalace.displayName, 'Silver Palace');
     });
 
+    test('endfield is an xxmi game grouped by operator', () {
+      final module = GameRegistry.of(GameType.endfield);
+
+      expect(GameType.endfield.key, 'endfield');
+      expect(GameTypeX.fromKey('endfield'), GameType.endfield);
+      expect(GameRegistry.byKey('endfield')?.type, GameType.endfield);
+      expect(module.shortLabel, 'EF');
+      expect(module.displayName, 'Arknights: Endfield');
+      expect(module.marketplaceGameId, 21842);
+      expect(module.caps.hasCharacters, isTrue);
+      expect(module.caps.usesPakMods, isFalse);
+      expect(module.caps.needsLoader, isFalse);
+      expect(module.caps.hasF10Reload, isFalse);
+      expect(module.processNames, ['Endfield.exe']);
+    });
+
+    test('endfield removal covers its own keys only', () {
+      final module = GameRegistry.of(GameType.endfield);
+
+      expect(module.settingsKeys, containsAll(['save_mods_path_endfield', 'active_mods_endfield',
+          'hidden_mods_endfield', 'persist_mod_settings_endfield']));
+      expect(module.libraryKeys, ['mods_path_endfield', 'mod_character_tags_endfield',
+          'favorite_mods_endfield', 'marketplace_installed_endfield']);
+      for (final key in [...module.settingsKeys, ...module.libraryKeys]) {
+        expect(key, contains('endfield'), reason: '$key belongs to another game');
+      }
+    });
+
     test('f10 reload is zzz only', () {
       expect(GameRegistry.of(GameType.zzz).caps.hasF10Reload, isTrue);
       expect(GameRegistry.of(GameType.wutheringWaves).caps.hasF10Reload, isFalse);

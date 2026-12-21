@@ -47,6 +47,7 @@ bool _hasPath(ConfigService config, String key) {
   final paths = switch (key) {
     'zzz' => [config.zzzModsPath, config.zzzSaveModsPath],
     'ww' => [config.wwModsPath, config.wwSaveModsPath],
+    'endfield' => [config.xxmiModsPathOf(key), config.xxmiSaveModsPathOf(key)],
     _ => [config.gamePathOf(key), config.libraryPathOf(key)],
   };
   if (paths.length != 2) throw StateError('expected two paths for $key');
@@ -64,6 +65,7 @@ bool _hasEnabledMods(ConfigService config, String key) {
     'nte' => config.nteEnabledMods.length,
     'deadlock' => config.deadlockSlots.length,
     'sp' => config.enabledModsOf('sp').length,
+    'endfield' => config.xxmiActiveModsOf(key).length,
     _ => throw StateError('no enabled-mods setting for $key'),
   };
   if (count < 0) throw StateError('negative mod count for $key');

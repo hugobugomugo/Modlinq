@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:modlinq/games/deadlock/deadlock_manager.dart';
+import 'package:modlinq/models/game_type.dart';
 import 'package:modlinq/services/config_service.dart';
 import 'package:modlinq/services/gamebanana_client.dart';
 import 'package:modlinq/services/marketplace_installer.dart';
@@ -35,6 +36,49 @@ GameBananaFile _file(String name, {DateTime? addedAt}) => GameBananaFile(
 /// was a newer upload of the same mod.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('checkTargetGame', () {
+    late ConfigService config;
+    late Directory tmp;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      tmp = Directory.systemTemp.createTempSync('target_game_');
+      config = ConfigService(
+        await SharedPreferences.getInstance(),
+        configDirectory: tmp.path,
+      );
+    });
+
+    tearDown(() => tmp.deleteSync(recursive: true));
+
+    test('an xxmi job fails while another game is selected', () async {
+      expect(await config.setCurrentGame('zzz'), isTrue);
+
+      expect(
+        () => MarketplaceInstaller.checkTargetGame(GameType.endfield, config),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('Arknights: Endfield'),
+          ),
+        ),
+      );
+    });
+
+    test('an xxmi job runs while its own game is selected', () async {
+      expect(await config.setCurrentGame('endfield'), isTrue);
+
+      MarketplaceInstaller.checkTargetGame(GameType.endfield, config);
+    });
+
+    test('a pak game job runs whatever is selected', () async {
+      expect(await config.setCurrentGame('zzz'), isTrue);
+
+      MarketplaceInstaller.checkTargetGame(GameType.nte, config);
+    });
+  });
 
   group('newerFiles', () {
     final installed = DateTime(2026, 10, 11);

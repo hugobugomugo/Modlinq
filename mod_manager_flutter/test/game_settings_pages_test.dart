@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 const Map<String, List<String>> _pathKeys = {
   'zzz': ['mods_path', 'save_mods_path'],
   'ww': ['mods_path_ww', 'save_mods_path_ww'],
+  'endfield': ['mods_path_endfield', 'save_mods_path_endfield'],
   'nte': ['game_path_nte', 'library_path_nte'],
   'deadlock': ['game_path_deadlock', 'library_path_deadlock'],
   'sp': ['game_path_sp'],

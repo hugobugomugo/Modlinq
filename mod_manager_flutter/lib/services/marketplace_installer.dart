@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../games/deadlock/deadlock_manager.dart';
+import '../games/game_registry.dart';
 import '../games/silver_palace/silver_palace_manager.dart';
 import '../models/game_type.dart';
 import '../models/nte_mod.dart';
@@ -19,6 +20,7 @@ import 'config_service.dart';
 import 'file_download.dart';
 import 'gamebanana_client.dart';
 import 'marketplace_queue.dart';
+import 'serial_section.dart';
 import 'nte_mod_manager.dart';
 import 'nte_mods_adapter.dart';
 
@@ -29,6 +31,10 @@ import 'nte_mods_adapter.dart';
 /// the download. Everything the install needs is decided before it starts.
 class MarketplaceInstaller {
   final http.Client _client;
+
+  /// Downloads run side by side, the unpack into the library does not: two
+  /// imports at once could pick the same folder name and both write config.
+  final SerialSection _unpack = SerialSection();
 
   MarketplaceInstaller({http.Client? client})
     : _client = client ?? http.Client();
@@ -46,47 +52,64 @@ class MarketplaceInstaller {
     final temp = await Directory.systemTemp.createTemp('modlinq-marketplace');
     try {
       final archive = await _download(job.file, temp, onProgress);
-
-      final config = await ApiService.getConfigService();
-      final game = GameTypeX.fromKey(job.gameKey);
-
-      final replaces = job.replaces;
-      final installedName = replaces == null
-          ? await _importArchive(
-              archive,
-              game,
-              config,
-              ModName.sanitize(job.mod.name),
-            )
-          : await replaceInLibrary(
-              _fileManagerFor(game, config) ??
-                  (throw StateError('Set the game folder in settings first')),
-              archive.path,
-              replaces,
-            );
-
-      await config.setMarketplaceInstalled(
-        job.gameKey,
-        job.mod.id,
-        true,
-        name: installedName,
-      );
-
-      // An update keeps the category and preview the user already has.
-      if (replaces == null) {
-        await _applyCategory(job.mod, installedName, game, config);
-        await _savePreview(job.mod, installedName, game, config);
+      await _unpack.enter();
+      try {
+        return await _importDownloaded(job, archive, started);
+      } finally {
+        _unpack.leave();
       }
-
-      AppLog.info(
-        'Installed "$installedName" in '
-        '${DateTime.now().difference(started).inMilliseconds} ms',
-      );
-
-      return installedName;
     } finally {
       await temp.delete(recursive: true).catchError((_) => temp);
     }
+  }
+
+  Future<String> _importDownloaded(
+    MarketplaceJob job,
+    File archive,
+    DateTime started,
+  ) async {
+    if (!archive.existsSync()) {
+      throw StateError('download is gone: ${archive.path}');
+    }
+    if (job.gameKey.isEmpty) throw ArgumentError.value(job.gameKey, 'gameKey');
+
+    final config = await ApiService.getConfigService();
+    final game = GameTypeX.fromKey(job.gameKey);
+
+    final replaces = job.replaces;
+    final installedName = replaces == null
+        ? await _importArchive(
+            archive,
+            game,
+            config,
+            ModName.sanitize(job.mod.name),
+          )
+        : await replaceInLibrary(
+            _fileManagerFor(game, config) ??
+                (throw StateError('Set the game folder in settings first')),
+            archive.path,
+            replaces,
+          );
+
+    await config.setMarketplaceInstalled(
+      job.gameKey,
+      job.mod.id,
+      true,
+      name: installedName,
+    );
+
+    // An update keeps the category and preview the user already has.
+    if (replaces == null) {
+      await _applyCategory(job.mod, installedName, game, config);
+      await _savePreview(job.mod, installedName, game, config);
+    }
+
+    AppLog.info(
+      'Installed "$installedName" in '
+      '${DateTime.now().difference(started).inMilliseconds} ms',
+    );
+
+    return installedName;
   }
 
   /// Downloads [file] into [dir] in an isolate of its own (see
@@ -323,11 +346,27 @@ class MarketplaceInstaller {
             (await modManager.scanMods()).toSet(),
           );
 
+    checkTargetGame(game, config);
     final (imported, _) = await modManager.importMods(staged);
 
     if (imported.isEmpty) throw StateError('Mod was already there');
 
     return imported.first;
+  }
+
+  /// Fails a 3DMigoto job while another game is selected.
+  ///
+  /// Their library and tags follow the selected game, so a download queued
+  /// for one game and finished after a switch landed in the other's library.
+  static void checkTargetGame(GameType game, ConfigService config) {
+    if (game.usesPakMods) return;
+    final selected = config.currentGame;
+    if (selected.isEmpty) throw StateError('No game is selected');
+    if (selected != game.key) {
+      throw StateError(
+        'Switch to ${GameRegistry.of(game).displayName} to install this mod',
+      );
+    }
   }
 
   /// Renames the staged folders so the import files them under [title].
@@ -393,10 +432,7 @@ class MarketplaceInstaller {
       if (game.usesPakMods) {
         // These take free-form categories, so a hero the roster has not caught
         // up with still groups the mod under its own name.
-        await _fileManagerFor(
-          game,
-          config,
-        )?.setCategory(
+        await _fileManagerFor(game, config)?.setCategory(
           installedName,
           id ?? label.replaceAll(RegExp(r'[/\\]+'), ' '),
         );
@@ -405,7 +441,11 @@ class MarketplaceInstaller {
 
       // ZZZ and WUWA tag by roster id only; anything else would draw a
       // character card for someone who is not in the game.
-      if (id != null) await config.setModCharacterTag(installedName, id);
+      if (id == null) return;
+      checkTargetGame(game, config);
+      if (!await config.setModCharacterTag(installedName, id)) {
+        AppLog.warn('Could not tag "$installedName" as $id');
+      }
     } catch (_) {
       // Grouping is cosmetic; an install is not worth failing over it.
     }

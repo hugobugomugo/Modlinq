@@ -59,7 +59,7 @@ void main() {
 
     // let the step finish sliding in before tapping into it
     await tester.pumpAndSettle();
-    for (final game in [GameType.zzz, GameType.wutheringWaves, GameType.nte]) {
+    for (final game in [GameType.zzz, GameType.wutheringWaves, GameType.nte, GameType.endfield]) {
       await tester.ensureVisible(find.text(game.displayName));
       await tester.tap(find.text(game.displayName));
       await tester.pump();
@@ -71,7 +71,7 @@ void main() {
 
     // one tab per picked game, and none for the rest
     expect(find.byType(TabBar), findsOneWidget);
-    for (final game in [GameType.zzz, GameType.wutheringWaves, GameType.nte]) {
+    for (final game in [GameType.zzz, GameType.wutheringWaves, GameType.nte, GameType.endfield]) {
       expect(
         find.text(game.shortLabel),
         findsOneWidget,
@@ -89,6 +89,11 @@ void main() {
     await tester.tap(find.text(GameType.wutheringWaves.shortLabel));
     await tester.pumpAndSettle();
     expect(find.textContaining('Wuthering Waves'), findsWidgets);
+
+    await tester.tap(find.text(GameType.endfield.shortLabel));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Arknights: Endfield —'), findsNWidgets(2),
+        reason: 'endfield asks for its library and its EFMI Mods folder');
 
     await tester.tap(find.text(GameType.nte.shortLabel));
     await tester.pumpAndSettle();

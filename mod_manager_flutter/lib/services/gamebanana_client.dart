@@ -380,6 +380,64 @@ class GameBananaClient {
 
   static const _maxFiles = 256;
 
+  /// Longest a description fetch may take; the dialog shows its files
+  /// meanwhile, so this only bounds how long the loading line stays.
+  static const Duration descriptionTimeout = Duration(seconds: 15);
+
+  /// Largest description response read. Real ones are a few KB of HTML.
+  static const int maxDescriptionBytes = 512 * 1024;
+
+  /// A mod's description as GameBanana stores it, HTML included, or null
+  /// when it has none. Callers turn it into plain text; it is never rendered.
+  Future<String?> description(
+    int modId, {
+    Duration timeout = descriptionTimeout,
+  }) async {
+    if (modId <= 0) throw ArgumentError.value(modId, 'modId', 'must be positive');
+    if (timeout <= Duration.zero) throw ArgumentError.value(timeout, 'timeout');
+
+    final uri = Uri.parse('$base/Mod/$modId?_csvProperties=_sText');
+    final body = await _getCapped(uri, maxDescriptionBytes).timeout(timeout);
+
+    final Object? json = jsonDecode(utf8.decode(body, allowMalformed: true));
+    if (json is! Map<String, dynamic>) {
+      throw FormatException('description of mod $modId is not an object');
+    }
+
+    final text = json['_sText'];
+    return text is String && text.trim().isNotEmpty ? text : null;
+  }
+
+  /// The body of [uri], read no further than [maxBytes].
+  Future<List<int>> _getCapped(Uri uri, int maxBytes) async {
+    if (maxBytes <= 0) throw ArgumentError.value(maxBytes, 'maxBytes');
+
+    final request = http.Request('GET', uri)
+      ..headers['User-Agent'] = 'modlinq-marketplace';
+    final response = await _client.send(request);
+    final declared = response.contentLength;
+
+    if (response.statusCode != 200 || (declared != null && declared > maxBytes)) {
+      await response.stream.listen(null).cancel();
+      if (response.statusCode != 200) {
+        throw http.ClientException('GameBanana returned ${response.statusCode}', uri);
+      }
+      throw StateError('$uri declares $declared bytes, over $maxBytes');
+    }
+
+    final bytes = <int>[];
+    await for (final chunk in response.stream) {
+      if (bytes.length + chunk.length > maxBytes) {
+        throw StateError('$uri sent more than $maxBytes bytes');
+      }
+      bytes.addAll(chunk);
+    }
+    return bytes;
+  }
+
+  /// Frees the connection pool. The client is unusable afterwards.
+  void close() => _client.close();
+
   /// Pages by the size the server reports, not the one asked for: search
   /// serves 15 no matter what `_nPerpage` says, and trusting the request ended
   /// paging after a third of the results.

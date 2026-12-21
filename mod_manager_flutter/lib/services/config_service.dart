@@ -86,7 +86,6 @@ class ConfigService {
   }
 
   String get currentGame => _prefs.getString(_keyCurrentGame) ?? 'zzz';
-  bool get isWutheringWaves => currentGame == 'ww';
   bool get isNte => currentGame == 'nte';
 
   /// NTE install folder, detected or picked by the user.
@@ -597,12 +596,49 @@ class ConfigService {
     }
   }
 
-  String? get modsPath => isWutheringWaves
-      ? _prefs.getString(_keyWwModsPath)
-      : _prefs.getString(_keyModsPath);
-  String? get saveModsPath => isWutheringWaves
-      ? _prefs.getString(_keyWwSaveModsPath)
-      : _prefs.getString(_keySaveModsPath);
+  /// Games whose mods are folders linked into an XXMI Mods folder.
+  static const List<String> xxmiGames = ['zzz', 'ww', 'endfield'];
+
+  /// Storage key of an XXMI setting for [gameKey]. ZZZ came first and keeps
+  /// the bare name; every other XXMI game appends its key, as WW always did.
+  static String _xxmiKey(String base, String gameKey) {
+    if (base.isEmpty) throw ArgumentError.value(base, 'base', 'must not be empty');
+    if (!xxmiGames.contains(gameKey)) {
+      throw ArgumentError.value(gameKey, 'gameKey', 'not an XXMI game');
+    }
+    return gameKey == 'zzz' ? base : '${base}_$gameKey';
+  }
+
+  /// The current game's key for an XXMI setting. Games outside XXMI read the
+  /// ZZZ keys, as they always have.
+  String _currentXxmiKey(String base) =>
+      _xxmiKey(base, xxmiGames.contains(currentGame) ? currentGame : 'zzz');
+
+  String? xxmiModsPathOf(String gameKey) =>
+      _prefs.getString(_xxmiKey(_keyModsPath, gameKey));
+  String? xxmiSaveModsPathOf(String gameKey) =>
+      _prefs.getString(_xxmiKey(_keySaveModsPath, gameKey));
+  List<String> xxmiActiveModsOf(String gameKey) =>
+      _prefs.getStringList(_xxmiKey(_keyActiveMods, gameKey)) ?? [];
+
+  /// Stores both folders of [gameKey] at once, then mirrors config.json.
+  Future<bool> setXxmiPaths(String gameKey, String modsPath, String saveModsPath) async {
+    final modsKey = _xxmiKey(_keyModsPath, gameKey);
+    final saveKey = _xxmiKey(_keySaveModsPath, gameKey);
+    try {
+      final saved = await _prefs.setString(modsKey, modsPath) &&
+          await _prefs.setString(saveKey, saveModsPath);
+      if (!saved) AppLog.warn('Could not save the $gameKey folders');
+      if (!await _saveToFile()) AppLog.warn('Could not mirror config.json');
+      return saved;
+    } catch (e) {
+      AppLog.error('Could not save the $gameKey folders', error: e);
+      return false;
+    }
+  }
+
+  String? get modsPath => _prefs.getString(_currentXxmiKey(_keyModsPath));
+  String? get saveModsPath => _prefs.getString(_currentXxmiKey(_keySaveModsPath));
 
   String? get zzzModsPath => _prefs.getString(_keyModsPath);
   String? get zzzSaveModsPath => _prefs.getString(_keySaveModsPath);
@@ -611,12 +647,8 @@ class ConfigService {
   List<String> get zzzActiveMods => _prefs.getStringList(_keyActiveMods) ?? [];
   List<String> get wwActiveMods => _prefs.getStringList(_keyWwActiveMods) ?? [];
 
-  List<String> get activeMods => isWutheringWaves
-      ? (_prefs.getStringList(_keyWwActiveMods) ?? [])
-      : (_prefs.getStringList(_keyActiveMods) ?? []);
-  List<String> get favoriteMods => isWutheringWaves
-      ? (_prefs.getStringList(_keyWwFavoriteMods) ?? [])
-      : (_prefs.getStringList(_keyFavoriteMods) ?? []);
+  List<String> get activeMods => _prefs.getStringList(_activeModsKey) ?? [];
+  List<String> get favoriteMods => _prefs.getStringList(_favoriteModsKey) ?? [];
   String get theme => _prefs.getString(_keyTheme) ?? 'dark-blue';
   // dropped locales fall back to english instead of loading nothing
   String get language {
@@ -710,9 +742,9 @@ class ConfigService {
     }
   }
 
-  String get _activeModsKey => isWutheringWaves ? _keyWwActiveMods : _keyActiveMods;
-  String get _favoriteModsKey => isWutheringWaves ? _keyWwFavoriteMods : _keyFavoriteMods;
-  String get _modCharacterTagsKey => isWutheringWaves ? _keyWwModCharacterTags : _keyModCharacterTags;
+  String get _activeModsKey => _currentXxmiKey(_keyActiveMods);
+  String get _favoriteModsKey => _currentXxmiKey(_keyFavoriteMods);
+  String get _modCharacterTagsKey => _currentXxmiKey(_keyModCharacterTags);
 
   Map<String, String> get modCharacterTags {
     final json = _prefs.getString(_modCharacterTagsKey);
@@ -734,28 +766,6 @@ class ConfigService {
     }
   }
 
-  Future<bool> setModsPath(String path) async {
-    try {
-      final key = isWutheringWaves ? _keyWwModsPath : _keyModsPath;
-      await _prefs.setString(key, path);
-      await _saveToFile();
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  Future<bool> setSaveModsPath(String path) async {
-    try {
-      final key = isWutheringWaves ? _keyWwSaveModsPath : _keySaveModsPath;
-      await _prefs.setString(key, path);
-      await _saveToFile();
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
   Future<bool> setPaths(String modsPath, String saveModsPath) async {
     try {
       await _prefs.setString(_keyModsPath, modsPath);
@@ -767,27 +777,11 @@ class ConfigService {
     }
   }
 
-  Future<bool> setZzzPaths(String modsPath, String saveModsPath) async {
-    try {
-      await _prefs.setString(_keyModsPath, modsPath);
-      await _prefs.setString(_keySaveModsPath, saveModsPath);
-      await _saveToFile();
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
+  Future<bool> setZzzPaths(String modsPath, String saveModsPath) =>
+      setXxmiPaths('zzz', modsPath, saveModsPath);
 
-  Future<bool> setWwPaths(String modsPath, String saveModsPath) async {
-    try {
-      await _prefs.setString(_keyWwModsPath, modsPath);
-      await _prefs.setString(_keyWwSaveModsPath, saveModsPath);
-      await _saveToFile();
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
+  Future<bool> setWwPaths(String modsPath, String saveModsPath) =>
+      setXxmiPaths('ww', modsPath, saveModsPath);
 
   Future<bool> addActiveMod(String modId) async {
     try {

@@ -29,6 +29,13 @@ void main() {
       expect(detectNteCharacter('MINT-Overalls'), 'mint');
     });
 
+    test('finds the espers added after launch', () {
+      expect(detectNteCharacter('akane_rin_idol_outfit'), 'akane');
+      expect(detectNteCharacter('Black_Bird_witch_hat'), 'blackbird');
+      expect(detectNteCharacter('elyms_swimsuit'), 'elyms');
+      expect(detectNteCharacter('nitsa-casual'), 'nitsa');
+    });
+
     test('returns null when nothing matches', () {
       expect(detectNteCharacter('fzero_porsche_buffed_v2_p'), isNull);
       expect(detectNteCharacter('anime_pomni'), isNull);

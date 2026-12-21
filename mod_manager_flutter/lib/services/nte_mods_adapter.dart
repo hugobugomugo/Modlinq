@@ -6,6 +6,7 @@ import '../utils/game_roster.dart';
 import '../utils/deadlock_characters.dart';
 import '../utils/nte_characters.dart';
 import '../utils/silver_palace_characters.dart';
+import 'mod_notes.dart';
 import 'nte_mod_library.dart';
 
 /// What the mods screen needs from a game whose mods are copied files rather
@@ -78,9 +79,16 @@ class NteModsAdapter {
   ///
   /// Detection follows the loaded game. Both pak games share this adapter, so
   /// a hardcoded roster here filed Deadlock mods under NTE's espers.
+  ///
+  /// An assigned category that names someone on the roster, typed as "Akane"
+  /// or filed that way by GameBanana, becomes the roster id: the icon file is
+  /// `akane.png`, and the same esper must not show up as two groups. Anything
+  /// else, such as "Zero (F)", stays the user's own group.
   String groupOf(NteMod mod) {
     final assigned = mod.category;
-    if (assigned != null && assigned.isNotEmpty) return assigned;
+    if (assigned != null && assigned.isNotEmpty) {
+      return GameRoster.of(gameType).idForLabel(assigned) ?? assigned;
+    }
 
     return _detect(mod.name) ?? ModCategories.unknown;
   }
@@ -91,14 +99,21 @@ class NteModsAdapter {
     _ => detectNteCharacter(modName),
   };
 
-  ModInfo _toModInfo(NteMod mod) => ModInfo(
-    id: mod.name,
-    name: mod.name,
-    characterId: groupOf(mod),
-    isActive: mod.enabled,
-    imagePath: manager.previewImageFor(mod.name),
-    isFavorite: manager.isFavorite(mod.name),
-  );
+  ModInfo _toModInfo(NteMod mod) {
+    // The library already listed every file, so finding readmes costs no
+    // extra trip to the disk.
+    final notes = ModNotes.find(mod.dirPath, mod.files);
+
+    return ModInfo(
+      id: mod.name,
+      name: mod.name,
+      characterId: groupOf(mod),
+      isActive: mod.enabled,
+      imagePath: manager.previewImageFor(mod.name),
+      isFavorite: manager.isFavorite(mod.name),
+      notes: notes.isEmpty ? null : notes,
+    );
+  }
 
   /// Groups mods by character or user-defined category.
   ///

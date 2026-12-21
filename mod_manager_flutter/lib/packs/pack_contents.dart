@@ -12,10 +12,11 @@ const Map<String, List<String>> packFolders = {
   'nte': ['characters_nte', 'nte_loader', 'nte_bundled'],
   'deadlock': ['characters_deadlock'],
   'sp': ['characters_sp'],
+  'endfield': ['characters_endfield'],
 };
 
 /// Every pack key, in game order.
-const List<String> packKeys = ['zzz', 'ww', 'nte', 'deadlock', 'sp'];
+const List<String> packKeys = ['zzz', 'ww', 'nte', 'deadlock', 'sp', 'endfield'];
 
 /// File inside each pack that lists the others.
 const String packManifestName = 'manifest.json';

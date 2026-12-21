@@ -57,6 +57,8 @@ class UninstallWiring {
       'Zenless Zone Zero: $path',
     if (config.wwSaveModsPath case final path? when path.isNotEmpty)
       'Wuthering Waves: $path',
+    if (config.xxmiSaveModsPathOf('endfield') case final path? when path.isNotEmpty)
+      'Arknights: Endfield: $path',
   ];
 
   /// Undoes every game-side change. One game failing never stops the others:

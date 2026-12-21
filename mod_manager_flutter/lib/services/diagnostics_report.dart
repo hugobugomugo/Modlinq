@@ -229,12 +229,13 @@ class DiagnosticsReport {
     out.writeln('enabled:   ${jsonEncode(config.enabledModsOf('sp'))}');
   }
 
-  /// ZZZ and Wuthering Waves install through symlinks, so the interesting
+  /// ZZZ, Wuthering Waves and Endfield install through symlinks, so the interesting
   /// question is how many of the entries in the game folder are links.
   Future<void> _symlinkGames(StringBuffer out) async {
     for (final (name, mods, save) in [
       ('zzz', config.zzzModsPath, config.zzzSaveModsPath),
       ('wuwa', config.wwModsPath, config.wwSaveModsPath),
+      ('endfield', config.xxmiModsPathOf('endfield'), config.xxmiSaveModsPathOf('endfield')),
     ]) {
       out.writeln('$name mods path: ${mods ?? '(not set)'}');
       out.writeln('$name game path: ${save ?? '(not set)'}');

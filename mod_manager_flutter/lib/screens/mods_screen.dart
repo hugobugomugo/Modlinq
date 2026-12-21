@@ -113,9 +113,16 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       curve: Curves.easeInOutCubic,
     );
 
-    unawaited(_loadTags());
+    unawaited(_loadTagsThenNotice());
     unawaited(_probeExternalTool());
     unawaited(loadMods());
+  }
+
+  /// The notice needs the config [_loadTags] caches, so it waits for it.
+  Future<void> _loadTagsThenNotice() async {
+    await _loadTags();
+    if (!mounted) return;
+    await _showLoaderNotice(ref.read(selectedGameProvider));
   }
 
   /// Checks once whether 7-Zip is installed, so rar and 7z are only ever
@@ -1497,6 +1504,36 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     return true;
   }
 
+  bool _loaderNoticeOpen = false;
+
+  /// Tells once, on opening Silver Palace, why its mods stopped loading.
+  Future<void> _showLoaderNotice(GameType game) async {
+    final config = _cachedConfigService;
+    if (config == null || _loaderNoticeOpen || !mounted) return;
+    if (!needsLoaderNotice(game, config)) return;
+
+    _loaderNoticeOpen = true;
+    final read = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Silver Palace mods need an injecting loader'),
+        content: const Text(loaderNoticeText),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
+    _loaderNoticeOpen = false;
+    if (read != true) return;
+
+    if (!await config.setNoticeShown(loaderNoticeId)) {
+      AppLog.warn('Could not remember the loader notice');
+    }
+  }
+
   Future<void> _deleteMod(ModInfo mod) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -2148,6 +2185,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         await ApiService.setCurrentGame(next);
         await _loadTags();
         unawaited(loadMods());
+        await _showLoaderNotice(next);
       }
     });
 

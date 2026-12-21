@@ -31,4 +31,23 @@ void main() {
 
     expect(needsAntiCheatNotice(GameType.silverPalace, true, config), isFalse);
   });
+
+  test('loader notice shows once, only on silver palace', () async {
+    expect(needsLoaderNotice(GameType.silverPalace, config), isTrue);
+    expect(needsLoaderNotice(GameType.nte, config), isFalse);
+    expect(needsLoaderNotice(GameType.zzz, config), isFalse);
+
+    expect(await config.setNoticeShown(loaderNoticeId), isTrue);
+
+    expect(needsLoaderNotice(GameType.silverPalace, config), isFalse);
+    expect(
+      SilverPalaceModule().settingsKeys,
+      contains('notice_shown_$loaderNoticeId'),
+    );
+  });
+
+  test('loader notice names the patch since which injection is needed', () {
+    expect(loaderNoticeText, contains('1.0.1.9'));
+    expect(loaderNoticeText, contains('AntiCheatExpert'));
+  });
 }

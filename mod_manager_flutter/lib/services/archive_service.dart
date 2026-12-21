@@ -390,8 +390,12 @@ class ArchiveService {
     return directories;
   }
 
+  /// Zips packed on Windows often separate folders with `\`. Left alone on
+  /// Linux, that turns `Skin_P\Skin_P.utoc` into one file whose name holds a
+  /// backslash, which Wine and the game cannot see.
   static String? _sanitizeArchivePath(String base, String relativePath) {
-    final normalized = path.normalize(relativePath);
+    if (base.isEmpty || relativePath.isEmpty) return null;
+    final normalized = path.normalize(relativePath.replaceAll('\\', '/'));
     if (normalized.contains('..')) {
       return null;
     }

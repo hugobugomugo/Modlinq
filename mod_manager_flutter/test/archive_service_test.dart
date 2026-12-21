@@ -53,6 +53,24 @@ void main() {
     expectModExtracted(await extract(file));
   });
 
+  test('a zip written with Windows separators unpacks into folders', () {
+    final windows = Archive()
+      ..add(ArchiveFile.string('Skin_P\\Skin_P.utoc', 'toc'))
+      ..add(ArchiveFile.string('..\\escape.pak', 'out'));
+    final file = fixture('Skin.zip', ZipEncoder().encodeBytes(windows));
+    final out = Directory(p.join(tmp.path, 'out'))..createSync();
+
+    final written = ArchiveService.extractZipSync(file.path, out.path);
+
+    expect(written, 1);
+    expect(File(p.join(out.path, 'Skin_P', 'Skin_P.utoc')).existsSync(), isTrue);
+    expect(
+      out.listSync(recursive: true).where((e) => e.path.contains('\\')),
+      isEmpty,
+    );
+    expect(File(p.join(tmp.path, 'escape.pak')).existsSync(), isFalse);
+  });
+
   test('extracts a plain tar archive', () async {
     final file = fixture('Skin.tar', tarBytes());
 

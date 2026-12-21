@@ -350,8 +350,12 @@ class EverlightInstaller {
   }
 
   /// Puts the game folder back after a failed placement. Returns false when
-  /// a step failed, in which case the loader files and the backups are left
-  /// where they are rather than risk a wrapper without Everlight.
+  /// a step failed, in which case the backups stay where they are.
+  ///
+  /// Placed wrappers go first; if one stays, the loader files stay too. A
+  /// loader file that replaced an old one is not deleted but overwritten by
+  /// its backup, so a failed restore leaves the new file, never a gap. Wrapper
+  /// backups come back only after every loader restore worked.
   bool _undo(
     List<String> all,
     List<int> placed,
@@ -372,6 +376,7 @@ class EverlightInstaller {
         ok = false;
         continue;
       }
+      if (!wrapper && backups.containsKey(i)) continue;
       var failed = _undoFaults.contains(i);
       if (!failed) {
         try {

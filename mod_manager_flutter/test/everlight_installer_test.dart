@@ -334,6 +334,8 @@ void main() {
       expect(File(p.join(temp.single, 'backup', '2')).readAsStringSync(), 'old asi');
       expect(File(p.join(temp.single, 'backup', '0')).readAsStringSync(), 'w');
       expect(File(faulty.rootWrapper).existsSync(), isFalse);
+      expect(File(faulty.asi).readAsStringSync(), 'a');
+      expect(File(faulty.win64Wrapper).existsSync(), isTrue);
     });
 
     test('running game refuses install and remove, nothing changes', () async {

@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../../services/game_process_watch.dart';
+import '../../services/verified_download.dart';
 import 'everlight_pins.dart';
 import 'silver_palace_detection.dart';
 
@@ -15,6 +16,26 @@ const String _unknownVersion = '(unknown version)';
 
 String everlightUnsupportedMessage(String version) =>
     'Silver Palace $version is newer than the loader Modlinq knows. Update Modlinq.';
+
+/// A refusal the user can act on. [message] is shown as is.
+class EverlightRefusal implements Exception {
+  final String message;
+
+  const EverlightRefusal(this.message);
+
+  @override
+  String toString() => message;
+}
+
+const String _closeGameMessage = 'Close Silver Palace first.';
+const String _stagePrefix = '.modlinq-everlight-';
+
+/// Order files go in: the loader first, the wrappers last, so a wrapper never
+/// sits in the game folder without Everlight behind it.
+const List<int> _placeOrder = [2, 3, 4, 0, 1];
+
+String _foreignWrapperMessage(String path) =>
+    '$path is not a dbghelp.dll Modlinq installed. Move it away, then try again.';
 
 /// What is on disk next to the game right now.
 class EverlightStatus {
@@ -46,17 +67,17 @@ class EverlightStatus {
 }
 
 class EverlightInstaller {
-  final SilverPalaceInstall install;
+  final SilverPalaceInstall _game;
   final Map<String, EverlightPin> pins;
   final String repoBase;
   final GameProcessWatch? processes;
 
   EverlightInstaller({
-    required this.install,
+    required SilverPalaceInstall install,
     this.pins = everlightPins,
     this.repoBase = everlightRepoBase,
     this.processes,
-  }) {
+  }) : _game = install {
     if (!install.valid) {
       throw ArgumentError.value(install.path, 'install', 'not a valid install');
     }
@@ -65,26 +86,29 @@ class EverlightInstaller {
     }
   }
 
-  String get _loaderDir => p.join(install.binariesPath, 'Everlight');
+  String get _loaderDir => p.join(_game.binariesPath, 'Everlight');
 
-  String get rootWrapper => p.join(install.path, 'dbghelp.dll');
-  String get win64Wrapper => p.join(install.binariesPath, 'dbghelp.dll');
+  String get rootWrapper => p.join(_game.path, 'dbghelp.dll');
+  String get win64Wrapper => p.join(_game.binariesPath, 'dbghelp.dll');
   String get asi => p.join(_loaderDir, 'Everlight.asi');
   String get cfg => p.join(_loaderDir, 'Configuration', 'Everlight.cfg');
   String get sig => p.join(_loaderDir, 'Configuration', 'Everlight.sig');
   String get log => p.joinAll([
-    install.binariesPath,
+    _game.binariesPath,
     ...p.posix.split(everlightLogRelative),
   ]);
 
   List<String> get targets => [rootWrapper, win64Wrapper, asi, cfg, sig];
 
   Future<EverlightStatus> status() async {
-    final paths = [install.exePath, install.baseDllPath];
+    final paths = [_game.exePath, _game.baseDllPath];
     if (paths.any((e) => e.isEmpty)) {
       throw StateError('install has no binary paths');
     }
     final hashes = await Isolate.run(() => _hashFiles(paths));
+    if (hashes.length != paths.length) {
+      throw StateError('expected ${paths.length} hashes, got ${hashes.length}');
+    }
     final candidate = hashes[0] == null ? null : pins[hashes[0]];
     final pin = candidate != null && candidate.baseDllSha256 == hashes[1]
         ? candidate
@@ -102,8 +126,11 @@ class EverlightInstaller {
   }
 
   String _readVersion() {
+    if (_game.versionFile.isEmpty) {
+      throw StateError('install has no version file path');
+    }
     try {
-      final lines = File(install.versionFile).readAsLinesSync();
+      final lines = File(_game.versionFile).readAsLinesSync();
       if (lines.isEmpty) return _unknownVersion;
       final first = lines.first.trim();
       if (first.isEmpty) return _unknownVersion;
@@ -118,11 +145,232 @@ class EverlightInstaller {
   }
 
   DateTime? _lastLoad() {
+    if (log.isEmpty || !p.isWithin(_game.binariesPath, log)) {
+      throw StateError('log path is outside the game binaries folder');
+    }
     try {
       final file = File(log);
       return file.existsSync() ? file.lastModifiedSync() : null;
     } on FileSystemException {
       return null;
+    }
+  }
+
+  /// Installs or repairs Everlight. Repair is the same call.
+  Future<EverlightStatus> install() async {
+    final before = await status();
+    final pin = before.pin;
+    if (pin == null) {
+      throw EverlightRefusal(everlightUnsupportedMessage(before.gameVersion));
+    }
+    await _refuseWhileRunning();
+    final known = knownWrapperHashes(pins);
+    for (final w in [rootWrapper, win64Wrapper]) {
+      if (!await _isKnownWrapper(w, known, missingOk: true)) {
+        throw EverlightRefusal(_foreignWrapperMessage(w));
+      }
+    }
+
+    final temp = Directory(_game.path).createTempSync(_stagePrefix);
+    try {
+      final staged = await _stage(pin, temp.path);
+      _placeAll(staged, p.join(temp.path, 'backup'));
+    } finally {
+      temp.deleteSync(recursive: true);
+    }
+    return status();
+  }
+
+  /// Removes what Modlinq installed. Returns the wrapper paths it kept
+  /// because they are not Modlinq's.
+  Future<List<String>> remove() async {
+    await _refuseWhileRunning();
+    final known = knownWrapperHashes(pins);
+    final kept = <String>[];
+    for (final w in [rootWrapper, win64Wrapper]) {
+      if (FileSystemEntity.typeSync(w) == FileSystemEntityType.notFound) {
+        continue;
+      }
+      if (await _isKnownWrapper(w, known, missingOk: false)) {
+        File(w).deleteSync();
+      } else {
+        kept.add(w);
+      }
+    }
+    for (final f in [asi, cfg, sig, log]) {
+      if (FileSystemEntity.typeSync(f) == FileSystemEntityType.file) {
+        File(f).deleteSync();
+      }
+    }
+    for (final d in [p.dirname(cfg), _loaderDir]) {
+      _deleteIfEmpty(d);
+    }
+    return kept;
+  }
+
+  /// [sig] with the value of its first `Folder =` line set to [folder].
+  /// Appends the line when there is none. Line endings are kept.
+  static String withSigFolder(String sig, String folder) {
+    if (folder.isEmpty || folder.contains('\r') || folder.contains('\n')) {
+      throw ArgumentError.value(folder, 'folder', 'must be one line');
+    }
+    final line = RegExp(r'^([ \t]*Folder[ \t]*=[ \t]*)[^\r\n]*', multiLine: true);
+    if (line.hasMatch(sig)) {
+      return sig.replaceFirstMapped(line, (m) => '${m[1]}$folder');
+    }
+    final eol = sig.contains('\r\n') ? '\r\n' : '\n';
+    return sig.isEmpty ? 'Folder = $folder' : '$sig${eol}Folder = $folder';
+  }
+
+  Future<void> _refuseWhileRunning() async {
+    final watch = processes ?? GameProcessWatch();
+    if (await watch.isRunning(SilverPalaceDetection.shippingExe)) {
+      throw const EverlightRefusal(_closeGameMessage);
+    }
+  }
+
+  /// True when [path] is a file with a known wrapper hash. A missing path
+  /// counts as fine only with [missingOk].
+  Future<bool> _isKnownWrapper(
+    String path,
+    Set<String> known, {
+    required bool missingOk,
+  }) async {
+    if (path.isEmpty) throw ArgumentError.value(path, 'path', 'empty');
+    if (known.isEmpty) throw StateError('no known wrapper hashes');
+    final type = FileSystemEntity.typeSync(path);
+    if (type == FileSystemEntityType.notFound) return missingOk;
+    if (type != FileSystemEntityType.file) return false;
+    try {
+      final digest = await sha256.bind(File(path).openRead()).first;
+      return known.contains(digest.toString());
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// Downloads the three files into [tempPath] and writes the five staged
+  /// files. Returns their paths in [targets] order.
+  Future<List<String>> _stage(EverlightPin pin, String tempPath) async {
+    if (tempPath.isEmpty) throw ArgumentError.value(tempPath, 'tempPath');
+    final names = ['wrapper.dll', 'Everlight.asi', 'Everlight.sig'];
+    if (names.length != everlightRepoPaths.length) {
+      throw StateError('repo path list changed');
+    }
+    final urls = <String>[];
+    final paths = <String>[];
+    final hashes = <String>[];
+    for (var i = 0; i < everlightRepoPaths.length; i++) {
+      final repoPath = everlightRepoPaths[i];
+      final hash = pin.sha256ByRepoPath[repoPath];
+      if (hash == null) throw StateError('pin has no hash for $repoPath');
+      urls.add(everlightUrl(repoBase, pin.commit, repoPath));
+      paths.add(p.join(tempPath, names[i]));
+      hashes.add(hash);
+    }
+    await Isolate.run(
+      () => _downloadAll(urls, paths, hashes, everlightMaxFileBytes),
+    );
+
+    final cfgPath = p.join(tempPath, 'Everlight.cfg');
+    final wrapperCopy = p.join(tempPath, 'wrapper2.dll');
+    final sigText = File(paths[2]).readAsStringSync();
+    File(paths[2]).writeAsStringSync(
+      withSigFolder(sigText, SilverPalaceInstall.modFolderName),
+    );
+    File(cfgPath).writeAsStringSync(everlightCfg);
+    final _ = File(paths[0]).copySync(wrapperCopy);
+    return [paths[0], wrapperCopy, paths[1], cfgPath, paths[2]];
+  }
+
+  /// Moves each staged file onto its target, parking what was there under
+  /// [backupDir]. On any failure everything goes back and the error is
+  /// rethrown.
+  void _placeAll(List<String> staged, String backupDir) {
+    final all = targets;
+    if (staged.length != all.length || _placeOrder.length != all.length) {
+      throw ArgumentError.value(staged.length, 'staged', 'wrong count');
+    }
+    if (backupDir.isEmpty) throw ArgumentError.value(backupDir, 'backupDir');
+    final backups = <int, String>{};
+    final placed = <int>[];
+    final made = <Directory>[];
+    try {
+      Directory(backupDir).createSync(recursive: true);
+      for (var n = 0; n < _placeOrder.length; n++) {
+        final i = _placeOrder[n];
+        if (FileSystemEntity.typeSync(all[i]) != FileSystemEntityType.notFound) {
+          final parked = p.join(backupDir, '$i');
+          File(all[i]).renameSync(parked);
+          backups[i] = parked;
+        }
+        made.addAll(_makeParents(all[i]));
+        File(staged[i]).renameSync(all[i]);
+        placed.add(i);
+      }
+    } on Object {
+      _undo(all, placed, backups, made);
+      rethrow;
+    }
+  }
+
+  /// Creates the missing folders above [target], outermost first. Returns
+  /// them in creation order.
+  List<Directory> _makeParents(String target) {
+    if (!p.isWithin(_game.path, target)) {
+      throw StateError('$target is outside the game folder');
+    }
+    final missing = <String>[];
+    var dir = p.dirname(target);
+    for (var i = 0; i < 16 && !Directory(dir).existsSync(); i++) {
+      if (!p.isWithin(_game.path, dir)) break;
+      missing.add(dir);
+      dir = p.dirname(dir);
+    }
+    final made = <Directory>[];
+    for (final d in missing.reversed) {
+      made.add(Directory(d)..createSync());
+    }
+    return made;
+  }
+
+  void _undo(
+    List<String> all,
+    List<int> placed,
+    Map<int, String> backups,
+    List<Directory> made,
+  ) {
+    if (placed.length > all.length || backups.length > all.length) {
+      throw StateError('undo state is larger than the target list');
+    }
+    for (final i in placed.reversed) {
+      _tryFs(() => File(all[i]).deleteSync());
+    }
+    for (final e in backups.entries) {
+      _tryFs(() => File(e.value).renameSync(all[e.key]));
+    }
+    for (final d in made.reversed) {
+      _deleteIfEmpty(d.path);
+    }
+  }
+
+  static void _tryFs(void Function() step) {
+    try {
+      step();
+    } on FileSystemException {
+      // Best effort: the rest of the undo still has to run.
+    }
+  }
+
+  /// Deletes [path] when it is a folder with nothing in it.
+  static void _deleteIfEmpty(String path) {
+    if (path.isEmpty) throw ArgumentError.value(path, 'path', 'empty');
+    final dir = Directory(path);
+    if (!dir.existsSync()) return;
+    try {
+      if (dir.listSync().isEmpty) dir.deleteSync();
+    } on FileSystemException {
+      // Still in use or filled in the meantime: leave it.
     }
   }
 }
@@ -141,4 +389,25 @@ Future<List<String?>> _hashFiles(List<String> paths) async {
     }
   }
   return out;
+}
+
+/// Runs inside one isolate, so only plain strings cross over.
+Future<void> _downloadAll(
+  List<String> urls,
+  List<String> paths,
+  List<String> hashes,
+  int maxBytes,
+) async {
+  if (urls.length != paths.length || urls.length != hashes.length) {
+    throw ArgumentError('download lists differ in length');
+  }
+  if (urls.length > 8) throw ArgumentError.value(urls.length, 'urls', 'too many');
+  for (var i = 0; i < urls.length; i++) {
+    await downloadVerified(
+      url: urls[i],
+      target: paths[i],
+      sha256: hashes[i],
+      maxBytes: maxBytes,
+    );
+  }
 }

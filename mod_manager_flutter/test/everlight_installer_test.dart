@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -136,5 +137,242 @@ void main() {
       p.join(win64, 'Everlight', 'Configuration', 'Everlight.sig'),
     ]);
     expect(installer.log, p.join(win64, 'Everlight.log'));
+  });
+
+  group('install and remove', () {
+    const sigBody = '[General]\nDebug  = true\n[Everlight]\nFolder = AuroraMods\nMode = 1';
+    final served = {
+      everlightWrapperPath: 'w',
+      everlightAsiPath: 'a',
+      everlightSigPath: sigBody,
+    };
+    late HttpServer server;
+    late int requests;
+    late String base;
+    late EverlightInstaller installer;
+    var running = false;
+
+    EverlightInstaller build(Map<String, EverlightPin> forPins) =>
+        EverlightInstaller(
+          install: install,
+          pins: forPins,
+          repoBase: base,
+          processes: GameProcessWatch(
+            supported: true,
+            list: (exe) async =>
+                ProcessResult(0, 0, running ? exe : '', ''),
+          ),
+        );
+
+    Map<String, EverlightPin> pinsFor(Map<String, String> bodies, String exe) =>
+        {
+          _sha(exe): EverlightPin(
+            gameVersion: '1.0.1.16',
+            commit: 'b' * 40,
+            baseDllSha256: _sha('base'),
+            sha256ByRepoPath: {
+              for (final e in bodies.entries) e.key: _sha(e.value),
+            },
+          ),
+        };
+
+    setUp(() async {
+      running = false;
+      requests = 0;
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      base = 'http://127.0.0.1:${server.port}';
+      server.listen((req) {
+        requests++;
+        final prefix = '/${'b' * 40}/';
+        final path = req.uri.path;
+        final body = path.startsWith(prefix)
+            ? served[path.substring(prefix.length)]
+            : null;
+        if (body == null) {
+          req.response.statusCode = 404;
+        } else {
+          req.response.add(utf8.encode(body));
+        }
+        unawaited(req.response.close());
+      });
+      pins = pinsFor(served, 'exe');
+      installer = build(pins);
+    });
+
+    tearDown(() async {
+      await server.close(force: true);
+    });
+
+    List<String> strays() => Directory(root)
+        .listSync()
+        .where((e) => p.basename(e.path).startsWith('.modlinq-everlight-'))
+        .map((e) => e.path)
+        .toList();
+
+    test('install places five files, cfg written, sig folder set, temp gone',
+        () async {
+      final s = await installer.install();
+      expect(s.state, EverlightState.installed);
+      expect(File(installer.cfg).readAsStringSync(), everlightCfg);
+      expect(File(installer.sig).readAsStringSync(), contains('Folder = ModlinqMods'));
+      expect(File(installer.rootWrapper).readAsStringSync(), 'w');
+      expect(File(installer.win64Wrapper).readAsStringSync(), 'w');
+      expect(File(installer.asi).readAsStringSync(), 'a');
+      expect(strays(), isEmpty);
+    });
+
+    test('repair over a complete install keeps it complete', () async {
+      await installer.install();
+      File(installer.asi).writeAsStringSync('broken');
+      final s = await installer.install();
+      expect(s.state, EverlightState.installed);
+      expect(File(installer.asi).readAsStringSync(), 'a');
+      expect(strays(), isEmpty);
+    });
+
+    test('checksum mismatch leaves the game folder untouched', () async {
+      final bad = Map.of(served)..[everlightAsiPath] = 'not a';
+      final broken = build(pinsFor(bad, 'exe'));
+      await expectLater(broken.install(), throwsStateError);
+      for (final t in broken.targets) {
+        expect(File(t).existsSync(), isFalse);
+      }
+      expect(Directory(p.dirname(broken.asi)).existsSync(), isFalse);
+      expect(strays(), isEmpty);
+    });
+
+    test('unknown exe is refused before any request', () async {
+      final unknown = build(const {});
+      await expectLater(
+        unknown.install(),
+        throwsA(isA<EverlightRefusal>().having(
+          (e) => e.message,
+          'message',
+          everlightUnsupportedMessage('1.0.1.16'),
+        )),
+      );
+      expect(requests, 0);
+      expect(strays(), isEmpty);
+    });
+
+    test('foreign dbghelp.dll is refused and kept', () async {
+      write(installer.rootWrapper, 'other');
+      await expectLater(
+        installer.install(),
+        throwsA(isA<EverlightRefusal>().having(
+          (e) => e.message,
+          'message',
+          '${installer.rootWrapper} is not a dbghelp.dll Modlinq installed. Move it away, then try again.',
+        )),
+      );
+      expect(File(installer.rootWrapper).readAsStringSync(), 'other');
+      expect(File(installer.asi).existsSync(), isFalse);
+      expect(requests, 0);
+      expect(strays(), isEmpty);
+    });
+
+    test('a failure while placing restores the previous install', () async {
+      await installer.install();
+      File(installer.asi).writeAsStringSync('old asi');
+      File(installer.sig).deleteSync();
+      Directory(installer.sig).createSync();
+      await expectLater(installer.install(), throwsA(isA<FileSystemException>()));
+      expect(File(installer.asi).readAsStringSync(), 'old asi');
+      expect(File(installer.cfg).readAsStringSync(), everlightCfg);
+      expect(File(installer.rootWrapper).readAsStringSync(), 'w');
+      expect(File(installer.win64Wrapper).readAsStringSync(), 'w');
+      expect(Directory(installer.sig).existsSync(), isTrue);
+      expect(strays(), isEmpty);
+    });
+
+    test('a failure on a fresh folder leaves no loader files or folders',
+        () async {
+      Directory(installer.sig).createSync(recursive: true);
+      await expectLater(installer.install(), throwsA(isA<FileSystemException>()));
+      expect(File(installer.asi).existsSync(), isFalse);
+      expect(File(installer.cfg).existsSync(), isFalse);
+      expect(File(installer.rootWrapper).existsSync(), isFalse);
+      expect(File(installer.win64Wrapper).existsSync(), isFalse);
+      expect(strays(), isEmpty);
+    });
+
+    test('running game refuses install and remove, nothing changes', () async {
+      await installer.install();
+      running = true;
+      File(installer.asi).writeAsStringSync('keep');
+      const text = 'Close Silver Palace first.';
+      await expectLater(
+        installer.install(),
+        throwsA(isA<EverlightRefusal>().having((e) => e.toString(), 's', text)),
+      );
+      await expectLater(
+        installer.remove(),
+        throwsA(isA<EverlightRefusal>().having((e) => e.message, 'm', text)),
+      );
+      expect(File(installer.asi).readAsStringSync(), 'keep');
+      expect(File(installer.sig).existsSync(), isTrue);
+      expect(strays(), isEmpty);
+    });
+
+    test('remove deletes loader files, log and empty Everlight folders only',
+        () async {
+      await installer.install();
+      write(installer.log, 'log');
+      write(p.join(win64, 'other.dll'), 'mine');
+      final kept = await installer.remove();
+      expect(kept, isEmpty);
+      for (final t in installer.targets) {
+        expect(File(t).existsSync(), isFalse);
+      }
+      expect(File(installer.log).existsSync(), isFalse);
+      expect(Directory(p.join(win64, 'Everlight')).existsSync(), isFalse);
+      expect(File(p.join(win64, 'other.dll')).readAsStringSync(), 'mine');
+    });
+
+    test('remove keeps an Everlight folder that holds other files', () async {
+      await installer.install();
+      write(p.join(win64, 'Everlight', 'Plugins', 'x.asi'), 'x');
+      await installer.remove();
+      expect(File(p.join(win64, 'Everlight', 'Plugins', 'x.asi')).existsSync(), isTrue);
+      expect(Directory(p.dirname(installer.cfg)).existsSync(), isFalse);
+    });
+
+    test('remove works without a log', () async {
+      await installer.install();
+      expect(await installer.remove(), isEmpty);
+    });
+
+    test('remove keeps a foreign wrapper and reports it', () async {
+      await installer.install();
+      File(installer.win64Wrapper).writeAsStringSync('other');
+      final kept = await installer.remove();
+      expect(kept, [installer.win64Wrapper]);
+      expect(File(installer.win64Wrapper).readAsStringSync(), 'other');
+      expect(File(installer.rootWrapper).existsSync(), isFalse);
+      expect(File(installer.asi).existsSync(), isFalse);
+    });
+
+    test('remove works on an unsupported build', () async {
+      await installer.install();
+      final other = build(pinsFor(served, 'another exe'));
+      expect((await other.status()).state, EverlightState.unsupported);
+      expect(await other.remove(), isEmpty);
+      for (final t in other.targets) {
+        expect(File(t).existsSync(), isFalse);
+      }
+    });
+
+    test('withSigFolder replaces Folder and keeps the rest', () {
+      final out = EverlightInstaller.withSigFolder(sigBody, 'ModlinqMods');
+      expect(out, sigBody.replaceFirst('AuroraMods', 'ModlinqMods'));
+      expect(out.endsWith('\n'), isFalse);
+      expect(out.split('\n')[3], 'Folder = ModlinqMods');
+      expect(
+        EverlightInstaller.withSigFolder('[A]\r\nFolder=x\r\nB = 1', 'Y'),
+        '[A]\r\nFolder=Y\r\nB = 1',
+      );
+      expect(EverlightInstaller.withSigFolder('[A]\nB = 1', 'Y'), '[A]\nB = 1\nFolder = Y');
+      expect(() => EverlightInstaller.withSigFolder(sigBody, ''), throwsArgumentError);
+    });
   });
 }

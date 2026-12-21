@@ -37,6 +37,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
   final _saveModsPathController = TextEditingController();
   final _wwModsPathController = TextEditingController();
   final _wwSaveModsPathController = TextEditingController();
+  final _efModsPathController = TextEditingController();
+  final _efSaveModsPathController = TextEditingController();
   final _nteGamePathController = TextEditingController();
   final _deadlockGamePathController = TextEditingController();
   final _spGamePathController = TextEditingController();
@@ -83,6 +85,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
     _saveModsPathController.dispose();
     _wwModsPathController.dispose();
     _wwSaveModsPathController.dispose();
+    _efModsPathController.dispose();
+    _efSaveModsPathController.dispose();
     _nteGamePathController.dispose();
     _deadlockGamePathController.dispose();
     _spGamePathController.dispose();
@@ -162,6 +166,16 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
           _wwModsPathController.text,
           _wwSaveModsPathController.text,
         );
+      }
+
+      if (_efModsPathController.text.isNotEmpty &&
+          _efSaveModsPathController.text.isNotEmpty) {
+        final saved = await config.setXxmiPaths(
+          GameType.endfield.key,
+          _efModsPathController.text,
+          _efSaveModsPathController.text,
+        );
+        if (!saved) throw StateError('could not save the Endfield folders');
       }
 
       if (_nteGamePathController.text.isNotEmpty) {
@@ -248,6 +262,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
     GameType.nte => _nteGamePathController.text.isNotEmpty,
     GameType.deadlock => _deadlockGamePathController.text.isNotEmpty,
     GameType.silverPalace => _spGamePathController.text.isNotEmpty,
+    GameType.endfield => _efModsPathController.text.isNotEmpty &&
+        _efSaveModsPathController.text.isNotEmpty,
   };
 
   @override
@@ -671,7 +687,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
       GameType.silverPalace => _buildSilverPalaceTab(loc, isDarkMode),
       GameType.nte => _buildNteTab(loc, isDarkMode),
       GameType.zzz ||
-      GameType.wutheringWaves => _buildMigotoTab(game, loc, isDarkMode),
+      GameType.wutheringWaves ||
+      GameType.endfield => _buildMigotoTab(game, loc, isDarkMode),
     };
   }
 
@@ -764,18 +781,23 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
     );
   }
 
-  /// ZZZ and Wuthering Waves: a 3DMigoto mods folder and a library folder.
+  /// ZZZ, Wuthering Waves and Endfield: an XXMI mods folder and a library
+  /// folder.
   Widget _buildMigotoTab(GameType game, AppLocalizations loc, bool isDarkMode) {
     final isZzz = game == GameType.zzz;
+    final (mods, save) = switch (game) {
+      GameType.zzz => (_modsPathController, _saveModsPathController),
+      GameType.wutheringWaves => (_wwModsPathController, _wwSaveModsPathController),
+      GameType.endfield => (_efModsPathController, _efSaveModsPathController),
+      _ => throw ArgumentError.value(game, 'game', 'not an XXMI game'),
+    };
     return Column(
       children: [
         _buildPathField(
           label: '${game.displayName} — ${loc.t('welcome.directories.mods_label')}',
           hint: loc.t('welcome.directories.mods_hint'),
-          controller: isZzz ? _modsPathController : _wwModsPathController,
-          onBrowse: isZzz
-              ? _pickModsPath
-              : () => _pickInto(_wwModsPathController),
+          controller: mods,
+          onBrowse: isZzz ? _pickModsPath : () => _pickInto(mods),
           isDarkMode: isDarkMode,
           loc: loc,
         ),
@@ -783,10 +805,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> with TickerProvid
         _buildPathField(
           label: '${game.displayName} — ${loc.t('welcome.directories.save_mods_label')}',
           hint: loc.t('welcome.directories.save_mods_hint'),
-          controller: isZzz ? _saveModsPathController : _wwSaveModsPathController,
-          onBrowse: isZzz
-              ? _pickSaveModsPath
-              : () => _pickInto(_wwSaveModsPathController),
+          controller: save,
+          onBrowse: isZzz ? _pickSaveModsPath : () => _pickInto(save),
           isDarkMode: isDarkMode,
           loc: loc,
         ),

@@ -3,6 +3,7 @@ import 'package:path/path.dart' as p;
 import '../models/game_type.dart';
 import '../packs/pack_store.dart';
 import 'deadlock_characters.dart';
+import 'endfield_characters.dart';
 import 'mod_categories.dart';
 import 'nte_characters.dart';
 import 'silver_palace_characters.dart';
@@ -60,6 +61,12 @@ class GameRoster {
       packKey: 'sp',
       assetFolder: 'characters_sp',
       displayNameOf: getSilverPalaceCharacterDisplayName,
+    ),
+    GameType.endfield => GameRoster(
+      characterIds: endfieldCharacters,
+      packKey: 'endfield',
+      assetFolder: 'characters_endfield',
+      displayNameOf: getEndfieldCharacterDisplayName,
     ),
   };
 

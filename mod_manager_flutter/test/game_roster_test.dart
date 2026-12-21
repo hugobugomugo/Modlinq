@@ -3,6 +3,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:modlinq/models/game_type.dart';
 import 'package:modlinq/utils/game_roster.dart';
+import 'package:modlinq/utils/endfield_characters.dart';
 import 'package:modlinq/utils/mod_categories.dart';
 import 'package:modlinq/utils/nte_characters.dart';
 import 'package:modlinq/utils/ww_characters.dart';
@@ -86,6 +87,22 @@ void main() {
   });
 
   group('idForLabel', () {
+    test('maps an endfield operator subcategory onto a roster id', () {
+      final roster = GameRoster.of(GameType.endfield);
+
+      expect(roster.characterIds, endfieldCharacters);
+      expect(roster.characterIds, hasLength(37));
+      expect(roster.idForLabel('Endministrator (F)'), 'endministrator_f');
+      expect(roster.idForLabel('Endministrator (M)'), 'endministrator_m');
+      expect(roster.idForLabel('Zhuang Fangyi'), 'zhuang_fangyi');
+      expect(roster.idForLabel('Operators'), isNull);
+      expect(roster.displayNameOf('chen_qianyu'), 'Chen Qianyu');
+      expect(
+        roster.iconPathFor('yvonne'),
+        endsWith(p.join('packs', 'endfield', 'characters_endfield', 'yvonne.png')),
+      );
+    });
+
     test('maps a silver palace subcategory onto a roster id', () {
       final roster = GameRoster.of(GameType.silverPalace);
       expect(roster.idForLabel('Captain Kaboom'), 'captain_kaboom');

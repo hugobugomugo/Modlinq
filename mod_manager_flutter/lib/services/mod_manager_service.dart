@@ -11,6 +11,7 @@ import 'config_service.dart';
 import 'platform_service.dart';
 import 'platform_service_factory.dart';
 import 'ini_parser_service.dart';
+import '../utils/endfield_characters.dart';
 import 'app_log.dart';
 
 class ModManagerService {
@@ -683,13 +684,19 @@ class ModManagerService {
     'zhezhi': ['zhezhi'],
   };
 
-  /// Every alias as a whole-word match, compiled once, in table order: ZZZ
-  /// before WW, and "starlight billy" before "billy".
-  static final List<(String, String, RegExp)> _aliasPatterns = [
-    for (final table in [_zzzAliases, _wwAliases])
+  /// Every alias as a whole-word match, compiled once, in table order, each
+  /// tagged with the game whose roster it belongs to: "starlight billy"
+  /// before "billy".
+  static final List<(String, String, String, RegExp)> _aliasPatterns = [
+    for (final (game, table) in [
+      ('zzz', _zzzAliases),
+      ('ww', _wwAliases),
+      ('endfield', endfieldCharacterAliases),
+    ])
       for (final entry in table.entries)
         for (final alias in entry.value)
           (
+            game,
             entry.key,
             alias,
             RegExp(r'\b' + RegExp.escape(alias) + r'\b', caseSensitive: false),
@@ -762,8 +769,15 @@ class ModManagerService {
   }
 
   /// First alias found in [text] as (character id, alias), or null.
+  /// The first alias of the current game found in [text]. Another game's
+  /// names never match: an Endfield "Yvonne" skin is no ZZZ agent.
   (String, String)? _matchAlias(String text) {
-    for (final (charId, alias, pattern) in _aliasPatterns) {
+    if (text.isEmpty) return null;
+    final game = _configService.currentGame;
+    if (game.isEmpty) return null;
+
+    for (final (table, charId, alias, pattern) in _aliasPatterns) {
+      if (table != game) continue;
       if (pattern.hasMatch(text)) return (charId, alias);
     }
     return null;

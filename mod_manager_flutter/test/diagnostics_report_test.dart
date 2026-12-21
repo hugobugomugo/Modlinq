@@ -67,6 +67,15 @@ void main() {
     }
   });
 
+  test('endfield folders are reported with the other xxmi games', () async {
+    expect(await config.setXxmiPaths('endfield', '/lib/endfield', p.join(tmp.path, 'missing')), isTrue);
+
+    final text = await report().build();
+
+    expect(text, contains('endfield mods path: /lib/endfield'));
+    expect(text, contains('endfield game path does not exist'));
+  });
+
   test('the log tail is carried into the report', () async {
     expect(await report().build(), contains('LOGLINE-TWO'));
   });

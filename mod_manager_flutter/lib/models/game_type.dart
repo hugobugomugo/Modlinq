@@ -2,13 +2,13 @@ import '../games/game_registry.dart';
 
 /// Games supported by the mod manager.
 ///
-/// [zzz] and [wutheringWaves] are managed through 3dmigoto-style symlinked
-/// mod folders. [nte] uses Unreal `.pak` / `.asi` files and is handled by a
+/// [zzz], [wutheringWaves] and [endfield] are managed through XXMI-style
+/// symlinked mod folders. [nte] uses Unreal `.pak` / `.asi` files and is handled by a
 /// different backend.
 ///
 /// Labels and capabilities live in the game modules; this extension only
 /// forwards, so nothing has to be kept in sync by hand.
-enum GameType { zzz, wutheringWaves, nte, deadlock, silverPalace }
+enum GameType { zzz, wutheringWaves, nte, deadlock, silverPalace, endfield }
 
 extension GameTypeX on GameType {
   /// Stable identifier used in config storage and on-disk paths.
@@ -20,6 +20,7 @@ extension GameTypeX on GameType {
     GameType.nte => 'nte',
     GameType.deadlock => 'deadlock',
     GameType.silverPalace => 'sp',
+    GameType.endfield => 'endfield',
   };
 
   /// Short label for the game switcher.
@@ -41,6 +42,7 @@ extension GameTypeX on GameType {
     'nte' => GameType.nte,
     'deadlock' => GameType.deadlock,
     'sp' => GameType.silverPalace,
+    'endfield' => GameType.endfield,
     _ => GameType.zzz,
   };
 }

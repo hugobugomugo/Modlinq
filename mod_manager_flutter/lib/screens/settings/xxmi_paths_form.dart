@@ -10,7 +10,7 @@ import '../../utils/state_providers.dart';
 import 'path_picker_field.dart';
 import 'settings_widgets.dart';
 
-/// The two folders of an XXMI game (ZZZ or WW) and their Save button.
+/// The two folders of an XXMI game (ZZZ, WW, Endfield) and their Save button.
 class XxmiPathsForm extends ConsumerStatefulWidget {
   final GameModule game;
 
@@ -25,17 +25,17 @@ class _XxmiPathsFormState extends ConsumerState<XxmiPathsForm> {
   final _save = TextEditingController();
   bool _loaded = false;
 
-  bool get _isZzz => widget.game.type == GameType.zzz;
+  String get _gameKey => widget.game.key;
 
-  String get _modsKey => _isZzz ? 'mods_path' : 'mods_path_ww';
-  String get _saveKey => _isZzz ? 'save_mods_path' : 'save_mods_path_ww';
+  /// The stored key names, which also name the fields: ZZZ's are bare.
+  String get _modsKey => _gameKey == 'zzz' ? 'mods_path' : 'mods_path_$_gameKey';
+  String get _saveKey => _gameKey == 'zzz' ? 'save_mods_path' : 'save_mods_path_$_gameKey';
 
   @override
   void initState() {
     super.initState();
-    final type = widget.game.type;
-    if (type != GameType.zzz && type != GameType.wutheringWaves) {
-      throw ArgumentError.value(type, 'game', 'not an XXMI game');
+    if (!ConfigService.xxmiGames.contains(_gameKey)) {
+      throw ArgumentError.value(_gameKey, 'game', 'not an XXMI game');
     }
     unawaited(_load());
   }
@@ -52,8 +52,8 @@ class _XxmiPathsFormState extends ConsumerState<XxmiPathsForm> {
     final config = await ref.read(configServiceProvider.future);
     if (!mounted) return;
     setState(() {
-      _mods.text = (_isZzz ? config.zzzModsPath : config.wwModsPath) ?? '';
-      _save.text = (_isZzz ? config.zzzSaveModsPath : config.wwSaveModsPath) ?? '';
+      _mods.text = config.xxmiModsPathOf(_gameKey) ?? '';
+      _save.text = config.xxmiSaveModsPathOf(_gameKey) ?? '';
       _loaded = true;
     });
   }
@@ -70,9 +70,7 @@ class _XxmiPathsFormState extends ConsumerState<XxmiPathsForm> {
     final label = context.loc.t('settings.paths.mods');
     try {
       final ConfigService config = await ref.read(configServiceProvider.future);
-      final saved = _isZzz
-          ? await config.setZzzPaths(_mods.text, _save.text)
-          : await config.setWwPaths(_mods.text, _save.text);
+      final saved = await config.setXxmiPaths(_gameKey, _mods.text, _save.text);
       if (!saved) throw StateError('could not save $label');
       if (mounted) showSettingsSaved(context);
     } catch (e) {

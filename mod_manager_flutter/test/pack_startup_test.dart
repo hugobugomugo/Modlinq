@@ -88,6 +88,24 @@ void main() {
     expect(config.installedGames, ['ww', 'nte', 'deadlock']);
   });
 
+  test('endfield folders or enabled mods make endfield wanted', () async {
+    final withFolder = await configWith({
+      'first_run': false,
+      'current_game': 'zzz',
+      'mods_path_endfield': '/lib/endfield',
+    });
+    await startup(withFolder).run();
+    expect(withFolder.installedGames, ['zzz', 'endfield']);
+
+    final withMods = await configWith({
+      'first_run': false,
+      'current_game': 'nte',
+      'active_mods_endfield': ['Yvonne Bikini'],
+    });
+    await startup(withMods).run();
+    expect(withMods.installedGames, ['nte', 'endfield']);
+  });
+
   test('a first run does not migrate', () async {
     final config = await configWith({...existingUser(), 'first_run': true});
 

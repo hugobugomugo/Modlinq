@@ -152,9 +152,13 @@ void main() {
     late EverlightInstaller installer;
     var running = false;
 
-    EverlightInstaller build(Map<String, EverlightPin> forPins) =>
+    EverlightInstaller build(
+      Map<String, EverlightPin> forPins, {
+      Set<int> faults = const {},
+    }) =>
         EverlightInstaller(
           install: install,
+          undoFaults: faults,
           pins: forPins,
           repoBase: base,
           processes: GameProcessWatch(
@@ -294,6 +298,42 @@ void main() {
       expect(File(installer.rootWrapper).existsSync(), isFalse);
       expect(File(installer.win64Wrapper).existsSync(), isFalse);
       expect(strays(), isEmpty);
+    });
+
+    // Win64 read-only: the loader folders below it still take files, the
+    // root wrapper goes in, and only the Win64 wrapper step fails.
+    Future<void> lockWin64() async {
+      Directory(p.join(win64, 'Everlight', 'Configuration'))
+          .createSync(recursive: true);
+      expect(Process.runSync('chmod', ['555', win64]).exitCode, 0);
+      addTearDown(() => Process.runSync('chmod', ['755', win64]));
+    }
+
+    test('undo that cannot remove a wrapper keeps the loader files', () async {
+      final faulty = build(pins, faults: {0});
+      await lockWin64();
+      await expectLater(
+        faulty.install(),
+        throwsA(isA<StateError>().having(
+            (e) => e.message, 'm', contains('.modlinq-everlight-'))),
+      );
+      expect(File(faulty.rootWrapper).existsSync(), isTrue);
+      expect(File(faulty.asi).existsSync(), isTrue);
+      expect(File(faulty.cfg).existsSync(), isTrue);
+      expect(strays(), hasLength(1));
+    });
+
+    test('undo that cannot restore the loader keeps every backup', () async {
+      await installer.install();
+      File(installer.asi).writeAsStringSync('old asi');
+      final faulty = build(pins, faults: {2});
+      await lockWin64();
+      await expectLater(faulty.install(), throwsA(isA<StateError>()));
+      final temp = strays();
+      expect(temp, hasLength(1));
+      expect(File(p.join(temp.single, 'backup', '2')).readAsStringSync(), 'old asi');
+      expect(File(p.join(temp.single, 'backup', '0')).readAsStringSync(), 'w');
+      expect(File(faulty.rootWrapper).existsSync(), isFalse);
     });
 
     test('running game refuses install and remove, nothing changes', () async {

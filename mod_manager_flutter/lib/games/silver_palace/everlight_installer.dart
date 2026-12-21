@@ -28,6 +28,8 @@ class EverlightRefusal implements Exception {
 }
 
 const String _closeGameMessage = 'Close Silver Palace first.';
+const String _undoFailedPrefix =
+    'Could not put the game folder back. Your files are kept in ';
 const String _stagePrefix = '.modlinq-everlight-';
 
 /// Order files go in: the loader first, the wrappers last, so a wrapper never
@@ -72,12 +74,17 @@ class EverlightInstaller {
   final String repoBase;
   final GameProcessWatch? processes;
 
+  /// Target indexes whose undo step is forced to fail. Empty outside tests.
+  final Set<int> _undoFaults;
+
   EverlightInstaller({
     required SilverPalaceInstall install,
     this.pins = everlightPins,
     this.repoBase = everlightRepoBase,
     this.processes,
-  }) : _game = install {
+    Set<int> undoFaults = const {},
+  })  : _game = install,
+        _undoFaults = undoFaults {
     if (!install.valid) {
       throw ArgumentError.value(install.path, 'install', 'not a valid install');
     }
@@ -172,11 +179,15 @@ class EverlightInstaller {
     }
 
     final temp = Directory(_game.path).createTempSync(_stagePrefix);
+    var keepTemp = false;
     try {
       final staged = await _stage(pin, temp.path);
       _placeAll(staged, p.join(temp.path, 'backup'));
+    } on StateError catch (e) {
+      keepTemp = e.message.startsWith(_undoFailedPrefix);
+      rethrow;
     } finally {
-      temp.deleteSync(recursive: true);
+      if (!keepTemp) temp.deleteSync(recursive: true);
     }
     return status();
   }
@@ -308,8 +319,12 @@ class EverlightInstaller {
         File(staged[i]).renameSync(all[i]);
         placed.add(i);
       }
-    } on Object {
-      _undo(all, placed, backups, made);
+    } on Object catch (e) {
+      if (!_undo(all, placed, backups, made)) {
+        throw StateError(
+          '$_undoFailedPrefix${p.dirname(backupDir)}: $e',
+        );
+      }
       rethrow;
     }
   }
@@ -334,7 +349,10 @@ class EverlightInstaller {
     return made;
   }
 
-  void _undo(
+  /// Puts the game folder back after a failed placement. Returns false when
+  /// a step failed, in which case the loader files and the backups are left
+  /// where they are rather than risk a wrapper without Everlight.
+  bool _undo(
     List<String> all,
     List<int> placed,
     Map<int, String> backups,
@@ -343,23 +361,54 @@ class EverlightInstaller {
     if (placed.length > all.length || backups.length > all.length) {
       throw StateError('undo state is larger than the target list');
     }
+    if (_placeOrder.length != all.length) {
+      throw StateError('place order does not match the targets');
+    }
+    var ok = true;
+    var wrappersGone = true;
     for (final i in placed.reversed) {
-      _tryFs(() => File(all[i]).deleteSync());
+      final wrapper = i < 2;
+      if (!wrapper && !wrappersGone) {
+        ok = false;
+        continue;
+      }
+      var failed = _undoFaults.contains(i);
+      if (!failed) {
+        try {
+          File(all[i]).deleteSync();
+        } on FileSystemException {
+          failed = true;
+        }
+      }
+      if (failed) {
+        ok = false;
+        if (wrapper) wrappersGone = false;
+      }
     }
-    for (final e in backups.entries) {
-      _tryFs(() => File(e.value).renameSync(all[e.key]));
+    if (!wrappersGone) return false;
+    var loaderBack = true;
+    for (final i in _placeOrder) {
+      final parked = backups[i];
+      if (parked == null || (i < 2 && !loaderBack)) continue;
+      var failed = _undoFaults.contains(i);
+      if (!failed) {
+        try {
+          final _ = File(parked).renameSync(all[i]);
+        } on FileSystemException {
+          failed = true;
+        }
+      }
+      if (failed) {
+        ok = false;
+        if (i >= 2) loaderBack = false;
+      }
     }
-    for (final d in made.reversed) {
-      _deleteIfEmpty(d.path);
+    if (ok) {
+      for (final d in made.reversed) {
+        _deleteIfEmpty(d.path);
+      }
     }
-  }
-
-  static void _tryFs(void Function() step) {
-    try {
-      step();
-    } on FileSystemException {
-      // Best effort: the rest of the undo still has to run.
-    }
+    return ok;
   }
 
   /// Deletes [path] when it is a folder with nothing in it.

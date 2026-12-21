@@ -221,9 +221,10 @@ class DiagnosticsReport {
     final install = SilverPalaceDetection.validate(gamePath);
     out.writeln('detected:  valid=${install.valid}');
     out.writeln(
-      '~mods:     ${install.pakModsPath} '
+      'mods dir: ${install.pakModsPath} '
       'exists=${Directory(install.pakModsPath).existsSync()}',
     );
+    out.writeln('migrated: ${config.spModsFolderMigrated}');
     out.writeln('library:   ${SilverPalaceModManager.resolveLibraryPath(config)}');
     out.writeln('enabled:   ${jsonEncode(config.enabledModsOf('sp'))}');
   }

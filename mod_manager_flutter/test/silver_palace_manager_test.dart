@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:modlinq/games/silver_palace/silver_palace_detection.dart';
 import 'package:modlinq/games/silver_palace/silver_palace_manager.dart';
 import 'package:modlinq/services/config_service.dart';
+import 'package:modlinq/services/game_process_watch.dart';
 import 'package:modlinq/services/marketplace_installer.dart';
 
 const _dllRefusal =
@@ -22,8 +23,19 @@ void main() {
   late ConfigService config;
   late SilverPalaceModManager manager;
 
+  var gameRunning = false;
+
   String modsDir() =>
+      p.join(gameRoot, 'SilverPalace', 'Content', 'Paks', 'ModlinqMods');
+
+  String legacyDir() =>
       p.join(gameRoot, 'SilverPalace', 'Content', 'Paks', '~mods');
+
+  GameProcessWatch watch() => GameProcessWatch(
+    supported: true,
+    list: (exe) async =>
+        ProcessResult(0, 0, gameRunning ? '$exe  1234 Console' : '', ''),
+  );
 
   String sourceMod(String name, List<String> files) {
     final dir = Directory(p.join(tmp.path, 'src', name))
@@ -43,6 +55,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    gameRunning = false;
     tmp = Directory.systemTemp.createTempSync('sp_mgr_');
     gameRoot = p.join(tmp.path, 'Silver Palace');
     libraryRoot = p.join(tmp.path, 'library');
@@ -63,7 +76,7 @@ void main() {
     expect(await config.setGamePathOf('sp', gameRoot), isTrue);
     expect(await config.setLibraryPathOf('sp', libraryRoot), isTrue);
 
-    manager = SilverPalaceModManager.fromConfig(config)!;
+    manager = SilverPalaceModManager.fromConfig(config, processes: watch())!;
   });
 
   tearDown(() => tmp.deleteSync(recursive: true));
@@ -244,6 +257,110 @@ void main() {
 
     expect(File(p.join(modsDir(), 'Skin', 'b_P.pak')).readAsStringSync(), 'new');
     expect(manager.listMods().single.enabled, isTrue);
+  });
+
+  group('migration to ModlinqMods', () {
+    Future<void> seedLegacy() async {
+      await importOne('Skin', ['b_P.pak']);
+      await manager.setCategory('Skin', 'alf');
+      expect(await config.setEnabledModsOf('sp', ['Skin']), isTrue);
+      File(p.join(legacyDir(), 'alf', 'Skin', 'b_P.pak'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('b_P.pak');
+    }
+
+    test('moves an enabled copy to ModlinqMods/<category>', () async {
+      await seedLegacy();
+      final hand = File(p.join(legacyDir(), 'alf', 'mine_P.pak'))
+        ..writeAsStringSync('hand');
+
+      final _ = await manager.syncWithIntent();
+
+      expect(File(p.join(modsDir(), 'alf', 'Skin', 'b_P.pak')).existsSync(), isTrue);
+      expect(Directory(p.join(legacyDir(), 'alf', 'Skin')).existsSync(), isFalse);
+      expect(hand.existsSync(), isTrue);
+      expect(config.spModsFolderMigrated, isTrue);
+    });
+
+    test('empty ~mods category folders and ~mods itself are removed', () async {
+      await seedLegacy();
+
+      expect(await manager.migrateModsFolder(), isTrue);
+
+      expect(Directory(legacyDir()).existsSync(), isFalse);
+      expect(File(p.join(modsDir(), 'alf', 'Skin', 'b_P.pak')).existsSync(), isTrue);
+    });
+
+    test('runs once', () async {
+      await seedLegacy();
+      expect(await manager.migrateModsFolder(), isTrue);
+
+      final later = File(p.join(legacyDir(), 'alf', 'Skin', 'b_P.pak'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('again');
+      expect(await manager.migrateModsFolder(), isTrue);
+
+      expect(later.existsSync(), isTrue);
+    });
+
+    test('a running game postpones it', () async {
+      await seedLegacy();
+      gameRunning = true;
+
+      expect(await manager.migrateModsFolder(), isFalse);
+
+      expect(config.spModsFolderMigrated, isFalse);
+      expect(File(p.join(legacyDir(), 'alf', 'Skin', 'b_P.pak')).existsSync(), isTrue);
+      expect(Directory(modsDir()).existsSync(), isFalse);
+
+      gameRunning = false;
+      expect(await manager.migrateModsFolder(), isTrue);
+      expect(File(p.join(modsDir(), 'alf', 'Skin', 'b_P.pak')).existsSync(), isTrue);
+    });
+
+    test('a blocked target leaves ~mods untouched', () async {
+      await seedLegacy();
+      Directory(p.join(modsDir(), 'alf', 'Skin', 'b_P.pak'))
+          .createSync(recursive: true);
+
+      expect(await manager.migrateModsFolder(), isFalse);
+
+      expect(config.spModsFolderMigrated, isFalse);
+      expect(File(p.join(legacyDir(), 'alf', 'Skin', 'b_P.pak')).existsSync(), isTrue);
+    });
+
+    test('a failed copy rolls back what this run copied', () async {
+      await importOne('Aaa', ['a_P.pak']);
+      await importOne('Zzz', ['z_P.pak']);
+      expect(await config.setEnabledModsOf('sp', ['Aaa', 'Zzz']), isTrue);
+      for (final name in ['Aaa', 'Zzz']) {
+        File(p.join(legacyDir(), name, '${name.toLowerCase()[0]}_P.pak'))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('x');
+      }
+      // A file where Zzz's folder must go: the pre-check cannot see it,
+      // the copy throws after Aaa went through.
+      File(p.join(modsDir(), 'Zzz')).createSync(recursive: true);
+
+      expect(await manager.migrateModsFolder(), isFalse);
+
+      expect(Directory(p.join(modsDir(), 'Aaa')).existsSync(), isFalse);
+      expect(File(p.join(legacyDir(), 'Aaa', 'a_P.pak')).existsSync(), isTrue);
+      expect(config.spModsFolderMigrated, isFalse);
+    });
+
+    test('removeLegacyCopies keeps hand-placed files and their folders', () async {
+      await seedLegacy();
+      final hand = File(p.join(legacyDir(), 'alf', 'mine_P.pak'))
+        ..writeAsStringSync('hand');
+      final mod = manager.listMods().single;
+
+      final failed = manager.removeLegacyCopies([mod]);
+
+      expect(failed, isEmpty);
+      expect(hand.existsSync(), isTrue);
+      expect(Directory(p.join(legacyDir(), 'alf', 'Skin')).existsSync(), isFalse);
+    });
   });
 
   test('unknown mod names are reported, not thrown', () async {

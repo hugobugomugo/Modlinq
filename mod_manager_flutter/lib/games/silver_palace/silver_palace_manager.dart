@@ -13,8 +13,8 @@ import '../../services/nte_mods_adapter.dart';
 import '../../utils/path_helper.dart';
 import 'silver_palace_detection.dart';
 
-/// Silver Palace pak mods: copied into `Content/Paks/~mods/<mod>`, with no
-/// loader and nothing patched. Native code (dll, asi, exe) is refused at
+/// Silver Palace pak mods: copied into `Content/Paks/ModlinqMods/<mod>`, which
+/// the Everlight loader mounts. Native code (dll, asi, exe) is refused at
 /// import and again at enable, because the game ships AntiCheatExpert.
 ///
 /// Like NTE, the game folder is derived state: a mod is enabled when its
@@ -28,6 +28,9 @@ class SilverPalaceModManager implements FileModManager {
   /// What import accepts: refused files are let in so the mod can be judged
   /// whole and turned away with the anti-cheat reason, then deleted again.
   static const Set<String> _importable = {'pak', 'dll', 'asi', 'exe'};
+
+  static const int _maxMods = 4096;
+  static const int _maxFilesPerMod = 4096;
 
   static const String dllRefusal =
       'DLL mods are not supported for Silver Palace: the game ships AntiCheatExpert';
@@ -48,8 +51,11 @@ class SilverPalaceModManager implements FileModManager {
 
   /// Null until a folder that holds the game is configured. A folder that
   /// went away (unmounted drive, uninstalled game) also gives null, so
-  /// nothing ever creates `~mods` in a place the game is not.
-  static SilverPalaceModManager? fromConfig(ConfigService config) {
+  /// nothing ever creates `ModlinqMods` in a place the game is not.
+  static SilverPalaceModManager? fromConfig(
+    ConfigService config, {
+    GameProcessWatch? processes,
+  }) {
     final gamePath = config.gamePathOf(_key);
     if (gamePath == null || gamePath.isEmpty) return null;
 
@@ -67,6 +73,7 @@ class SilverPalaceModManager implements FileModManager {
         asiTarget: install.binariesPath,
       ),
       config: config,
+      processes: processes,
     );
   }
 
@@ -129,10 +136,13 @@ class SilverPalaceModManager implements FileModManager {
   }
 
   /// Puts back every mod that should be on but is not, such as after a game
-  /// update wiped `~mods`. Never uninstalls: mods already in the game folder
+  /// update wiped `ModlinqMods`. Never uninstalls: mods already in the game folder
   /// are adopted into the intent instead.
   @override
   Future<NteApplyResult> syncWithIntent() async {
+    // False only means "try again on the next load": the sync goes on.
+    final _ = await migrateModsFolder();
+
     final mods = listMods();
     final installed = mods.where((mod) => mod.enabled).map((mod) => mod.name);
     final intent = config.enabledModsOf(_key).toSet();
@@ -157,12 +167,147 @@ class SilverPalaceModManager implements FileModManager {
     return applied.copyWith(gameRunning: running);
   }
 
-  /// Files a mod under [category], which is also its subfolder in `~mods`,
+  String get _legacyPakPath =>
+      p.join(p.dirname(installer.pakTarget), '~mods');
+
+  /// Moves Modlinq's copies from `~mods` to `ModlinqMods`, once. True when
+  /// the move is done, now or earlier. False leaves the flag unset so the
+  /// next load retries; every step is safe to repeat.
+  Future<bool> migrateModsFolder() async {
+    if (config.spModsFolderMigrated) return true;
+    if (await processes.isRunning(SilverPalaceDetection.shippingExe)) {
+      AppLog.info('Silver Palace is running: mods folder migration postponed');
+      return false;
+    }
+
+    final legacy = _legacyInstaller();
+    final categories = config.modCategoriesOf(_key);
+    final all = library.listMods();
+    if (all.length > _maxMods) {
+      throw StateError('library holds ${all.length} mods, limit is $_maxMods');
+    }
+    final moveSet = [
+      for (final mod in all)
+        if (refusalOf(mod) == null)
+          if (legacy.isEnabled(mod.copyWith(category: categories[mod.name])))
+            mod.copyWith(category: categories[mod.name]),
+    ];
+
+    final blocked = _blockedTarget(moveSet);
+    if (blocked != null) {
+      AppLog.warn('Silver Palace mods folder migration blocked', details: blocked);
+      return false;
+    }
+
+    final copied = <NteMod>[];
+    for (final mod in moveSet) {
+      try {
+        installer.enable(mod);
+        copied.add(mod);
+      } catch (e) {
+        _rollBack(copied);
+        AppLog.warn('Silver Palace mods folder migration failed', details: '$e');
+        return false;
+      }
+    }
+
+    final stuck = removeLegacyCopies(moveSet);
+    if (stuck.isNotEmpty) {
+      AppLog.warn(
+        'Could not clear ~mods of ${stuck.join(', ')}; will retry next load',
+      );
+      return false;
+    }
+    return config.setSpModsFolderMigrated();
+  }
+
+  /// Removes each of [mods]' own files from `~mods`, then the category
+  /// folders that this left empty and `~mods` itself when it is empty.
+  /// Hand-placed files keep their folders. Returns the names that could not
+  /// be cleaned.
+  List<String> removeLegacyCopies(Iterable<NteMod> mods) {
+    final list = mods.toList();
+    if (list.length > _maxMods) {
+      throw StateError('${list.length} mods, limit is $_maxMods');
+    }
+    final legacy = _legacyInstaller();
+    final failed = <String>[];
+
+    for (final mod in list) {
+      try {
+        legacy.disable(mod);
+      } catch (e) {
+        AppLog.warn('Could not remove ~mods copy of ${mod.name}', details: '$e');
+        failed.add(mod.name);
+      }
+    }
+
+    _deleteEmptyFolders();
+    return failed;
+  }
+
+  NteModInstaller _legacyInstaller() => NteModInstaller.forPaths(
+    gameRoot: installer.gameRoot,
+    pakTarget: _legacyPakPath,
+    asiTarget: installer.asiTarget,
+  );
+
+  /// A reason the copy into the new folder cannot work, or null. Nothing is
+  /// touched until every target passes.
+  String? _blockedTarget(List<NteMod> moveSet) {
+    final root = installer.pakTarget;
+    for (final mod in moveSet) {
+      if (mod.files.length > _maxFilesPerMod) {
+        throw StateError('${mod.name} has ${mod.files.length} files');
+      }
+      final category = mod.category;
+      final base = category == null || category.isEmpty
+          ? p.join(root, mod.name)
+          : p.join(root, category, mod.name);
+
+      for (final file in mod.files) {
+        final target = p.join(base, p.relative(file, from: mod.dirPath));
+        if (!File(file).existsSync()) return '${mod.name}: $file is missing';
+        if (FileSystemEntity.isDirectorySync(target)) {
+          return '${mod.name}: $target is a folder';
+        }
+      }
+    }
+    return null;
+  }
+
+  void _rollBack(List<NteMod> copied) {
+    for (final mod in copied) {
+      try {
+        installer.disable(mod);
+      } catch (e) {
+        AppLog.warn('Could not undo the copy of ${mod.name}', details: '$e');
+      }
+    }
+  }
+
+  /// Deletes empty category folders in `~mods`, then `~mods` if it is empty.
+  void _deleteEmptyFolders() {
+    final root = Directory(_legacyPakPath);
+    if (!root.existsSync()) return;
+
+    try {
+      final folders = root.listSync().whereType<Directory>().take(_maxMods);
+      for (final folder in folders) {
+        if (folder.listSync().isEmpty) folder.deleteSync();
+      }
+      if (root.listSync().isEmpty) root.deleteSync();
+    } on FileSystemException catch (e) {
+      AppLog.warn('Could not tidy ~mods', details: '$e');
+    }
+  }
+
+  /// Files a mod under [category], which is also its subfolder in `ModlinqMods`,
   /// and moves an installed copy there.
   @override
   Future<NteApplyResult> setCategory(String modName, String? category) async {
     _checkName(modName);
-    // The category is a folder below ~mods: a separator would nest it
+    // The category is a folder below ModlinqMods: a separator would nest it
     // deeper than the installer looks, and the copy could never be removed.
     if (category != null && category.isNotEmpty) _checkName(category);
     if (!await config.setModCategoryOf(_key, modName, category)) {

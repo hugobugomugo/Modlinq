@@ -17,6 +17,7 @@ class ConfigService {
   static const String _keyNteModCategories = 'mod_categories_nte';
   static const String _keyNteEnabledMods = 'enabled_mods_nte';
   static const String _keyNteFavoriteMods = 'favorite_mods_nte';
+  static const String _keySpModsFolderMigrated = 'sp_mods_folder_migrated';
   static const String _keyGameOrder = 'game_order';
   static const String _keyGameFavorites = 'game_favorites';
   static const String _keyGameCategories = 'game_categories';
@@ -461,6 +462,18 @@ class ConfigService {
       return await _prefs.setBool(_noticeKey(id), true);
     } catch (e) {
       AppLog.error('Could not remember notice $id', error: e);
+      return false;
+    }
+  }
+
+  /// Whether Silver Palace mods were moved from `~mods` to `ModlinqMods`.
+  bool get spModsFolderMigrated => _prefs.getBool(_keySpModsFolderMigrated) ?? false;
+
+  Future<bool> setSpModsFolderMigrated() async {
+    try {
+      return await _prefs.setBool(_keySpModsFolderMigrated, true);
+    } catch (e) {
+      AppLog.error('Could not remember the Silver Palace folder migration', error: e);
       return false;
     }
   }

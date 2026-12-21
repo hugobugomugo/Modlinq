@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../models/game_type.dart';
 import '../services/config_service.dart';
+import 'game_registry.dart';
 
 /// What a game can do, asked by the shared screens instead of checking which
 /// game is selected.
@@ -30,6 +31,28 @@ class GameCaps {
   });
 }
 
+/// A warning shown once before the first mod of a game goes on.
+class AntiCheatNotice {
+  /// Remembered as `notice_shown_<id>` once accepted. Never renamed: a new
+  /// id asks again.
+  final String id;
+  final String title;
+  final String text;
+
+  const AntiCheatNotice({required this.id, required this.title, required this.text});
+}
+
+/// Whether switching a mod on must first warn about the game's anti-cheat:
+/// only for a game that carries a notice, only when enabling, and only until
+/// that game's notice was accepted once.
+bool needsAntiCheatNotice(GameType game, bool enabling, ConfigService config) {
+  if (!enabling) return false;
+  final notice = GameRegistry.of(game).antiCheatNotice;
+  if (notice == null) return false;
+  if (notice.id.isEmpty) throw StateError('${game.key} anti-cheat notice has no id');
+  return !config.noticeShown(notice.id);
+}
+
 /// Everything the app needs to know about one supported game.
 ///
 /// Adding a game means writing one of these and listing it in the registry;
@@ -54,6 +77,10 @@ abstract class GameModule {
   int get marketplaceGameId;
 
   GameCaps get caps;
+
+  /// The warning shown before the first mod goes on, or null when the game
+  /// ships no anti-cheat worth warning about.
+  AntiCheatNotice? get antiCheatNotice => null;
 
   /// Whether this game has the folders it needs to install anything.
   ///

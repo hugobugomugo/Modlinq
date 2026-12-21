@@ -34,6 +34,8 @@ import '../utils/game_roster.dart';
 import '../services/config_service.dart';
 import '../services/ini_parser_service.dart';
 import '../games/deadlock/deadlock_manager.dart';
+import '../games/game_module.dart';
+import '../games/game_registry.dart';
 import '../games/silver_palace/silver_palace_manager.dart';
 import '../games/silver_palace/silver_palace_module.dart';
 import '../services/nte_mod_manager.dart';
@@ -569,10 +571,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     // Prevent multiple simultaneous operations
     if (_isOperationInProgress) return;
 
-    if (ref.read(selectedGameProvider).usesPakMods) {
+    final game = ref.read(selectedGameProvider);
+    if (game.usesPakMods) {
       await _toggleNteMod(mod);
       return;
     }
+    if (!await _acceptAntiCheatRisk(game, !mod.isActive)) return;
+    if (_isOperationInProgress) return;
 
     _isOperationInProgress = true;
 
@@ -1537,9 +1542,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     );
   }
 
-  /// Asks once before the first Silver Palace mod goes on. Cancel aborts the
-  /// toggle and asks again next time.
+  /// Asks once per game before its first mod goes on, for games that ship
+  /// an anti-cheat. Cancel aborts the toggle and asks again next time.
   Future<bool> _acceptAntiCheatRisk(GameType game, bool enabling) async {
+    // Games without a warning never wait on the config.
+    final notice = GameRegistry.of(game).antiCheatNotice;
+    if (notice == null || !enabling) return true;
     final config = _cachedConfigService;
     if (config == null) return false;
     if (!needsAntiCheatNotice(game, enabling, config)) return true;
@@ -1547,11 +1555,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Silver Palace ships AntiCheatExpert'),
-        content: const Text(
-          'Pak mods are widely used for this game, but the anti-cheat can '
-          'still flag them. Enabling mods is at your own risk.',
-        ),
+        title: Text(notice.title),
+        content: Text(notice.text),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -1566,7 +1571,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     );
     if (accepted != true) return false;
 
-    if (!await config.setNoticeShown(antiCheatNoticeId)) {
+    if (!await config.setNoticeShown(notice.id)) {
       AppLog.warn('Could not remember the anti-cheat notice');
     }
     return true;

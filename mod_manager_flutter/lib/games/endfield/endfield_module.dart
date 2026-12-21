@@ -37,11 +37,21 @@ class EndfieldModule extends GameModule {
   List<String> get processNames => const ['Endfield.exe'];
 
   @override
+  AntiCheatNotice get antiCheatNotice => const AntiCheatNotice(
+    id: 'endfield_anticheat',
+    title: 'Arknights: Endfield ships Anti-Cheat Expert',
+    text: 'Anti-Cheat Expert may flag EFMI mods. No bans from them are '
+        'confirmed, and the publisher has not said whether mods are allowed. '
+        'Enabling mods is at your own risk.',
+  );
+
+  @override
   List<String> get settingsKeys => const [
     'save_mods_path_endfield',
     'active_mods_endfield',
     'hidden_mods_endfield',
     'persist_mod_settings_endfield',
+    'notice_shown_endfield_anticheat',
   ];
 
   @override

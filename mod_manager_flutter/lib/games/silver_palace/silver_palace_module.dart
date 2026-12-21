@@ -37,6 +37,14 @@ class SilverPalaceModule extends GameModule {
   List<String> get processNames => const ['SilverPalaceClient-Win64-Shipping.exe'];
 
   @override
+  AntiCheatNotice get antiCheatNotice => const AntiCheatNotice(
+    id: 'sp_anticheat',
+    title: 'Silver Palace ships AntiCheatExpert',
+    text: 'Pak mods are widely used for this game, but the anti-cheat can '
+        'still flag them. Enabling mods is at your own risk.',
+  );
+
+  @override
   List<String> get settingsKeys => const [
     'game_path_sp',
     'enabled_mods_sp',
@@ -78,16 +86,6 @@ class SilverPalaceModule extends GameModule {
     }
     if (stuck.isNotEmpty) throw StateError('still installed: ${stuck.join(', ')}');
   }
-}
-
-/// Remembered once the user accepted the anti-cheat warning.
-const String antiCheatNoticeId = 'sp_anticheat';
-
-/// Whether switching a mod on must first warn about AntiCheatExpert: only
-/// for Silver Palace, only when enabling, and only until accepted once.
-bool needsAntiCheatNotice(GameType game, bool enabling, ConfigService config) {
-  if (game != GameType.silverPalace || !enabling) return false;
-  return !config.noticeShown(antiCheatNoticeId);
 }
 
 /// Remembered once the user read why pak mods stopped loading.

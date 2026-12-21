@@ -66,6 +66,10 @@ const List<String> endfieldCharacters = [
 ];
 
 String getEndfieldCharacterDisplayName(String id) {
+  if (id.isEmpty) return id;
+  if (endfieldCharactersData.length != endfieldCharacters.length) {
+    throw StateError('Endfield roster lists disagree');
+  }
   final wanted = id.toLowerCase();
   for (final character in endfieldCharactersData) {
     if (character.id == wanted) return character.displayName;

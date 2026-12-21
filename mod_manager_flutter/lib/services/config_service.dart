@@ -753,28 +753,6 @@ class ConfigService {
     }
   }
 
-  Future<bool> setModsPath(String path) async {
-    try {
-      final key = _currentXxmiKey(_keyModsPath);
-      await _prefs.setString(key, path);
-      await _saveToFile();
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  Future<bool> setSaveModsPath(String path) async {
-    try {
-      final key = _currentXxmiKey(_keySaveModsPath);
-      await _prefs.setString(key, path);
-      await _saveToFile();
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
   Future<bool> setPaths(String modsPath, String saveModsPath) async {
     try {
       await _prefs.setString(_keyModsPath, modsPath);

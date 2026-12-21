@@ -63,16 +63,6 @@ void main() {
     expect(config.modCharacterTags, isEmpty);
   });
 
-  test('setting a path for the current game writes its own key', () async {
-    expect(await config.setCurrentGame('endfield'), isTrue);
-    expect(await config.setModsPath('/a'), isTrue);
-    expect(await config.setSaveModsPath('/b'), isTrue);
-
-    expect(prefs.getString('mods_path_endfield'), '/a');
-    expect(prefs.getString('save_mods_path_endfield'), '/b');
-    expect(config.zzzModsPath, isNull);
-  });
-
   test('zzz keeps its unsuffixed keys', () async {
     expect(await config.setXxmiPaths('zzz', '/a', '/b'), isTrue);
 

@@ -51,6 +51,7 @@ class SilverPalaceModule extends GameModule {
     'enabled_mods_sp',
     'hidden_mods_sp',
     'notice_shown_sp_anticheat',
+    'notice_shown_sp_loader_1019',
     'notice_shown_$loaderNoticeId',
   ];
 
@@ -121,16 +122,16 @@ bool needsAntiCheatNotice(GameType game, bool enabling, ConfigService config) {
 }
 
 /// Remembered once the user read why pak mods stopped loading.
-const String loaderNoticeId = 'sp_loader_1019';
+const String loaderNoticeId = 'sp_loader_everlight';
 
 /// Shown once when Silver Palace is opened.
 const String loaderNoticeText =
     'Since game patch 1.0.1.9 (December 2026), Silver Palace no longer loads '
     'pak mods from ~mods. Mods only load through a loader that injects code '
-    'into the game, such as Everlight (Aurora) or Silverium.\n\n'
-    'AntiCheatExpert can detect injected code, so that carries a ban risk. '
-    'Modlinq injects nothing: mods you enable here are copied into the game, '
-    'but the game ignores them.';
+    'into the game, such as Everlight (Aurora).\n\n'
+    'Modlinq can install Everlight for you under Settings → Silver Palace. '
+    'AntiCheatExpert can detect injected code, so using it puts your account '
+    'at risk of a ban. That risk is yours.';
 
 /// Whether opening [game] must first explain the loader requirement: only
 /// for Silver Palace, and only until read once.

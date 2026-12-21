@@ -27,10 +27,9 @@ class ModManagerService {
   String? get modsPath => _configService.modsPath;
   String? get saveModsPath => _configService.saveModsPath;
 
-  Future<(bool, String)> validatePaths() async {
-    final mods = modsPath;
-    final saveMods = saveModsPath;
+  Future<(bool, String)> validatePaths() => _validatePaths(modsPath, saveModsPath);
 
+  Future<(bool, String)> _validatePaths(String? mods, String? saveMods) async {
     if (mods == null || mods.isEmpty || saveMods == null || saveMods.isEmpty) {
       return (false, 'Paths not configured. Set them in Settings.');
     }
@@ -527,13 +526,19 @@ class ModManagerService {
   }
 
   Future<(List<String>, Map<String, String>)> importMods(List<String> folderPaths) async {
+    // Read before the first await: a game switch while this copies must not
+    // send the rest of the folders into the other game's library.
+    final library = modsPath;
+    final links = saveModsPath;
+    if (folderPaths.isEmpty) return (<String>[], <String, String>{});
+
     try {
-      final (valid, _) = await validatePaths();
-      if (!valid) return (<String>[], <String, String>{});
+      final (valid, _) = await _validatePaths(library, links);
+      if (!valid || library == null) return (<String>[], <String, String>{});
 
       final importedMods = <String>[];
       final autoTags = <String, String>{};
-      final modsDir = Directory(modsPath!);
+      final modsDir = Directory(library);
 
       if (!await modsDir.exists()) {
         await modsDir.create(recursive: true);
@@ -544,7 +549,7 @@ class ModManagerService {
         if (!await sourceDir.exists()) continue;
 
         final modName = path.basename(folderPath);
-        final targetPath = path.join(modsPath!, modName);
+        final targetPath = path.join(library, modName);
         final targetDir = Directory(targetPath);
 
         if (await targetDir.exists()) continue;
@@ -768,9 +773,9 @@ class ModManagerService {
     return null;
   }
 
-  /// First alias found in [text] as (character id, alias), or null.
-  /// The first alias of the current game found in [text]. Another game's
-  /// names never match: an Endfield "Yvonne" skin is no ZZZ agent.
+  /// The current game's first alias found in [text] as (character id,
+  /// alias), or null. Another game's names never match: an Endfield "Yvonne"
+  /// skin is no ZZZ agent.
   (String, String)? _matchAlias(String text) {
     if (text.isEmpty) return null;
     final game = _configService.currentGame;

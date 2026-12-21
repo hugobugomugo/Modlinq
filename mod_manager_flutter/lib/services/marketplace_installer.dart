@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../games/deadlock/deadlock_manager.dart';
+import '../games/game_registry.dart';
 import '../games/silver_palace/silver_palace_manager.dart';
 import '../models/game_type.dart';
 import '../models/nte_mod.dart';
@@ -345,11 +346,27 @@ class MarketplaceInstaller {
             (await modManager.scanMods()).toSet(),
           );
 
+    checkTargetGame(game, config);
     final (imported, _) = await modManager.importMods(staged);
 
     if (imported.isEmpty) throw StateError('Mod was already there');
 
     return imported.first;
+  }
+
+  /// Fails a 3DMigoto job while another game is selected.
+  ///
+  /// Their library and tags follow the selected game, so a download queued
+  /// for one game and finished after a switch landed in the other's library.
+  static void checkTargetGame(GameType game, ConfigService config) {
+    if (game.usesPakMods) return;
+    final selected = config.currentGame;
+    if (selected.isEmpty) throw StateError('No game is selected');
+    if (selected != game.key) {
+      throw StateError(
+        'Switch to ${GameRegistry.of(game).displayName} to install this mod',
+      );
+    }
   }
 
   /// Renames the staged folders so the import files them under [title].
@@ -424,7 +441,11 @@ class MarketplaceInstaller {
 
       // ZZZ and WUWA tag by roster id only; anything else would draw a
       // character card for someone who is not in the game.
-      if (id != null) await config.setModCharacterTag(installedName, id);
+      if (id == null) return;
+      checkTargetGame(game, config);
+      if (!await config.setModCharacterTag(installedName, id)) {
+        AppLog.warn('Could not tag "$installedName" as $id');
+      }
     } catch (_) {
       // Grouping is cosmetic; an install is not worth failing over it.
     }

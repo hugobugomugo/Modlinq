@@ -48,6 +48,23 @@ void main() {
       ..writeAsStringSync(content);
   }
 
+  test('a game switch during an import keeps the mod in the first game', () async {
+    final efLib = p.join(tmp.path, 'ef_lib');
+    Directory(efLib).createSync(recursive: true);
+    await config.setXxmiPaths('endfield', efLib, p.join(tmp.path, 'ef_links'));
+    expect(await config.setCurrentGame('endfield'), isTrue);
+    final source = p.join(tmp.path, 'download', 'Yvonne Coat');
+    writeFile(p.join(source, 'mod.ini'), 'ini');
+
+    final pending = manager.importMods([source]);
+    expect(await config.setCurrentGame('zzz'), isTrue);
+    final (imported, _) = await pending;
+
+    expect(imported, ['Yvonne Coat']);
+    expect(Directory(p.join(efLib, 'Yvonne Coat')).existsSync(), isTrue);
+    expect(Directory(p.join(modsPath, 'Yvonne Coat')).existsSync(), isFalse);
+  });
+
   test('a folder is copied with its whole tree', () async {
     final source = p.join(tmp.path, 'download', 'CoolSkin');
     writeFile(p.join(source, 'mod.ini'), 'ini');

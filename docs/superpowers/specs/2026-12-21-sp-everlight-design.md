@@ -242,3 +242,5 @@ Research on 2026-12-21, read-only. Aurora at `3dbffc4f8ff607b517f7c6571aceff3d9b
   `Win64` has none. **Decision:** Modlinq never touches `CHKSUM`, because Everlight does not
   create it, so it stays off Remove's list.
 - **No stop condition holds.**
+
+- **Pin added by the user (2026-12-21):** the user chose to pin `bbd64e4` for exe `a100d60c…` despite the missing 1.0.1.16 proof. Bureau labels that exe 1.0.1.11. Nobody upstream pins the base DLL. The in-game check is his.

@@ -42,7 +42,24 @@ const List<String> everlightRepoPaths = [
 /// Keyed by the lowercase sha256 of `SilverPalaceClient-Win64-Shipping.exe`.
 /// Entries are only ever added: Remove and the foreign-wrapper check rely on
 /// every wrapper hash Modlinq has ever placed.
-const Map<String, EverlightPin> everlightPins = {};
+const Map<String, EverlightPin> everlightPins = {
+  // Bureau labels this exe hash 1.0.1.11; the pin rests on an exe-hash match only.
+  'a100d60c3fd46452060778bcb6931c290382a3a83080717ee4e717eebcda0b45':
+      EverlightPin(
+    gameVersion: '1.0.1.16',
+    commit: 'bbd64e4292855c11ae9f3e0e635cab934e703197',
+    baseDllSha256:
+        'e653a4c3847d6e999549267ececaa9cdae10d0c7c74245ca7f029b8c2fa3b0f1',
+    sha256ByRepoPath: {
+      everlightWrapperPath:
+          'e89d0b88b085df15967a4ba4fb8c870b9b200901b3c9e697eb1d486e2cbae333',
+      everlightAsiPath:
+          '334263494b4794cc7af6dbc7fc93df325dc75361e9925a21d9bb71b949ba2f1d',
+      everlightSigPath:
+          '3463785fb9ee0fc5c4901686613e33fd5c49deee9fd978691bfe6180b548d73a',
+    },
+  ),
+};
 
 /// `Win64/Everlight/Configuration/Everlight.cfg`, the same bytes Silver Palace
 /// Bureau writes: pak loading on, Lua and third-party modules off.

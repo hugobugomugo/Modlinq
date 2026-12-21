@@ -21,6 +21,22 @@ void main() {
     }
   });
 
+  test('pins include silver palace 1.0.1.16', () {
+    const key =
+        'a100d60c3fd46452060778bcb6931c290382a3a83080717ee4e717eebcda0b45';
+    expect(everlightPins.containsKey(key), isTrue);
+    expect(
+      everlightPins[key]!.commit,
+      'bbd64e4292855c11ae9f3e0e635cab934e703197',
+    );
+    expect(
+      knownWrapperHashes(everlightPins),
+      contains(
+        'e89d0b88b085df15967a4ba4fb8c870b9b200901b3c9e697eb1d486e2cbae333',
+      ),
+    );
+  });
+
   test('urls name the commit, never a branch', () {
     final c = 'a' * 40;
     expect(

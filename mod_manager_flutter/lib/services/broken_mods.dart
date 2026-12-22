@@ -265,7 +265,10 @@ class BrokenMods {
 
     try {
       dir.renameSync(target);
-    } on FileSystemException {
+    } on FileSystemException catch (e) {
+      // Anything but another drive, such as a file the game holds open,
+      // would also stop the delete halfway through the folder.
+      if (!_otherDrive(e)) rethrow;
       await copyVerified(source, target);
       await dir.delete(recursive: true);
     }
@@ -275,6 +278,20 @@ class BrokenMods {
     }
     return target;
   }
+
+  /// Whether a rename failed only because the target is on another drive.
+  static bool _otherDrive(FileSystemException e) {
+    final code = e.osError?.errorCode;
+    if (code == null) return false;
+    if (code < 0) throw StateError('negative error code $code');
+    return code == (Platform.isWindows ? _notSameDevice : _exdev);
+  }
+
+  /// EXDEV on Linux and macOS.
+  static const int _exdev = 18;
+
+  /// ERROR_NOT_SAME_DEVICE on Windows.
+  static const int _notSameDevice = 17;
 
   /// Copies [source] to [target] and fails unless every file arrived whole.
   static Future<void> copyVerified(String source, String target) async {

@@ -341,6 +341,47 @@ class ArchiveService {
   static bool isJunkFolder(String name) =>
       name.startsWith('.') || name.startsWith('__');
 
+  /// Files a mod reads, as opposed to a readme or a preview picture that
+  /// often sits next to the mod folders of a multi-mod archive.
+  static const Set<String> _sideFileExtensions = {
+    '.txt', '.md', '.url', '.html', '.htm', '.pdf', '.rtf', '.png', '.jpg',
+    '.jpeg', '.webp', '.gif', '.bmp', '.ico', '.lnk',
+  };
+
+  /// Whether [entries] hold a file at the top that the mod itself needs.
+  static bool hasLooseModFiles(List<FileSystemEntity> entries) {
+    if (entries.length > 100000) throw ArgumentError('too many entries');
+    for (final entry in entries) {
+      if (entry is! File) continue;
+      final ext = path.extension(entry.path).toLowerCase();
+      if (!_sideFileExtensions.contains(ext)) return true;
+    }
+    return false;
+  }
+
+  /// Moves [entries] into one folder named after [archiveFile].
+  ///
+  /// They go through a hidden folder first, so a subfolder that already has
+  /// the archive's name cannot collide with the wrapper.
+  static Future<String> _wrapAll(
+    Directory extractDir,
+    File archiveFile,
+    List<FileSystemEntity> entries,
+  ) async {
+    if (entries.isEmpty) throw ArgumentError.value(entries, 'entries');
+    final baseName = ArchiveFormats.baseNameOf(archiveFile.path);
+    if (baseName.isEmpty) throw StateError('archive has no name');
+
+    final staging = Directory(path.join(extractDir.path, '.modlinq-wrap'));
+    await staging.create(recursive: true);
+    for (final entity in entries) {
+      await entity.rename(path.join(staging.path, path.basename(entity.path)));
+    }
+
+    final wrapper = await staging.rename(path.join(extractDir.path, baseName));
+    return wrapper.path;
+  }
+
   static Future<List<String>> _prepareDirectoriesForImport(
     Directory extractDir,
     File archiveFile,
@@ -362,24 +403,12 @@ class ArchiveService {
     // otherwise decides which folder an install names after the store page.
     final dirEntries = entries.whereType<Directory>().toList()
       ..sort((a, b) => a.path.compareTo(b.path));
-    if (dirEntries.isEmpty) {
-      final baseName = ArchiveFormats.baseNameOf(archiveFile.path);
-      final wrapperDir = Directory(path.join(extractDir.path, baseName));
-      await wrapperDir.create(recursive: true);
 
-      for (final entity in entries) {
-        final targetPath = path.join(
-          wrapperDir.path,
-          path.basename(entity.path),
-        );
-        if (entity is File) {
-          await entity.copy(targetPath);
-          await entity.delete();
-        } else if (entity is Directory) {
-          await Directory(entity.path).rename(targetPath);
-        }
-      }
-      directories.add(wrapperDir.path);
+    // Loose mod files next to subfolders are one mod whose ini points into
+    // those subfolders. Taking only the subfolders lost the ini and split
+    // Textures, Buffers and res into cards of their own.
+    if (dirEntries.isEmpty || hasLooseModFiles(entries)) {
+      directories.add(await _wrapAll(extractDir, archiveFile, entries));
       return directories;
     }
 

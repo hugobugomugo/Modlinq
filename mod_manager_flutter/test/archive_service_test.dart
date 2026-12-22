@@ -113,6 +113,39 @@ void main() {
     expect(File(p.join(folder, 'mod.ini')).existsSync(), isTrue);
   });
 
+  test('an ini next to subfolders keeps the whole archive as one mod', () async {
+    final archive = Archive()
+      ..add(ArchiveFile.string('JK.ini', '[TextureOverride]'))
+      ..add(ArchiveFile.string('Buffers/body.buf', 'verts'))
+      ..add(ArchiveFile.string('Textures/skin.dds', 'pixels'))
+      ..add(ArchiveFile.string('res/shader.hlsl', 'code'));
+    final file = fixture('JK.zip', ZipEncoder().encodeBytes(archive));
+
+    final result = await extract(file);
+
+    expect(result.success, isTrue);
+    final folder = result.extractedFolders!.single;
+    expect(p.basename(folder), 'JK');
+    expect(File(p.join(folder, 'JK.ini')).existsSync(), isTrue);
+    expect(File(p.join(folder, 'Buffers', 'body.buf')).existsSync(), isTrue);
+    expect(File(p.join(folder, 'Textures', 'skin.dds')).existsSync(), isTrue);
+    expect(File(p.join(folder, 'res', 'shader.hlsl')).existsSync(), isTrue);
+  });
+
+  test('a readme next to two mod folders still gives two mods', () async {
+    final archive = Archive()
+      ..add(ArchiveFile.string('README.txt', 'pick one'))
+      ..add(ArchiveFile.string('preview.png', 'png'))
+      ..add(ArchiveFile.string('Blue/mod.ini', '[Constants]'))
+      ..add(ArchiveFile.string('Red/mod.ini', '[Constants]'));
+    final file = fixture('Colors.zip', ZipEncoder().encodeBytes(archive));
+
+    final result = await extract(file);
+
+    expect(result.success, isTrue);
+    expect(result.extractedFolders!.map(p.basename), ['Blue', 'Red']);
+  });
+
   test('names the wrapper folder without leaving .tar in it', () async {
     final loose = Archive()..add(ArchiveFile.string('mod.ini', '[Constants]'));
     final tar = TarEncoder().encodeBytes(loose);

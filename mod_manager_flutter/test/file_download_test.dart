@@ -62,6 +62,11 @@ class _Server {
 }
 
 void main() {
+  test('a file uses eight connections from 2 MB up', () {
+    expect(downloadSegments, 8);
+    expect(minSegmentedSize, 2 * 1024 * 1024);
+  });
+
   late Directory dir;
   late String target;
   final servers = <_Server>[];
@@ -92,7 +97,7 @@ void main() {
     final server = await serve(100000);
     final progress = <double>[];
 
-    await downloadFile(server.url, target, progress.add, minSegmented: 1024);
+    await downloadFile(server.url, target, progress.add, minSegmented: 1024, segments: 4);
 
     expect(File(target).readAsBytesSync(), server.body);
     expect(server.ranges.first, 'bytes=0-');
@@ -168,7 +173,7 @@ void main() {
         },
       );
 
-      await downloadFile(server.url, target, (_) {}, minSegmented: 1024);
+      await downloadFile(server.url, target, (_) {}, minSegmented: 1024, segments: 4);
 
       expect(File(target).readAsBytesSync(), server.body);
       expect(server.ranges, contains('bytes=26000-49999'));

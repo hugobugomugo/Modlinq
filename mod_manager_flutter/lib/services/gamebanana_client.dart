@@ -470,16 +470,47 @@ class GameBananaClient {
         .toList();
   }
 
-  Future<Map<String, dynamic>> _get(Uri uri) async {
-    final res = await _client.get(
-      uri,
-      headers: const {'User-Agent': 'modlinq-marketplace'},
-    );
+  /// Most tries per request. Under load GameBanana sometimes answers 200
+  /// with an empty body; a second try a moment later usually gets the page.
+  static const int _maxTries = 2;
+  static const Duration _retryDelay = Duration(milliseconds: 500);
 
-    if (res.statusCode != 200) {
-      throw http.ClientException('GameBanana returned ${res.statusCode}', uri);
+  Future<Map<String, dynamic>> _get(Uri uri) async {
+    if (!uri.hasScheme) throw ArgumentError.value(uri, 'uri', 'no scheme');
+
+    for (var attempt = 1; attempt <= _maxTries; attempt++) {
+      final res = await _client.get(
+        uri,
+        headers: const {'User-Agent': 'modlinq-marketplace'},
+      );
+
+      if (res.statusCode != 200) {
+        throw http.ClientException(
+          'GameBanana returned ${res.statusCode}',
+          uri,
+        );
+      }
+
+      final decoded = _decodeObject(res.body);
+      if (decoded != null) return decoded;
+      if (attempt < _maxTries) await Future<void>.delayed(_retryDelay);
     }
 
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    throw http.ClientException(
+      'GameBanana sent an empty or broken answer, try again',
+      uri,
+    );
+  }
+
+  /// [body] as a JSON object, or null when it is empty, cut off or not an
+  /// object.
+  static Map<String, dynamic>? _decodeObject(String body) {
+    if (body.trim().isEmpty) return null;
+    try {
+      final value = jsonDecode(body);
+      return value is Map<String, dynamic> ? value : null;
+    } on FormatException {
+      return null;
+    }
   }
 }

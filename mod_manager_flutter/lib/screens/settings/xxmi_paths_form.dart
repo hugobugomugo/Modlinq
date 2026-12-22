@@ -6,11 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../games/game_module.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/config_service.dart';
+import '../../services/xxmi_mods_detection.dart';
 import '../../utils/state_providers.dart';
-import 'path_picker_field.dart';
+import 'game_folders_form.dart';
 import 'settings_widgets.dart';
 
+/// The disk scan behind Detect automatically; tests swap it out.
+final xxmiModsDetectorProvider = Provider<XxmiModsDetector>((ref) => const XxmiModsDetector());
+
 /// The two folders of an XXMI game (ZZZ, WW, Endfield) and their Save button.
+/// Mods folder is Modlinq's library, Game folder the XXMI Mods folder it
+/// links into.
 class XxmiPathsForm extends ConsumerStatefulWidget {
   final GameModule game;
 
@@ -24,6 +30,7 @@ class _XxmiPathsFormState extends ConsumerState<XxmiPathsForm> {
   final _mods = TextEditingController();
   final _save = TextEditingController();
   bool _loaded = false;
+  bool _detecting = false;
 
   String get _gameKey => widget.game.key;
 
@@ -65,6 +72,57 @@ class _XxmiPathsFormState extends ConsumerState<XxmiPathsForm> {
     setState(() => controller.text = picked);
   }
 
+  /// Scans for the game's XXMI Mods folder. One hit fills the field, several
+  /// open a picker, none says so.
+  Future<void> _detect() async {
+    if (!_loaded || _detecting) return;
+    setState(() => _detecting = true);
+    final List<String> hits;
+    try {
+      hits = await ref.read(xxmiModsDetectorProvider).detect(_gameKey);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _detecting = false);
+      showSettingsError(context, e);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _detecting = false);
+    if (hits.isEmpty) {
+      final none = context.loc.t(
+        'settings.paths.detect_none_xxmi',
+        params: {'game': widget.game.displayName},
+      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(none)));
+      return;
+    }
+    final picked = hits.length == 1 ? hits.first : await _pick(hits);
+    if (picked == null || !mounted) return;
+    setState(() => _save.text = picked);
+  }
+
+  Future<String?> _pick(List<String> hits) {
+    if (hits.length < 2) throw ArgumentError.value(hits.length, 'hits', 'nothing to pick from');
+    if (!mounted) throw StateError('picker opened while unmounted');
+    final title = context.loc.t(
+      'settings.paths.detect_pick',
+      params: {'game': widget.game.displayName},
+    );
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text(title),
+        children: [
+          for (final hit in hits)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(hit),
+              child: Text(hit),
+            ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _saveFolders() async {
     if (!_loaded) return;
     final label = context.loc.t('settings.paths.mods');
@@ -81,38 +139,22 @@ class _XxmiPathsFormState extends ConsumerState<XxmiPathsForm> {
   @override
   Widget build(BuildContext context) {
     if (!_loaded) return const Center(child: CircularProgressIndicator());
-    final loc = context.loc;
-    final browse = loc.t('settings.paths.browse');
-    if (browse.isEmpty) throw StateError('browse label missing');
+    if (_modsKey == _saveKey) throw StateError('both folders share $_modsKey');
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        PathPickerField(
-          key: ValueKey('setting-path-$_modsKey'),
-          label: loc.t('settings.paths.mods'),
-          hint: loc.t('settings.paths.mods_hint'),
-          controller: _mods,
-          onBrowse: () => unawaited(_browse(_mods)),
-          browseLabel: browse,
-        ),
-        const SizedBox(height: 16),
-        PathPickerField(
-          key: ValueKey('setting-path-$_saveKey'),
-          label: loc.t('settings.paths.save_mods'),
-          hint: loc.t('settings.paths.save_mods_hint'),
-          controller: _save,
-          onBrowse: () => unawaited(_browse(_save)),
-          browseLabel: browse,
-        ),
-        const SizedBox(height: 16),
-        SettingsSaveButton(
-          key: const ValueKey('setting-save'),
-          onPressed: () => unawaited(_saveFolders()),
-          label: loc.t('settings.actions.save_configuration'),
-        ),
-      ],
+    return GameFoldersForm(
+      modsKey: _modsKey,
+      gameKey: _saveKey,
+      mods: _mods,
+      game: _save,
+      gameHint: context.loc.t(
+        'settings.paths.game_hint_xxmi',
+        params: {'game': widget.game.displayName},
+      ),
+      onBrowseMods: () => unawaited(_browse(_mods)),
+      onBrowseGame: () => unawaited(_browse(_save)),
+      onDetect: () => unawaited(_detect()),
+      onSave: () => unawaited(_saveFolders()),
+      detecting: _detecting,
     );
   }
 }

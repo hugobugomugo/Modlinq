@@ -16,9 +16,9 @@ const Map<String, List<String>> _pathKeys = {
   'zzz': ['mods_path', 'save_mods_path'],
   'ww': ['mods_path_ww', 'save_mods_path_ww'],
   'endfield': ['mods_path_endfield', 'save_mods_path_endfield'],
-  'nte': ['game_path_nte', 'library_path_nte'],
-  'deadlock': ['game_path_deadlock', 'library_path_deadlock'],
-  'sp': ['game_path_sp'],
+  'nte': ['library_path_nte', 'game_path_nte'],
+  'deadlock': ['library_path_deadlock', 'game_path_deadlock'],
+  'sp': ['library_path_sp', 'game_path_sp'],
 };
 
 /// Kept as a single test on purpose, like welcome_setup_test: the l10n
@@ -70,6 +70,22 @@ void main() {
     for (final module in GameRegistry.modules) {
       await pumpPage(module.buildSettingsPage(), scope++);
       final keys = _pathKeys[module.key]!;
+
+      // Same two fields on every page: Mods folder first, Game folder second.
+      final modsLabel = find.text('Mods folder');
+      final gameLabel = find.text('Game folder');
+      expect(modsLabel, findsOneWidget, reason: module.key);
+      expect(gameLabel, findsOneWidget, reason: module.key);
+      expect(
+        tester.getTopLeft(modsLabel).dy,
+        lessThan(tester.getTopLeft(gameLabel).dy),
+        reason: module.key,
+      );
+      for (var i = 0; i < keys.length; i++) {
+        final label = i == 0 ? modsLabel : gameLabel;
+        expect(inSetting('path-${keys[i]}', label), findsOneWidget, reason: keys[i]);
+      }
+      expect(find.byKey(const ValueKey('setting-detect')), findsOneWidget, reason: module.key);
       for (final key in keys) {
         final dir = Directory(p.join(tmp.path, key))..createSync();
         final field = inSetting('path-$key', find.byType(TextField));
@@ -105,7 +121,10 @@ void main() {
     // With the General switch off, the game toggle cannot be used.
     expect(await tester.runAsync(() => config.setPersistModSettings(false)), isTrue);
     await pumpPage(GameRegistry.byKey('ww')!.buildSettingsPage(), scope++);
-    expect(tester.widget<Switch>(inSetting('persist_mod_settings_ww', anySwitch)).onChanged, isNull);
+    expect(
+      tester.widget<Switch>(inSetting('persist_mod_settings_ww', anySwitch)).onChanged,
+      isNull,
+    );
     expect(find.text('Turned off in General'), findsOneWidget);
   });
 }

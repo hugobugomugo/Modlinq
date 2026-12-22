@@ -16,6 +16,7 @@ import '../utils/path_helper.dart';
 import 'api_service.dart';
 import 'app_log.dart';
 import 'archive_service.dart';
+import 'broken_mods.dart';
 import 'config_service.dart';
 import 'file_download.dart';
 import 'gamebanana_client.dart';
@@ -84,6 +85,8 @@ class MarketplaceInstaller {
             config,
             ModName.sanitize(job.mod.name),
           )
+        : !game.usesPakMods
+        ? await _replaceXxmi(archive, game, config, replaces)
         : await replaceInLibrary(
             _fileManagerFor(game, config) ??
                 (throw StateError('Set the game folder in settings first')),
@@ -209,6 +212,114 @@ class MarketplaceInstaller {
     return name;
   }
 
+  /// Puts a fresh download of an XXMI mod in place of its library folder.
+  ///
+  /// The folder keeps its name, so its link in the game's Mods folder, its
+  /// tag and its preview stay. The old folder goes to the backup.
+  Future<String> _replaceXxmi(
+    File archive,
+    GameType game,
+    ConfigService config,
+    String name,
+  ) async {
+    if (game.usesPakMods) throw ArgumentError.value(game, 'game');
+    checkTargetGame(game, config);
+    final library = config.xxmiModsPathOf(game.key);
+    if (library == null || library.isEmpty) {
+      throw StateError('Set the mods folder in settings first');
+    }
+    if (!Directory(p.join(library, name)).existsSync()) {
+      throw StateError('"$name" is no longer in the library');
+    }
+
+    final extraction = await ArchiveService.extractArchive(
+      archiveFile: archive,
+    );
+    if (!extraction.success) {
+      throw StateError(extraction.error ?? 'Archive format not supported');
+    }
+    final folders = extraction.extractedFolders ?? const [];
+    if (folders.isEmpty) throw StateError('The archive held no mod folder');
+
+    final modManager = await ApiService.getModManagerService();
+    final staged = stageForLibrary(
+      folders,
+      name,
+      (await modManager.scanMods()).toSet(),
+    );
+    checkTargetGame(game, config);
+    final (imported, _) = await modManager.importMods(staged);
+    final fresh = p.basename(staged.first);
+    if (imported.isEmpty || imported.first != fresh) {
+      throw StateError('Could not import the new files of "$name"');
+    }
+
+    final backup = BrokenMods.backupDir(
+      PathHelper.getAppDataPath(),
+      game.key,
+      DateTime.now(),
+    );
+    try {
+      final kept = await replaceXxmiFolder(library, name, fresh, backup);
+      AppLog.info('Replaced "$name", old files in $kept');
+    } catch (_) {
+      // Only the copy this install just made; the library mod is untouched.
+      final leftover = Directory(p.join(library, fresh));
+      if (leftover.existsSync()) await leftover.delete(recursive: true);
+      rethrow;
+    }
+    return name;
+  }
+
+  /// Swaps library folder [fresh] in under [name] and moves the old one into
+  /// [backupDir]. Returns where the old files are.
+  ///
+  /// Both renames run with no await between them, so a mods reload never sees
+  /// the name missing and drops its link and tag.
+  static Future<String> replaceXxmiFolder(
+    String library,
+    String name,
+    String fresh,
+    String backupDir,
+  ) async {
+    final current = Directory(p.join(library, name));
+    final incoming = Directory(p.join(library, fresh));
+    if (!current.existsSync()) {
+      throw StateError('"$name" is no longer in the library');
+    }
+    if (name == fresh || !incoming.existsSync()) {
+      throw ArgumentError.value(fresh, 'fresh');
+    }
+
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final aside = Directory(p.join(library, '.modlinq-replaced-$stamp'))
+      ..createSync();
+    final old = p.join(aside.path, name);
+    try {
+      current.renameSync(old);
+    } catch (_) {
+      aside.deleteSync();
+      rethrow;
+    }
+    try {
+      incoming.renameSync(current.path);
+    } catch (_) {
+      Directory(old).renameSync(current.path);
+      aside.deleteSync();
+      rethrow;
+    }
+
+    try {
+      final kept = await BrokenMods.moveToBackup(old, backupDir);
+      aside.deleteSync();
+      return kept;
+    } catch (e) {
+      // Hidden from the library by its leading dot, and nothing is lost.
+      AppLog.warn('Old files of "$name" stay in ${aside.path}: $e');
+      return aside.path;
+    }
+  }
+
   static void _throwOnFailure(NteApplyResult result) {
     if (result.errors.isNotEmpty) throw StateError(result.errors.values.first);
     if (result.locked.isNotEmpty) {
@@ -227,6 +338,25 @@ class MarketplaceInstaller {
       .where((file) => ArchiveService.isArchiveFile(file.name))
       .where((file) => file.addedAt?.isAfter(installedAt) ?? false)
       .toList();
+
+  /// The newest archive in [files] GameBanana did not flag, picked from what
+  /// [newerFiles] keeps, or null when there is none.
+  static GameBananaFile? newestFile(List<GameBananaFile> files) {
+    GameBananaFile? newest;
+    DateTime? newestAt;
+    final dated = newerFiles(files, DateTime.fromMillisecondsSinceEpoch(0));
+    for (final file in dated) {
+      final added = file.addedAt;
+      if (added == null || !file.isScanClean) continue;
+      if (newestAt != null && !added.isAfter(newestAt)) continue;
+      newest = file;
+      newestAt = added;
+    }
+    if ((newest == null) != (newestAt == null)) {
+      throw StateError('newest file without a date');
+    }
+    return newest;
+  }
 
   /// Mods installed from the marketplace that have a newer upload.
   ///

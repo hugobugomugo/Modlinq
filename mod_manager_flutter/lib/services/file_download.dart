@@ -3,12 +3,14 @@ import 'dart:io';
 import 'dart:math';
 
 /// Connections per file. GameBanana's file caches cap each connection well
-/// below a home downlink: filecache42 gave 157 KB/s to one connection and
-/// about 550 KB/s to four at once. DMM settled on four as well.
-const int downloadSegments = 4;
+/// below a home downlink. Measured 2026-12-22 on a 8.2 MB/s line against
+/// filecache47: one connection 0.56 MB/s, four 6.0 MB/s, eight 7.7 MB/s,
+/// sixteen 7.9 MB/s. Eight fill the line with one file alone.
+const int downloadSegments = 8;
 
-/// Below this one connection is done before more would have warmed up.
-const int minSegmentedSize = 8 * 1024 * 1024;
+/// Below this one connection is done before more would have warmed up. At
+/// 0.56 MB/s per connection even a 2 MB file waits seconds on a single one.
+const int minSegmentedSize = 2 * 1024 * 1024;
 
 /// A connection that sends nothing for this long is dropped and its range is
 /// asked for again.

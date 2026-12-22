@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../utils/mod_name.dart';
+import 'config_service.dart';
 
 /// One library mod the old archive import left without its ini.
 @immutable
@@ -63,6 +65,40 @@ class BrokenMods {
 
   /// Entries one backup copy takes.
   static const int maxCopyEntries = 200000;
+
+  /// [scan] of [gameKey]'s library, in an isolate of its own: a walk over a
+  /// big library would otherwise stall the window.
+  static Future<BrokenModScan> scanGame(
+    ConfigService config,
+    String gameKey,
+  ) async {
+    if (!ConfigService.xxmiGames.contains(gameKey)) {
+      throw ArgumentError.value(gameKey, 'gameKey', 'not an XXMI game');
+    }
+    final library = config.xxmiModsPathOf(gameKey);
+    if (library == null || library.isEmpty) return BrokenModScan.empty;
+
+    final found = await _scanApart(
+      library,
+      config.marketplaceInstalls(gameKey),
+    );
+    if (found.mods.length > maxLibraryEntries) {
+      throw StateError('more broken mods than library folders');
+    }
+    return found;
+  }
+
+  /// Kept apart so the isolate gets only these two values to copy.
+  static Future<BrokenModScan> _scanApart(
+    String library,
+    Map<String, String?> installs,
+  ) {
+    if (library.isEmpty) throw ArgumentError.value(library, 'library');
+    if (installs.length > maxLibraryEntries) {
+      throw ArgumentError.value(installs.length, 'installs', 'too many');
+    }
+    return Isolate.run(() => scan(library, installs));
+  }
 
   /// Broken marketplace mods in [library], and their split parts.
   ///

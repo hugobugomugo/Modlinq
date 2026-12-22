@@ -117,10 +117,16 @@ class BrokenModRepair {
   Future<GameBananaFile?> _newestFile(BrokenMod mod) async {
     if (mod.modId <= 0) throw ArgumentError.value(mod.modId, 'modId');
     try {
-      final file = MarketplaceInstaller.newestFile(
-        await client.files(mod.modId),
-      );
-      if (file == null) AppLog.warn('No archive on GameBanana for ${mod.name}');
+      final files = await client.files(mod.modId);
+      final file = MarketplaceInstaller.newestFile(files);
+      if (file == null) {
+        AppLog.warn('No archive on GameBanana for ${mod.name}');
+      } else {
+        AppLog.info(
+          'Reinstalling ${mod.name} from ${file.name}, '
+          'newest of ${files.length} files',
+        );
+      }
       return file;
     } catch (e) {
       AppLog.warn('Could not list the files of ${mod.name}: $e');

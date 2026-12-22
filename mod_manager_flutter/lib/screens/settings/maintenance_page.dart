@@ -44,7 +44,9 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
   Widget build(BuildContext context) {
     final isDarkMode = ref.watch(isDarkModeProvider);
     final defender = DefenderExclusions().supported;
-    final broken = ref.watch(brokenModsProvider).value;
+    // Without unwrapPrevious a game switch would show, and repair, the
+    // previous game's list while the new one loads.
+    final broken = ref.watch(brokenModsProvider).unwrapPrevious().value;
     if (!mounted) throw StateError('maintenance page built while unmounted');
 
     return Column(
@@ -141,12 +143,20 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
     setState(() => _reinstallBusy = true);
     try {
       final config = await ref.read(configServiceProvider.future);
+      // Looked at again: a reinstall that finished since the page opened
+      // must not be queued a second time.
+      final confirmed = {for (final mod in broken.mods) mod.name};
+      final now = await BrokenMods.scanGame(config, game.key);
+      final scan = BrokenModScan(
+        mods: [for (final mod in now.mods) if (confirmed.contains(mod.name)) mod],
+        unnamed: now.unnamed,
+      );
       final result = await BrokenModRepair(
         config: config,
         client: GameBananaClient(),
         queue: ref.read(marketplaceQueueProvider),
         platform: PlatformServiceFactory.getInstance(),
-      ).run(game.key, broken, backup);
+      ).run(game.key, scan, backup);
 
       final failed = result.failed.length;
       _showSnack(

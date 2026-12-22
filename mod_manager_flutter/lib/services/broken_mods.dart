@@ -126,7 +126,7 @@ class BrokenMods {
       final modId = int.tryParse(id);
       if (name == null || modId == null || modId <= 0) continue;
       if (!folders.contains(name)) continue;
-      if (await _hasIni(p.join(library, name), walkCap) != false) continue;
+      if (await hasIni(p.join(library, name), walkCap) != false) continue;
       broken[name] = modId;
     }
 
@@ -170,7 +170,7 @@ class BrokenMods {
 
   /// True when [dir] holds an ini, false when its whole tree has none, null
   /// when that cannot be told: cap reached, a link inside, unreadable.
-  static Future<bool?> _hasIni(String dir, int cap) async {
+  static Future<bool?> hasIni(String dir, int cap) async {
     if (dir.isEmpty) throw ArgumentError.value(dir, 'dir');
     if (cap <= 0) throw ArgumentError.value(cap, 'cap');
 
@@ -206,7 +206,7 @@ class BrokenMods {
       if (named.contains(folder)) continue;
       final base = _baseOf(folder, named);
       if (base == null || !broken.containsKey(base)) continue;
-      if (await _hasIni(p.join(library, folder), walkCap) != false) continue;
+      if (await hasIni(p.join(library, folder), walkCap) != false) continue;
       (parts[base] ??= <String>[]).add(folder);
     }
 
@@ -218,11 +218,18 @@ class BrokenMods {
   }
 
   /// The longest install name [folder] starts with followed by " - ".
+  ///
+  /// Names near [ModName.maxLength] had the " - x" cut off on import, which
+  /// left `<name> -` or `<name> (2)`, so for those any longer name counts.
   static String? _baseOf(String folder, Set<String> named) {
     if (folder.isEmpty) throw ArgumentError.value(folder, 'folder');
     String? best;
     for (final name in named) {
-      if (!folder.startsWith('$name - ')) continue;
+      final cut =
+          name.length >= ModName.maxLength - 3 &&
+          folder.length > name.length &&
+          folder.startsWith(name);
+      if (!cut && !folder.startsWith('$name - ')) continue;
       if (best == null || name.length > best.length) best = name;
     }
     if (best != null && best.length >= folder.length) {

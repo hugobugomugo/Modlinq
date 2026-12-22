@@ -239,4 +239,46 @@ void main() {
       'Kay',
     ]);
   });
+  for (final lockedName in ['Kay', 'Kay (2)']) {
+    test(
+      'replaceXxmiFolder puts everything back when $lockedName is locked',
+      () async {
+        final tmp = Directory.systemTemp.createTempSync('xxmi_replace_fail_');
+        final library = p.join(tmp.path, 'library');
+        final backup = p.join(tmp.path, 'backup');
+        File(
+          p.join(library, 'Kay', 'Textures', 'a.dds'),
+        ).createSync(recursive: true);
+        File(p.join(library, 'Kay (2)', 'Kay.ini')).createSync(recursive: true);
+        final locked = p.join(library, lockedName);
+        expect(Process.runSync('chmod', ['555', locked]).exitCode, 0);
+        addTearDown(() {
+          Process.runSync('chmod', ['755', locked]);
+          tmp.deleteSync(recursive: true);
+        });
+
+        await expectLater(
+          MarketplaceInstaller.replaceXxmiFolder(
+            library,
+            'Kay',
+            'Kay (2)',
+            backup,
+          ),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(
+          File(p.join(library, 'Kay', 'Textures', 'a.dds')).existsSync(),
+          isTrue,
+        );
+        expect(File(p.join(library, 'Kay', 'Kay.ini')).existsSync(), isFalse);
+        expect(
+          File(p.join(library, 'Kay (2)', 'Kay.ini')).existsSync(),
+          isTrue,
+        );
+        expect(Directory(backup).existsSync(), isFalse);
+      },
+      skip: Platform.isWindows,
+    );
+  }
 }

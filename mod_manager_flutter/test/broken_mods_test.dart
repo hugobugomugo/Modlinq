@@ -70,6 +70,17 @@ void main() {
     });
   });
 
+  test('a name cut at the length limit still finds its parts', () async {
+    final long = 'L' * 80;
+    mod(long, ['a.dds']);
+    mod('$long (2)', ['b.buf']);
+    mod('L' * 79, ['c.buf']);
+
+    final scan = await BrokenMods.scan(library.path, {'1': long});
+
+    expect(scan.mods.single.parts, ['$long (2)']);
+  });
+
   test('a walk that hits the cap counts as healthy', () async {
     mod('Big', [for (var i = 0; i < 10; i++) 'Textures/$i.dds']);
     mod('Big - Buffers', ['a.buf']);

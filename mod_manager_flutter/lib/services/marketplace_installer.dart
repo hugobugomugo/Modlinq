@@ -215,7 +215,7 @@ class MarketplaceInstaller {
   /// Puts a fresh download of an XXMI mod in place of its library folder.
   ///
   /// The folder keeps its name, so its link in the game's Mods folder, its
-  /// tag and its preview stay. The old folder goes to the backup.
+  /// tag and its preview stay. The old files go to the backup.
   Future<String> _replaceXxmi(
     File archive,
     GameType game,
@@ -232,25 +232,17 @@ class MarketplaceInstaller {
       throw StateError('"$name" is no longer in the library');
     }
 
-    final extraction = await ArchiveService.extractArchive(
-      archiveFile: archive,
-    );
-    if (!extraction.success) {
-      throw StateError(extraction.error ?? 'Archive format not supported');
-    }
-    final folders = extraction.extractedFolders ?? const [];
-    if (folders.isEmpty) throw StateError('The archive held no mod folder');
-
+    final folder = await _unpackForReplace(archive, name);
     final modManager = await ApiService.getModManagerService();
     final staged = stageForLibrary(
-      folders,
+      [folder],
       name,
       (await modManager.scanMods()).toSet(),
     );
     checkTargetGame(game, config);
     final (imported, _) = await modManager.importMods(staged);
-    final fresh = p.basename(staged.first);
-    if (imported.isEmpty || imported.first != fresh) {
+    final fresh = p.basename(staged.single);
+    if (fresh == name || imported.length != 1 || imported.single != fresh) {
       throw StateError('Could not import the new files of "$name"');
     }
 
@@ -259,23 +251,51 @@ class MarketplaceInstaller {
       game.key,
       DateTime.now(),
     );
-    try {
-      final kept = await replaceXxmiFolder(library, name, fresh, backup);
-      AppLog.info('Replaced "$name", old files in $kept');
-    } catch (_) {
-      // Only the copy this install just made; the library mod is untouched.
-      final leftover = Directory(p.join(library, fresh));
-      if (leftover.existsSync()) await leftover.delete(recursive: true);
-      rethrow;
-    }
+    final kept = await replaceXxmiFolder(library, name, fresh, backup);
+    AppLog.info('Replaced "$name", old files in $kept');
     return name;
   }
 
-  /// Swaps library folder [fresh] in under [name] and moves the old one into
-  /// [backupDir]. Returns where the old files are.
+  /// Unpacks [archive] next to it and returns the one folder that stands in
+  /// for library mod [name].
   ///
-  /// Both renames run with no await between them, so a mods reload never sees
-  /// the name missing and drops its link and tag.
+  /// Any further folder would land as a second copy of a sibling already in
+  /// the library, so only the first is used, and only when it has an ini:
+  /// without one the reinstall would leave the mod as broken as before.
+  static Future<String> _unpackForReplace(File archive, String name) async {
+    if (!archive.existsSync()) throw StateError('download is gone');
+    if (name.isEmpty) throw ArgumentError.value(name, 'name');
+
+    final extraction = await ArchiveService.extractArchive(
+      archiveFile: archive,
+      destinationDir: Directory(p.join(archive.parent.path, 'unpacked'))
+        ..createSync(),
+    );
+    if (!extraction.success) {
+      throw StateError(extraction.error ?? 'Archive format not supported');
+    }
+    final folders = extraction.extractedFolders ?? const [];
+    if (folders.isEmpty) throw StateError('The archive held no mod folder');
+    if (folders.length > 1) {
+      AppLog.warn(
+        'Reinstall of "$name" leaves out '
+        '${folders.skip(1).map(p.basename).join(', ')}',
+      );
+    }
+
+    if (await BrokenMods.hasIni(folders.first, BrokenMods.maxWalkEntries) !=
+        true) {
+      throw StateError('The new download of "$name" has no ini either');
+    }
+    return folders.first;
+  }
+
+  /// Moves the files of library folder [fresh] into [name] and the old files
+  /// of [name] into [backupDir]. Returns where the old files are.
+  ///
+  /// The folder [name] itself never moves: a mods reload that lists the
+  /// library meanwhile still finds it and keeps its link and tag. On a
+  /// failure everything moved so far goes back, and nothing is deleted.
   static Future<String> replaceXxmiFolder(
     String library,
     String name,
@@ -292,31 +312,67 @@ class MarketplaceInstaller {
     }
 
     final stamp = DateTime.now().microsecondsSinceEpoch;
-    final aside = Directory(p.join(library, '.modlinq-replaced-$stamp'))
-      ..createSync();
-    final old = p.join(aside.path, name);
+    final root = Directory(p.join(library, '.modlinq-replaced-$stamp'));
+    if (root.existsSync()) throw StateError('${root.path} is already there');
+    final aside = Directory(p.join(root.path, name))
+      ..createSync(recursive: true);
     try {
-      current.renameSync(old);
-    } catch (_) {
-      aside.deleteSync();
-      rethrow;
+      _moveEntries(current.path, aside.path);
+      try {
+        _moveEntries(incoming.path, current.path);
+      } catch (_) {
+        _moveEntries(aside.path, current.path);
+        rethrow;
+      }
+    } catch (e) {
+      throw StateError(
+        'Could not swap in the new files of "$name", they stay in "$fresh" '
+        '(old files in ${current.path} or ${aside.path}): $e',
+      );
     }
-    try {
-      incoming.renameSync(current.path);
-    } catch (_) {
-      Directory(old).renameSync(current.path);
-      aside.deleteSync();
-      rethrow;
-    }
+    _dropIfEmpty(incoming);
 
     try {
-      final kept = await BrokenMods.moveToBackup(old, backupDir);
-      aside.deleteSync();
+      final kept = await BrokenMods.moveToBackup(aside.path, backupDir);
+      _dropIfEmpty(root);
       return kept;
     } catch (e) {
       // Hidden from the library by its leading dot, and nothing is lost.
       AppLog.warn('Old files of "$name" stay in ${aside.path}: $e');
       return aside.path;
+    }
+  }
+
+  /// Renames every entry of [from] into [to]. On a failure the entries
+  /// already moved go back before the error is rethrown.
+  static void _moveEntries(String from, String to) {
+    if (p.equals(from, to)) throw ArgumentError.value(to, 'to');
+    final entries = Directory(from).listSync(followLinks: false);
+    if (entries.length > BrokenMods.maxWalkEntries) {
+      throw FileSystemException('too many entries to move', from);
+    }
+
+    final moved = <FileSystemEntity>[];
+    try {
+      for (final entity in entries) {
+        moved.add(entity.renameSync(p.join(to, p.basename(entity.path))));
+      }
+    } catch (_) {
+      for (final entity in moved.reversed) {
+        entity.renameSync(p.join(from, p.basename(entity.path)));
+      }
+      rethrow;
+    }
+  }
+
+  /// Removes [dir] if nothing is left in it; anything else stays.
+  static void _dropIfEmpty(Directory dir) {
+    if (dir.path.isEmpty) throw ArgumentError.value(dir.path, 'dir');
+    if (!dir.existsSync()) return;
+    try {
+      dir.deleteSync();
+    } on FileSystemException catch (e) {
+      AppLog.warn('Left ${dir.path} in place: $e');
     }
   }
 

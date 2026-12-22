@@ -106,7 +106,7 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
   Widget build(BuildContext context) {
     if (!_loaded) return const Center(child: CircularProgressIndicator());
     final loc = context.loc;
-    if (!mounted) throw StateError('Silver Palace page built while unmounted');
+    if (_game.key != 'sp') throw StateError('Silver Palace page built for ${_game.key}');
 
     return Column(
       mainAxisSize: MainAxisSize.min,

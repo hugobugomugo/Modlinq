@@ -114,7 +114,7 @@ class _NteSettingsPageState extends ConsumerState<NteSettingsPage> {
   Widget build(BuildContext context) {
     if (!_loaded) return const Center(child: CircularProgressIndicator());
     final loc = context.loc;
-    if (!mounted) throw StateError('NTE page built while unmounted');
+    if (_game.key != 'nte') throw StateError('NTE page built for ${_game.key}');
 
     return Column(
       mainAxisSize: MainAxisSize.min,

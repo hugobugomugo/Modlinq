@@ -76,7 +76,6 @@ class _XxmiPathsFormState extends ConsumerState<XxmiPathsForm> {
   /// open a picker, none says so.
   Future<void> _detect() async {
     if (!_loaded || _detecting) return;
-    final params = {'game': widget.game.displayName};
     setState(() => _detecting = true);
     final List<String> hits;
     try {
@@ -90,7 +89,10 @@ class _XxmiPathsFormState extends ConsumerState<XxmiPathsForm> {
     if (!mounted) return;
     setState(() => _detecting = false);
     if (hits.isEmpty) {
-      final none = context.loc.t('settings.paths.detect_none_xxmi', params: params);
+      final none = context.loc.t(
+        'settings.paths.detect_none_xxmi',
+        params: {'game': widget.game.displayName},
+      );
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(none)));
       return;
     }

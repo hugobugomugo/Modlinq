@@ -36,6 +36,10 @@ class XxmiModsDetection {
   static const int _maxMounts = 4096;
   static const int _maxUsers = 64;
 
+  /// Slack on top of [timeLimit] before the UI stops waiting for a scan stuck
+  /// in a blocking call.
+  static const Duration _isolateGrace = Duration(seconds: 10);
+
   static const Map<String, String> _subfolders = {'zzz': 'zzmi', 'ww': 'wwmi', 'endfield': 'efmi'};
   static const Set<String> _launcherNames = {'xxmi', 'xxmi launcher'};
   static const Set<String> _driveTypes = {
@@ -62,6 +66,9 @@ class XxmiModsDetection {
     '/snap',
   ];
 
+  /// Windows folders that only eat the visit budget.
+  static const Set<String> _systemNames = {r'$recycle.bin', 'system volume information'};
+
   /// The XXMI subfolder of [gameKey], lowercase.
   static String subfolderOf(String gameKey) {
     final sub = _subfolders[gameKey];
@@ -74,16 +81,20 @@ class XxmiModsDetection {
   /// isolate, which is throttled while the window is covered.
   static Future<List<String>> detect(String gameKey) async {
     final sub = subfolderOf(gameKey);
-    final hits = await Isolate.run(() => findIn(sub, bases: fastPathBases(), roots: driveRoots()));
+    final hits = await Isolate.run(
+      () => findIn(sub, bases: fastPathBases(), roots: driveRoots(), stops: otherMounts()),
+    ).timeout(timeLimit + _isolateGrace);
     if (hits.length > _maxHits) throw StateError('too many XXMI hits: ${hits.length}');
     return hits;
   }
 
-  /// Hits under the launcher [bases] if any, else hits of a walk of [roots].
+  /// Hits under the launcher [bases] if any, else hits of a walk of [roots]
+  /// that never enters [stops] (network and pseudo filesystems).
   static List<String> findIn(
     String sub, {
     required List<String> bases,
     required List<String> roots,
+    List<String> stops = const [],
     int maxVisited = XxmiModsDetection.maxVisited,
     Duration timeLimit = XxmiModsDetection.timeLimit,
   }) {
@@ -95,13 +106,19 @@ class XxmiModsDetection {
       fast.addAll(_hitsUnder(bases[i], sub));
     }
     if (fast.isNotEmpty) return fast.toList();
-    return _walk(sub, roots, maxVisited, timeLimit);
+    return _walk(sub, roots, {...roots, ...stops, ..._skipped}, maxVisited, timeLimit);
   }
 
   /// Breadth-first over every root at once, so shallow folders of all drives
   /// come before deep ones of the first. A folder that is itself a root is
-  /// left to its own walk, and the system trees under `/` are never entered.
-  static List<String> _walk(String sub, List<String> roots, int maxVisited, Duration limit) {
+  /// left to its own walk; [stops] and system folders are never entered.
+  static List<String> _walk(
+    String sub,
+    List<String> roots,
+    Set<String> stops,
+    int maxVisited,
+    Duration limit,
+  ) {
     if (sub.isEmpty) throw ArgumentError.value(sub, 'sub', 'must not be empty');
     if (roots.length > _maxMounts) throw ArgumentError.value(roots.length, 'roots', 'too many');
 
@@ -118,15 +135,26 @@ class XxmiModsDetection {
       final listing = _list(next.path);
       if (listing == null) continue;
       final hit = _hitOf(next.path, listing, sub);
-      if (hit != null) hits.add(hit);
+      if (hit != null) {
+        final _ = hits.add(hit);
+      }
       if (next.depth >= maxDepth) continue;
       for (final dir in listing.dirs) {
         if (queue.length >= maxVisited) break;
-        if (rootSet.contains(dir) || _skipped.contains(dir)) continue;
+        if (stops.contains(dir) || _isSystemFolder(dir, rootSet)) continue;
         queue.add(_Pending(dir, next.depth + 1));
       }
     }
     return hits.toList();
+  }
+
+  /// Recycle bins, volume info and a drive's top-level Windows folder.
+  static bool _isSystemFolder(String dir, Set<String> roots) {
+    if (dir.isEmpty) throw ArgumentError.value(dir, 'dir', 'must not be empty');
+    if (roots.isEmpty) throw ArgumentError.value(roots, 'roots', 'must not be empty');
+    final name = p.basename(dir).toLowerCase();
+    if (_systemNames.contains(name)) return true;
+    return name == 'windows' && roots.contains(p.dirname(dir));
   }
 
   /// The Mods folder when [dir] is `<launcher>/<sub>` with `d3dx.ini`.
@@ -185,6 +213,7 @@ class XxmiModsDetection {
 
   static bool _isDirLink(FileSystemEntity entry) {
     if (entry is! Link) return false;
+    if (entry.path.isEmpty) return false;
     try {
       return FileSystemEntity.isDirectorySync(entry.path);
     } on FileSystemException {
@@ -225,37 +254,57 @@ class XxmiModsDetection {
       }
       return roots;
     }
+    final mounts = _procMounts();
+    return mounts.isEmpty ? const ['/'] : mountPointsFrom(mounts);
+  }
+
+  /// Mounts the walk must not enter: network, FUSE and pseudo filesystems,
+  /// which can block a listing for good. None on Windows.
+  static List<String> otherMounts() {
+    if (Platform.isWindows) return const [];
+    final mounts = _procMounts();
+    return mounts.isEmpty ? const [] : otherMountsFrom(mounts);
+  }
+
+  static String _procMounts() {
     try {
-      return mountPointsFrom(File('/proc/mounts').readAsStringSync());
+      return File('/proc/mounts').readAsStringSync();
     } on FileSystemException {
-      return const ['/'];
+      return '';
     }
   }
 
   /// Mount points of disk filesystems in a `/proc/mounts` text, each once,
   /// without the system trees.
-  static List<String> mountPointsFrom(String procMounts) {
-    final lines = procMounts.split('\n');
-    if (lines.length > _maxMounts * 4) {
-      throw ArgumentError.value(lines.length, 'procMounts', 'too long');
-    }
+  static List<String> mountPointsFrom(String procMounts) => _mountsFrom(procMounts, disks: true);
 
-    final roots = <String>[];
-    for (var i = 0; i < lines.length && roots.length < _maxMounts; i++) {
+  /// Mount points of every other filesystem in a `/proc/mounts` text.
+  static List<String> otherMountsFrom(String procMounts) => _mountsFrom(procMounts, disks: false);
+
+  static List<String> _mountsFrom(String procMounts, {required bool disks}) {
+    if (procMounts.isEmpty) return const [];
+    final lines = procMounts.split('\n');
+    if (lines.isEmpty) throw StateError('split gave no lines');
+
+    final mounts = <String>{};
+    for (var i = 0; i < lines.length && i < _maxMounts * 4; i++) {
       final fields = lines[i].trim().split(RegExp(r'\s+'));
-      if (fields.length < 3 || !_driveTypes.contains(fields[2])) continue;
+      if (fields.length < 3 || _driveTypes.contains(fields[2]) != disks) continue;
       final mount = fields[1].replaceAllMapped(
         RegExp(r'\\([0-7]{3})'),
         (match) => String.fromCharCode(int.parse(match[1]!, radix: 8)),
       );
-      if (mount.isEmpty || _isSkipped(mount) || roots.contains(mount)) continue;
-      roots.add(mount);
+      if (mount.isEmpty || (mount == '/' && !disks)) continue;
+      if (disks && _isSkipped(mount)) continue;
+      final _ = mounts.add(mount);
     }
-    return roots;
+    return mounts.toList();
   }
 
+  /// System trees; `/run/media` stays, desktops mount second drives there.
   static bool _isSkipped(String path) {
     if (path.isEmpty) return true;
+    if (path.startsWith('/run/media/')) return false;
     for (final prefix in _skipped) {
       if (path == prefix || path.startsWith('$prefix/')) return true;
     }
@@ -268,5 +317,8 @@ class XxmiModsDetection {
 class XxmiModsDetector {
   const XxmiModsDetector();
 
-  Future<List<String>> detect(String gameKey) => XxmiModsDetection.detect(gameKey);
+  Future<List<String>> detect(String gameKey) {
+    if (gameKey.isEmpty) throw ArgumentError.value(gameKey, 'gameKey', 'must not be empty');
+    return XxmiModsDetection.detect(gameKey);
+  }
 }

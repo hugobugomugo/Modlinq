@@ -112,13 +112,34 @@ proc /proc proc rw 0 0
 /dev/nvme0n1p2 /home btrfs rw 0 0
 /dev/nvme0n1p1 /boot vfat rw 0 0
 /dev/sda1 /mnt/my\\040games ntfs3 rw 0 0
-/dev/sdb1 /run/media/usb exfat rw 0 0
+/dev/sdb1 /run/media/me/usb exfat rw 0 0
+/dev/sde1 /run/other ext4 rw 0 0
 /dev/sdc1 /var/lib/docker ext4 rw 0 0
 tmpfs /tmp tmpfs rw 0 0
 remote: /mnt/cloud fuse.rclone rw 0 0
 /dev/sdd1 /data fuseblk rw 0 0
 ''';
 
-    expect(XxmiModsDetection.mountPointsFrom(mounts), ['/', '/home', '/mnt/my games', '/data']);
+    expect(XxmiModsDetection.mountPointsFrom(mounts), [
+      '/',
+      '/home',
+      '/mnt/my games',
+      '/run/media/me/usb',
+      '/data',
+    ]);
+    expect(XxmiModsDetection.otherMountsFrom(mounts), ['/proc', '/tmp', '/mnt/cloud']);
+    expect(XxmiModsDetection.mountPointsFrom(''), isEmpty);
+  });
+
+  test('the walk never enters other mounts or Windows system folders', () {
+    final drive = p.join(tmp.path, 'drive');
+    final cloud = p.join(drive, 'cloud');
+    makeXxmi(cloud, 'xxmi', 'zzmi');
+    makeXxmi(p.join(drive, 'Windows'), 'xxmi', 'zzmi');
+    makeXxmi(p.join(drive, r'$Recycle.Bin'), 'xxmi', 'zzmi');
+    final kept = makeXxmi(p.join(drive, 'Games', 'Windows'), 'xxmi', 'zzmi');
+
+    final hits = XxmiModsDetection.findIn('zzmi', bases: const [], roots: [drive], stops: [cloud]);
+    expect(hits, [kept]);
   });
 }

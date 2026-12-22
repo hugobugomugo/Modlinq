@@ -90,7 +90,7 @@ class _DeadlockSettingsPageState extends ConsumerState<DeadlockSettingsPage> {
     final manager = DeadlockModManager.fromConfig(config);
     if (!mounted) return;
     if (manager == null) {
-      _snack('Set the Deadlock folder first');
+      _snack('Set the Deadlock game folder first');
       return;
     }
     try {
@@ -121,7 +121,7 @@ class _DeadlockSettingsPageState extends ConsumerState<DeadlockSettingsPage> {
   Widget build(BuildContext context) {
     if (!_loaded) return const Center(child: CircularProgressIndicator());
     final loc = context.loc;
-    if (!mounted) throw StateError('Deadlock page built while unmounted');
+    if (_game.key != 'deadlock') throw StateError('Deadlock page built for ${_game.key}');
 
     return Column(
       mainAxisSize: MainAxisSize.min,

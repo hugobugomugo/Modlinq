@@ -44,6 +44,7 @@ final Map<String, List<String>> _inventory = {
   'zzz': [
     'path-mods_path',
     'path-save_mods_path',
+    'detect',
     'save',
     'symlink_info',
     'persist_mod_settings_zzz',
@@ -56,22 +57,31 @@ final Map<String, List<String>> _inventory = {
   'ww': [
     'path-mods_path_ww',
     'path-save_mods_path_ww',
+    'detect',
     'save',
     'symlink_info',
     'persist_mod_settings_ww',
     'auto_tag',
     'hidden_mods',
   ],
-  'nte': ['path-game_path_nte', 'path-library_path_nte', 'save', 'auto_tag', 'nte_loader', 'hidden_mods'],
-  'deadlock': [
-    'path-game_path_deadlock',
-    'path-library_path_deadlock',
+  'nte': [
+    'path-library_path_nte',
+    'path-game_path_nte',
+    'detect',
     'save',
-    'deadlock_detect',
+    'auto_tag',
+    'nte_loader',
+    'hidden_mods',
+  ],
+  'deadlock': [
+    'path-library_path_deadlock',
+    'path-game_path_deadlock',
+    'detect',
+    'save',
     'deadlock_repair_gameinfo',
     'hidden_mods',
   ],
-  'sp': ['path-game_path_sp', 'sp_detect', 'save', 'hidden_mods'],
+  'sp': ['path-library_path_sp', 'path-game_path_sp', 'detect', 'save', 'hidden_mods'],
 };
 
 const List<String> _pathKeys = [
@@ -84,6 +94,7 @@ const List<String> _pathKeys = [
   'game_path_deadlock',
   'library_path_deadlock',
   'game_path_sp',
+  'library_path_sp',
 ];
 
 PacksState _installed(List<String> keys) => PacksState(
@@ -168,7 +179,10 @@ void main() {
 
     // 4. The test channel switch saves.
     await open('general');
-    final channel = find.descendant(of: onPage('general', 'test_channel'), matching: find.byType(Switch));
+    final channel = find.descendant(
+      of: onPage('general', 'test_channel'),
+      matching: find.byType(Switch),
+    );
     await tester.ensureVisible(channel);
     await tester.tap(channel);
     await settle();
@@ -190,7 +204,10 @@ void main() {
     );
     expect(tester.widget<Switch>(gameToggle).onChanged, isNull);
     expect(
-      find.descendant(of: onPage('zzz', 'persist_mod_settings_zzz'), matching: find.text('Turned off in General')),
+      find.descendant(
+        of: onPage('zzz', 'persist_mod_settings_zzz'),
+        matching: find.text('Turned off in General'),
+      ),
       findsOneWidget,
     );
 
@@ -198,7 +215,10 @@ void main() {
     final container = ProviderScope.containerOf(tester.element(find.byType(SettingsScreen)));
     await open('general');
     final language = tester.widget<DropdownButton<String>>(
-      find.descendant(of: onPage('general', 'language'), matching: find.byType(DropdownButton<String>)),
+      find.descendant(
+        of: onPage('general', 'language'),
+        matching: find.byType(DropdownButton<String>),
+      ),
     );
     expect(language.value, config.language);
     expect([for (final item in language.items!) item.value], ConfigService.supportedLanguages);
@@ -222,7 +242,10 @@ void main() {
 
     // 9. Unhiding a mod drops it from the game's hidden list.
     expect(config.hiddenMods('zzz'), ['Ellen Joe']);
-    final chip = find.descendant(of: onPage('zzz', 'hidden_mods'), matching: find.text('Ellen Joe'));
+    final chip = find.descendant(
+      of: onPage('zzz', 'hidden_mods'),
+      matching: find.text('Ellen Joe'),
+    );
     await tester.ensureVisible(chip);
     await tester.tap(chip);
     await settle();

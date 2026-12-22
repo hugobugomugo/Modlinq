@@ -262,3 +262,11 @@ class XxmiModsDetection {
     return false;
   }
 }
+
+/// [XxmiModsDetection.detect] behind an object, so a widget test can stand in
+/// for the disk scan.
+class XxmiModsDetector {
+  const XxmiModsDetector();
+
+  Future<List<String>> detect(String gameKey) => XxmiModsDetection.detect(gameKey);
+}

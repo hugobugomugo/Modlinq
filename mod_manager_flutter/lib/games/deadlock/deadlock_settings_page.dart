@@ -5,14 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../screens/settings/hidden_mods_list.dart';
-import '../../screens/settings/path_picker_field.dart';
+import '../../screens/settings/game_folders_form.dart';
 import '../../screens/settings/settings_widgets.dart';
 import '../../utils/state_providers.dart';
 import 'deadlock_detection.dart';
 import 'deadlock_manager.dart';
 import 'deadlock_module.dart';
 
-/// Deadlock's settings page: game folder, mod library, detection, the
+/// Deadlock's settings page: mods folder, game folder, detection, the
 /// gameinfo.gi repair and hidden mods.
 class DeadlockSettingsPage extends ConsumerStatefulWidget {
   const DeadlockSettingsPage({super.key});
@@ -106,10 +106,10 @@ class _DeadlockSettingsPageState extends ConsumerState<DeadlockSettingsPage> {
     try {
       final config = await ref.read(configServiceProvider.future);
       if (!await config.setDeadlockGamePath(_gamePath.text)) {
-        throw StateError('could not save Deadlock folder');
+        throw StateError('could not save the Deadlock game folder');
       }
       if (!await config.setDeadlockLibraryPath(_libraryPath.text)) {
-        throw StateError('could not save Mod library');
+        throw StateError('could not save the Deadlock mods folder');
       }
       if (mounted) showSettingsSaved(context);
     } catch (e) {
@@ -121,35 +121,22 @@ class _DeadlockSettingsPageState extends ConsumerState<DeadlockSettingsPage> {
   Widget build(BuildContext context) {
     if (!_loaded) return const Center(child: CircularProgressIndicator());
     final loc = context.loc;
-    final browse = loc.t('settings.paths.browse');
-    if (browse.isEmpty) throw StateError('browse label missing');
+    if (!mounted) throw StateError('Deadlock page built while unmounted');
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PathPickerField(
-          key: const ValueKey('setting-path-game_path_deadlock'),
-          label: 'Deadlock folder',
-          hint: r'...\steamapps\common\Deadlock',
-          controller: _gamePath,
-          onBrowse: () => unawaited(_browseGame()),
-          browseLabel: browse,
-        ),
-        const SizedBox(height: 16),
-        PathPickerField(
-          key: const ValueKey('setting-path-library_path_deadlock'),
-          label: 'Mod library',
-          hint: '~/.local/share/modlinq/deadlock_mods',
-          controller: _libraryPath,
-          onBrowse: () => unawaited(_browseLibrary()),
-          browseLabel: browse,
-        ),
-        const SizedBox(height: 16),
-        SettingsSaveButton(
-          key: const ValueKey('setting-save'),
-          onPressed: () => unawaited(_save()),
-          label: loc.t('settings.actions.save_configuration'),
+        GameFoldersForm(
+          modsKey: 'library_path_deadlock',
+          gameKey: 'game_path_deadlock',
+          mods: _libraryPath,
+          game: _gamePath,
+          gameHint: loc.t('settings.paths.game_hint'),
+          onBrowseMods: () => unawaited(_browseLibrary()),
+          onBrowseGame: () => unawaited(_browseGame()),
+          onDetect: _detect,
+          onSave: () => unawaited(_save()),
         ),
         const SizedBox(height: 16),
         _tools(),
@@ -167,23 +154,11 @@ class _DeadlockSettingsPageState extends ConsumerState<DeadlockSettingsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton.icon(
-              key: const ValueKey('setting-deadlock_detect'),
-              onPressed: _detect,
-              icon: const Icon(Icons.search, size: 16),
-              label: const Text('Detect automatically'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('setting-deadlock_repair_gameinfo'),
-              onPressed: () => unawaited(_repairGameinfo()),
-              icon: const Icon(Icons.healing_rounded, size: 16),
-              label: const Text('Repair gameinfo.gi'),
-            ),
-          ],
+        OutlinedButton.icon(
+          key: const ValueKey('setting-deadlock_repair_gameinfo'),
+          onPressed: () => unawaited(_repairGameinfo()),
+          icon: const Icon(Icons.healing_rounded, size: 16),
+          label: const Text('Repair gameinfo.gi'),
         ),
         const SizedBox(height: 8),
         const SettingNote(

@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/app_localizations.dart';
 import '../../screens/settings/auto_tag_section.dart';
 import '../../screens/settings/hidden_mods_list.dart';
-import '../../screens/settings/path_picker_field.dart';
+import '../../screens/settings/game_folders_form.dart';
 import '../../screens/settings/settings_widgets.dart';
 import '../../services/nte_game_detection.dart';
 import '../../services/nte_mod_manager.dart';
@@ -14,7 +14,7 @@ import '../../utils/state_providers.dart';
 import '../nte_module.dart';
 import 'nte_loader_section.dart';
 
-/// Neverness to Everness' settings page: game folder, mod library,
+/// Neverness to Everness' settings page: mods folder, game folder,
 /// auto-tag, the mod loader and hidden mods.
 class NteSettingsPage extends ConsumerStatefulWidget {
   const NteSettingsPage({super.key});
@@ -79,16 +79,28 @@ class _NteSettingsPageState extends ConsumerState<NteSettingsPage> {
     setState(() => _libraryPath.text = picked);
   }
 
+  /// Looks in the launcher's folder and every Steam library.
+  void _detect() {
+    if (!_loaded) return;
+    final install = NteGameDetection.autoDetect();
+    if (!install.valid || install.path.isEmpty) {
+      final none = context.loc.t('settings.paths.detect_none', params: {'game': _game.displayName});
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(none)));
+      return;
+    }
+    setState(() => _gamePath.text = install.path);
+  }
+
   Future<void> _save() async {
     if (!_loaded) return;
     final loc = context.loc;
     try {
       final config = await ref.read(configServiceProvider.future);
       if (!await config.setNteGamePath(_gamePath.text)) {
-        throw StateError('could not save ${loc.t('settings.paths.nte_game')}');
+        throw StateError('could not save ${loc.t('settings.paths.game')}');
       }
       if (!await config.setNteLibraryPath(_libraryPath.text)) {
-        throw StateError('could not save ${loc.t('settings.paths.nte_library')}');
+        throw StateError('could not save ${loc.t('settings.paths.mods')}');
       }
       if (!mounted) return;
       setState(() => _savedGamePath = config.nteGamePath ?? '');
@@ -102,35 +114,22 @@ class _NteSettingsPageState extends ConsumerState<NteSettingsPage> {
   Widget build(BuildContext context) {
     if (!_loaded) return const Center(child: CircularProgressIndicator());
     final loc = context.loc;
-    final browse = loc.t('settings.paths.browse');
-    if (browse.isEmpty) throw StateError('browse label missing');
+    if (!mounted) throw StateError('NTE page built while unmounted');
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PathPickerField(
-          key: const ValueKey('setting-path-game_path_nte'),
-          label: loc.t('settings.paths.nte_game'),
-          hint: loc.t('settings.paths.nte_game_hint'),
-          controller: _gamePath,
-          onBrowse: () => unawaited(_browseGame()),
-          browseLabel: browse,
-        ),
-        const SizedBox(height: 16),
-        PathPickerField(
-          key: const ValueKey('setting-path-library_path_nte'),
-          label: loc.t('settings.paths.nte_library'),
-          hint: loc.t('settings.paths.nte_library_hint'),
-          controller: _libraryPath,
-          onBrowse: () => unawaited(_browseLibrary()),
-          browseLabel: browse,
-        ),
-        const SizedBox(height: 16),
-        SettingsSaveButton(
-          key: const ValueKey('setting-save'),
-          onPressed: () => unawaited(_save()),
-          label: loc.t('settings.actions.save_configuration'),
+        GameFoldersForm(
+          modsKey: 'library_path_nte',
+          gameKey: 'game_path_nte',
+          mods: _libraryPath,
+          game: _gamePath,
+          gameHint: loc.t('settings.paths.game_hint'),
+          onBrowseMods: () => unawaited(_browseLibrary()),
+          onBrowseGame: () => unawaited(_browseGame()),
+          onDetect: _detect,
+          onSave: () => unawaited(_save()),
         ),
         const SizedBox(height: 24),
         SettingsSectionTitle(loc.t('settings.sections.auto_tag')),

@@ -180,14 +180,15 @@
     },
     "paths": {
       "mods": "Mods folder",
-      "mods_hint": "Path where original mods are stored",
-      "save_mods": "Links folder",
-      "save_mods_hint": "Path where symlinks will be created",
+      "mods_hint": "Where Modlinq keeps your mods",
+      "game": "Game folder",
+      "game_hint": "Game install folder",
+      "game_hint_xxmi": "XXMI Mods folder of {game}. Modlinq links mods here.",
       "browse": "Browse",
-      "nte_game": "Game folder",
-      "nte_game_hint": "Your Neverness to Everness install",
-      "nte_library": "Mod library folder",
-      "nte_library_hint": "Where imported NTE mods are stored"
+      "detect": "Detect automatically",
+      "detect_none": "{game} not found",
+      "detect_none_xxmi": "No XXMI Mods folder for {game} found",
+      "detect_pick": "Pick the XXMI Mods folder of {game}"
     },
     "language": {
       "title": "Language",

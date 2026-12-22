@@ -5,13 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../screens/settings/hidden_mods_list.dart';
-import '../../screens/settings/path_picker_field.dart';
+import '../../screens/settings/game_folders_form.dart';
 import '../../screens/settings/settings_widgets.dart';
 import '../../utils/state_providers.dart';
 import 'silver_palace_detection.dart';
+import 'silver_palace_manager.dart';
 import 'silver_palace_module.dart';
 
-/// Silver Palace's settings page: game folder, detection and hidden mods.
+/// Silver Palace's settings page: mods folder, game folder, detection and
+/// hidden mods.
 class SilverPalaceSettingsPage extends ConsumerStatefulWidget {
   const SilverPalaceSettingsPage({super.key});
 
@@ -22,6 +24,7 @@ class SilverPalaceSettingsPage extends ConsumerStatefulWidget {
 class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsPage> {
   static const SilverPalaceModule _game = SilverPalaceModule();
   final _gamePath = TextEditingController();
+  final _libraryPath = TextEditingController();
   bool _loaded = false;
 
   @override
@@ -33,6 +36,7 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
   @override
   void dispose() {
     _gamePath.dispose();
+    _libraryPath.dispose();
     super.dispose();
   }
 
@@ -42,6 +46,7 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
     if (!mounted) return;
     setState(() {
       _gamePath.text = config.gamePathOf(_game.key) ?? '';
+      _libraryPath.text = SilverPalaceModManager.resolveLibraryPath(config);
       _loaded = true;
     });
   }
@@ -62,6 +67,13 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
     setState(() => _gamePath.text = picked);
   }
 
+  Future<void> _browseLibrary() async {
+    if (!_loaded) return;
+    final picked = await pickFolder();
+    if (picked == null || !mounted) return;
+    setState(() => _libraryPath.text = picked);
+  }
+
   /// Probes the launcher's fixed folder in every Wine / Proton prefix. A
   /// prefix kept outside Steam and the usual launchers needs Browse.
   void _detect() {
@@ -79,7 +91,10 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
     try {
       final config = await ref.read(configServiceProvider.future);
       if (!await config.setGamePathOf(_game.key, _gamePath.text)) {
-        throw StateError('could not save the Silver Palace folder');
+        throw StateError('could not save the Silver Palace game folder');
+      }
+      if (!await config.setLibraryPathOf(_game.key, _libraryPath.text)) {
+        throw StateError('could not save the Silver Palace mods folder');
       }
       if (mounted) showSettingsSaved(context);
     } catch (e) {
@@ -91,33 +106,22 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
   Widget build(BuildContext context) {
     if (!_loaded) return const Center(child: CircularProgressIndicator());
     final loc = context.loc;
-    final browse = loc.t('settings.paths.browse');
-    if (browse.isEmpty) throw StateError('browse label missing');
+    if (!mounted) throw StateError('Silver Palace page built while unmounted');
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PathPickerField(
-          key: const ValueKey('setting-path-game_path_sp'),
-          label: 'Silver Palace folder',
-          hint: r'...\SilverPalaceLauncherGlobal\Silver Palace',
-          controller: _gamePath,
-          onBrowse: () => unawaited(_browse()),
-          browseLabel: browse,
-        ),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          key: const ValueKey('setting-sp_detect'),
-          onPressed: _detect,
-          icon: const Icon(Icons.search, size: 16),
-          label: const Text('Detect automatically'),
-        ),
-        const SizedBox(height: 16),
-        SettingsSaveButton(
-          key: const ValueKey('setting-save'),
-          onPressed: () => unawaited(_save()),
-          label: loc.t('settings.actions.save_configuration'),
+        GameFoldersForm(
+          modsKey: 'library_path_sp',
+          gameKey: 'game_path_sp',
+          mods: _libraryPath,
+          game: _gamePath,
+          gameHint: loc.t('settings.paths.game_hint'),
+          onBrowseMods: () => unawaited(_browseLibrary()),
+          onBrowseGame: () => unawaited(_browse()),
+          onDetect: _detect,
+          onSave: () => unawaited(_save()),
         ),
         const SizedBox(height: 24),
         const SettingsSectionTitle('Hidden mods'),

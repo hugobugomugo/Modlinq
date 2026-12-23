@@ -9,15 +9,19 @@ import 'package:path/path.dart' as p;
 import '../../core/app_version.dart';
 import '../../packs/packs_provider.dart';
 import '../../services/app_log.dart';
+import '../../services/broken_mod_repair.dart';
+import '../../services/broken_mods.dart';
 import '../../services/defender_exclusions.dart';
 import '../../services/diagnostics_report.dart';
+import '../../services/gamebanana_client.dart';
 import '../../services/platform_service_factory.dart';
+import '../../utils/path_helper.dart';
 import '../../utils/state_providers.dart';
 import 'defender_exclusions_button.dart';
 import 'settings_widgets.dart';
 import 'uninstall_card.dart';
 
-/// Check files, diagnostics, antivirus exclusions and uninstall.
+/// Check files, broken mods, diagnostics, antivirus exclusions and uninstall.
 class MaintenanceSettingsPage extends ConsumerStatefulWidget {
   const MaintenanceSettingsPage({super.key});
 
@@ -27,6 +31,7 @@ class MaintenanceSettingsPage extends ConsumerStatefulWidget {
 
 class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPage> {
   bool _repairBusy = false;
+  bool _reinstallBusy = false;
   bool _exportBusy = false;
 
   static const _buttonSpinner = SizedBox(
@@ -39,18 +44,36 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
   Widget build(BuildContext context) {
     final isDarkMode = ref.watch(isDarkModeProvider);
     final defender = DefenderExclusions().supported;
+    // Without unwrapPrevious a game switch would show, and repair, the
+    // previous game's list while the new one loads.
+    final broken = ref.watch(brokenModsProvider).unwrapPrevious().value;
     if (!mounted) throw StateError('maintenance page built while unmounted');
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        OutlinedButton.icon(
-          key: const ValueKey('setting-check_files'),
-          onPressed: _repairBusy ? null : () => unawaited(_checkFiles()),
-          icon: _repairBusy ? _buttonSpinner : const Icon(Icons.healing_rounded, size: 16),
-          label: const Text('Check files'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              key: const ValueKey('setting-check_files'),
+              onPressed: _repairBusy ? null : () => unawaited(_checkFiles()),
+              icon: _repairBusy ? _buttonSpinner : const Icon(Icons.healing_rounded, size: 16),
+              label: const Text('Check files'),
+            ),
+            OutlinedButton.icon(
+              key: const ValueKey('setting-reinstall_broken'),
+              onPressed: _reinstallBusy || broken == null || broken.mods.isEmpty
+                  ? null
+                  : () => unawaited(_reinstallBroken(broken)),
+              icon: _reinstallBusy ? _buttonSpinner : const Icon(Icons.build_rounded, size: 16),
+              label: const Text('Reinstall broken mods'),
+            ),
+          ],
         ),
+        if (broken != null) ..._brokenStatus(broken),
         const SizedBox(height: 24),
         const SettingsSectionTitle('Diagnostics'),
         const SizedBox(height: 16),
@@ -74,6 +97,135 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
     await _checkAndRepairInstall();
     if (!mounted) return;
     unawaited(ref.read(packsProvider.notifier).refresh());
+  }
+
+  /// What the broken mod check found, under the buttons.
+  List<Widget> _brokenStatus(BrokenModScan broken) {
+    if (!mounted) throw StateError('broken mod status built while unmounted');
+    if (broken.unnamed < 0) throw StateError('negative unnamed count');
+    final style = TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4);
+    final unnamed = broken.unnamed;
+    return [
+      const SizedBox(height: 8),
+      Text(_brokenSummary(broken), style: style),
+      if (unnamed > 0)
+        Text(
+          '$unnamed older install${unnamed == 1 ? ' has' : 's have'} no recorded '
+          'name and ${unnamed == 1 ? 'was' : 'were'} not checked',
+          style: style,
+        ),
+    ];
+  }
+
+  static String _brokenSummary(BrokenModScan broken) {
+    final n = broken.mods.length;
+    final m = broken.partCount;
+    if (m < 0) throw StateError('negative part count');
+    if (n == 0) return 'No broken mods found';
+    return '$n broken mod${n == 1 ? '' : 's'} found '
+        '($m split part${m == 1 ? '' : 's'})';
+  }
+
+  /// Names every broken mod, then backs up its split parts and queues a
+  /// fresh download that keeps its name, tags and preview.
+  Future<void> _reinstallBroken(BrokenModScan broken) async {
+    if (_reinstallBusy || broken.mods.isEmpty) return;
+    final game = ref.read(selectedGameProvider);
+    if (game.usesPakMods) throw StateError('no broken mod check for ${game.key}');
+    final backup = BrokenMods.backupDir(PathHelper.getAppDataPath(), game.key, DateTime.now());
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => _confirmReinstall(dialogContext, broken, backup),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _reinstallBusy = true);
+    try {
+      final config = await ref.read(configServiceProvider.future);
+      // Looked at again: a reinstall that finished since the page opened
+      // must not be queued a second time.
+      final confirmed = {for (final mod in broken.mods) mod.name};
+      final now = await BrokenMods.scanGame(config, game.key);
+      final scan = BrokenModScan(
+        mods: [for (final mod in now.mods) if (confirmed.contains(mod.name)) mod],
+        unnamed: now.unnamed,
+      );
+      final result = await BrokenModRepair(
+        config: config,
+        client: GameBananaClient(),
+        queue: ref.read(marketplaceQueueProvider),
+        platform: PlatformServiceFactory.getInstance(),
+      ).run(game.key, scan, backup);
+
+      final failed = result.failed.length;
+      _showSnack(
+        'Reinstalling ${result.queued} mod${result.queued == 1 ? '' : 's'}, '
+        '${result.movedParts} split part${result.movedParts == 1 ? '' : 's'} backed up'
+        '${failed == 0 ? '' : ', $failed skipped: see the log'}',
+        isError: failed > 0,
+      );
+    } catch (e, stack) {
+      AppLog.error('Broken mod repair failed', error: e, stack: stack);
+      if (mounted) _showSnack('$e', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() => _reinstallBusy = false);
+        ref.invalidate(brokenModsProvider);
+      }
+    }
+  }
+
+  Widget _confirmReinstall(BuildContext dialogContext, BrokenModScan broken, String backup) {
+    if (backup.isEmpty) throw ArgumentError.value(backup, 'backup');
+    final n = broken.mods.length;
+    if (n == 0) throw ArgumentError.value(n, 'broken', 'nothing to reinstall');
+
+    return AlertDialog(
+      title: Text('Reinstall $n broken mod${n == 1 ? '' : 's'}?'),
+      content: SizedBox(
+        width: 460,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'These were imported without their ini and do not load. Each is '
+              'downloaded again and keeps its name, tags and preview. Split '
+              'parts are moved to:',
+            ),
+            const SizedBox(height: 4),
+            SelectableText(backup, style: const TextStyle(fontSize: 11, fontFamily: 'monospace')),
+            const SizedBox(height: 12),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final mod in broken.mods)
+                    ListTile(
+                      dense: true,
+                      title: Text(mod.name),
+                      subtitle: mod.parts.isEmpty
+                          ? null
+                          : Text('${mod.parts.length} split part${mod.parts.length == 1 ? '' : 's'}'),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('Reinstall'),
+        ),
+      ],
+    );
   }
 
   /// Log file, its tail, and a way to hand both to someone who can read them.

@@ -34,6 +34,7 @@ final Map<String, List<String>> _inventory = {
   'games': ['games_panel'],
   'maintenance': [
     'check_files',
+    'reinstall_broken',
     'copy_log',
     'open_log_folder',
     'export_report',

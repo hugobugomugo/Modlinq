@@ -4,6 +4,7 @@ import '../models/character_info.dart';
 import '../models/game_type.dart';
 import '../services/api_service.dart';
 import '../services/app_log.dart';
+import '../services/broken_mods.dart';
 import '../services/config_service.dart';
 import '../services/mod_manager_service.dart';
 import '../services/marketplace_installer.dart';
@@ -252,6 +253,19 @@ final updateCheckProvider =
     NotifierProvider<_UpdateCheckNotifier, UpdateCheckResult?>(
   _UpdateCheckNotifier.new,
 );
+
+/// Broken marketplace mods of the selected game, null for pak games.
+///
+/// Dropped once nothing watches it, so each visit to the maintenance page
+/// looks at the library again.
+final brokenModsProvider = FutureProvider.autoDispose<BrokenModScan?>((
+  ref,
+) async {
+  final game = ref.watch(selectedGameProvider);
+  if (game.usesPakMods) return null;
+  final config = await ref.watch(configServiceProvider.future);
+  return BrokenMods.scanGame(config, game.key);
+});
 
 /// App-wide install queue.
 ///

@@ -21,6 +21,7 @@ import '../services/api_service.dart';
 import '../services/app_log.dart';
 import '../services/archive_formats.dart';
 import '../services/archive_service.dart';
+import '../services/broken_mods.dart';
 import '../utils/dialog_close.dart';
 import '../utils/state_providers.dart';
 import '../utils/cancellation_token.dart';
@@ -359,6 +360,36 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     }
   }
 
+  /// XXMI games the broken mod notice already ran for in this app run.
+  static final Set<String> _brokenNoticeGames = {};
+
+  /// Says once per game and app run that the old archive import left mods
+  /// without their ini, and where the repair is.
+  Future<void> _noticeBrokenMods(String gameKey) async {
+    if (!ConfigService.xxmiGames.contains(gameKey)) return;
+    if (_brokenNoticeGames.length > ConfigService.xxmiGames.length) {
+      throw StateError('broken mod notice ran for unknown games');
+    }
+    if (!_brokenNoticeGames.add(gameKey)) return;
+
+    try {
+      final config = await ApiService.getConfigService();
+      final found = await BrokenMods.scanGame(config, gameKey);
+      final n = found.mods.length;
+      if (n == 0) return;
+      if (!mounted || ref.read(selectedGameProvider).key != gameKey) {
+        _brokenNoticeGames.remove(gameKey);
+        return;
+      }
+      _showSnack(
+        '$n mod${n == 1 ? ' was' : 's were'} imported incomplete. '
+        'Settings > Maintenance > Reinstall broken mods',
+      );
+    } catch (e) {
+      AppLog.warn('Broken mod check for $gameKey failed: $e');
+    }
+  }
+
   void _showSnack(String message, {bool isError = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -536,6 +567,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         '${DateTime.now().difference(startedAt).inMilliseconds} ms',
         details: '${_hiddenMods.length} hidden, ${characters.length} groups',
       );
+      unawaited(_noticeBrokenMods(gameStr));
 
       if (previousSelectedId != null && characters.isNotEmpty) {
         final newIndex = characters.indexWhere(

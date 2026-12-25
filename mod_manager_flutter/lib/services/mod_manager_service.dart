@@ -863,37 +863,30 @@ class ModManagerService {
     }
   }
 
-  Future<List<KeybindInfo>?> getModKeybinds(String modId) async {
-    try {
-      if (modsPath == null) return null;
-      final modPath = path.join(modsPath!, modId);
-      final keybindsData = await _iniParser.parseCharacterDirectory(modId, modPath);
-      return keybindsData?.keybinds;
-    } catch (e) {
-      AppLog.error('ModManagerService: getModKeybinds error for $modId: $e');
-      return null;
-    }
-  }
-
   Future<List<CharacterInfo>> enrichCharactersWithKeybinds(
     List<CharacterInfo> characters,
   ) async {
+    final library = modsPath;
+    if (library == null || library.isEmpty) return characters;
+
     try {
-      final updatedCharacters = <CharacterInfo>[];
-      for (final character in characters) {
-        final updatedMods = <ModInfo>[];
-        for (final mod in character.skins) {
-          final keybinds = await getModKeybinds(mod.id);
-          if (keybinds != null && keybinds.isNotEmpty) {
-            AppLog.debug('ModManagerService: found ${keybinds.length} keybinds for ${mod.id}');
-            updatedMods.add(mod.copyWith(keybinds: keybinds));
-          } else {
-            updatedMods.add(mod);
-          }
-        }
-        updatedCharacters.add(character.copyWith(skins: updatedMods));
+      final scan = await IniParserService.scanFolders({
+        for (final character in characters)
+          for (final mod in character.skins) path.join(library, mod.id),
+      });
+      for (final problem in scan.problems) {
+        AppLog.write(problem.level, problem.message, details: problem.details);
       }
-      return updatedCharacters;
+
+      return [
+        for (final character in characters)
+          character.copyWith(
+            skins: [
+              for (final mod in character.skins)
+                mod.copyWith(keybinds: scan.keybinds[path.join(library, mod.id)]),
+            ],
+          ),
+      ];
     } catch (e) {
       AppLog.error('ModManagerService: enrichCharactersWithKeybinds error: $e');
       return characters;

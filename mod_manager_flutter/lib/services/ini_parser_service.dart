@@ -1,7 +1,14 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'package:path/path.dart' as path;
 import '../models/keybind_info.dart';
 import 'app_log.dart';
+
+/// Keybinds by mod folder, plus the warnings and errors met on the way.
+typedef KeybindScan = ({
+  Map<String, List<KeybindInfo>> keybinds,
+  List<LogEntry> problems,
+});
 
 class IniParserService {
   static final RegExp _sectionRegex = RegExp(r'^\[([^\]]+)\]$');
@@ -185,6 +192,36 @@ class IniParserService {
       AppLog.error('IniParserService: directory parse failed $directoryPath: $e');
       return null;
     }
+  }
+
+  /// Reads the keybinds of every folder in [folders], each once, in the
+  /// background: while the window is covered, the UI isolate gets through
+  /// about one file per second. The log belongs to the UI isolate, so what
+  /// went wrong comes back with the result instead of being written here.
+  static Future<KeybindScan> scanFolders(Set<String> folders) async {
+    if (folders.contains('')) {
+      throw ArgumentError.value(folders, 'folders', 'must not hold a blank path');
+    }
+    if (folders.isEmpty) {
+      return (keybinds: <String, List<KeybindInfo>>{}, problems: <LogEntry>[]);
+    }
+    return Isolate.run(() => _scanFolders(folders));
+  }
+
+  static Future<KeybindScan> _scanFolders(Set<String> folders) async {
+    final parser = IniParserService();
+    final keybinds = <String, List<KeybindInfo>>{};
+    final problems = <LogEntry>[];
+
+    for (final folder in folders) {
+      AppLog.clear();
+      final found = await parser.parseCharacterDirectory(folder, folder);
+      if (found != null) keybinds[folder] = found.keybinds;
+      for (final entry in AppLog.recent()) {
+        if (entry.level.index >= LogLevel.warn.index) problems.add(entry);
+      }
+    }
+    return (keybinds: keybinds, problems: problems);
   }
 
   Future<Map<String, CharacterKeybinds>> parseAllCharacters(

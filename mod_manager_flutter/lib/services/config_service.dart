@@ -40,6 +40,7 @@ class ConfigService {
   static const String _keyFirstRun = 'first_run';
   static const String _keyPersistModSettings = 'persist_mod_settings';
   static const String _keyTestChannel = 'test_channel';
+  static const String _keyRealSizeTiles = 'real_size_tiles';
   static const String _keyModPersistStates = 'mod_persist_states';
 
   final SharedPreferences _prefs;
@@ -657,6 +658,18 @@ class ConfigService {
   bool get persistModSettings => _prefs.getBool(_keyPersistModSettings) ?? true;
 
   /// opt in to prerelease dev builds published off the test branch
+  /// Whether mod tiles take the proportions of their thumbnail.
+  bool get realSizeTiles => _prefs.getBool(_keyRealSizeTiles) ?? false;
+
+  Future<bool> setRealSizeTiles(bool value) async {
+    try {
+      return await _prefs.setBool(_keyRealSizeTiles, value);
+    } catch (e) {
+      AppLog.error('Could not save the tile size', error: e);
+      return false;
+    }
+  }
+
   bool get testChannel => _prefs.getBool(_keyTestChannel) ?? false;
 
   Future<bool> setTestChannel(bool value) async {

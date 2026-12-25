@@ -24,6 +24,7 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
   String _selectedLanguage = 'en';
   bool _isUpdatingLanguage = false;
   bool _testChannel = false;
+  bool _realSizeTiles = false;
   bool _checkingUpdate = false;
 
   @override
@@ -39,6 +40,7 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
     setState(() {
       _selectedLanguage = config.language;
       _testChannel = config.testChannel;
+      _realSizeTiles = config.realSizeTiles;
       _loaded = true;
     });
   }
@@ -50,6 +52,15 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
     if (await config.setTestChannel(value) || !mounted) return;
     setState(() => _testChannel = !value);
     showSettingsError(context, StateError('could not save Receive test builds'));
+  }
+
+  Future<void> _setRealSizeTiles(bool value) async {
+    if (!_loaded || value == _realSizeTiles) return;
+    setState(() => _realSizeTiles = value);
+    final config = await ref.read(configServiceProvider.future);
+    if (await config.setRealSizeTiles(value) || !mounted) return;
+    setState(() => _realSizeTiles = !value);
+    showSettingsError(context, StateError('could not save the tile size'));
   }
 
   @override
@@ -81,6 +92,18 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
             activeThumbColor: const Color(0xFF0EA5E9),
           ),
         ),
+        const SizedBox(height: 16),
+        SettingRow(
+          key: const ValueKey('setting-real_size_tiles'),
+          label: loc.t('settings.appearance.real_size_tiles'),
+          trailing: Switch(
+            value: _realSizeTiles,
+            onChanged: (value) => unawaited(_setRealSizeTiles(value)),
+            activeThumbColor: const Color(0xFF0EA5E9),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SettingNote(loc.t('settings.appearance.real_size_tiles_note')),
         const SizedBox(height: 24),
         const SettingsSectionTitle('Mod Settings Persistence'),
         const SizedBox(height: 16),

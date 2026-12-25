@@ -25,6 +25,8 @@ import '../services/broken_mods.dart';
 import '../utils/dialog_close.dart';
 import '../utils/state_providers.dart';
 import '../utils/cancellation_token.dart';
+import '../utils/cover_grid_delegate.dart';
+import '../utils/cover_ratios.dart';
 import '../utils/path_helper.dart';
 import '../utils/reload_queue.dart';
 import '../l10n/app_localizations.dart';
@@ -95,6 +97,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
   // Whether a 7-Zip binary was found; gates the rar and 7z formats.
   bool _externalToolAvailable = false;
+
+  // Proportions of the covers, for tiles in thumbnail size.
+  final CoverRatios _coverRatios = CoverRatios();
 
   final FocusNode _focusNode = FocusNode();
   late final ScrollController _modsScrollController = ScrollController();
@@ -2866,7 +2871,38 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     PointerDeviceKind.stylus,
   };
 
+  bool get _realSizeTiles => _cachedConfigService?.realSizeTiles ?? false;
+
+  Future<void> _measureCovers(List<ModInfo> mods) async {
+    final changed = await _coverRatios.measure([
+      for (final mod in mods) ?mod.imagePath,
+    ]);
+    if (changed && mounted) setState(() {});
+  }
+
+  SliverGridDelegate _modGridDelegate(double maxWidth, List<ModInfo> mods) {
+    if (_realSizeTiles) {
+      return CoverGridDelegate(
+        columns: _modGridColumns,
+        spacing: _modGridSpacing,
+        footerHeight: ModCardWidget.footerHeight,
+        coverRatios: [
+          for (final mod in mods) _coverRatios.of(mod.imagePath),
+          CoverRatios.fallback, // the card that adds mods
+        ],
+      );
+    }
+    return SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: _modGridColumns,
+      mainAxisExtent:
+          _gridCardWidth(maxWidth) * 9 / 16 + ModCardWidget.footerHeight,
+      crossAxisSpacing: _modGridSpacing,
+      mainAxisSpacing: _modGridSpacing,
+    );
+  }
+
   Widget _buildModGrid(BuildContext context, List<ModInfo> currentSkins) {
+    if (_realSizeTiles) unawaited(_measureCovers(currentSkins));
     return AnimationLimiter(
       child: ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(
@@ -2875,18 +2911,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final cardWidth = _gridCardWidth(constraints.maxWidth);
             return GridView.builder(
               controller: _modsScrollController,
               padding: EdgeInsets.symmetric(
                 horizontal: AppConstants.smallPadding,
               ),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: _modGridColumns,
-                mainAxisExtent: cardWidth * 9 / 16 + ModCardWidget.footerHeight,
-                crossAxisSpacing: _modGridSpacing,
-                mainAxisSpacing: _modGridSpacing,
-              ),
+              gridDelegate: _modGridDelegate(constraints.maxWidth, currentSkins),
               itemCount: currentSkins.length + 1,
               itemBuilder: (context, index) => index == currentSkins.length
                   ? _staggeredGridItem(
@@ -3066,6 +3096,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
   Widget _buildModCard(ModInfo mod) {
     final isDarkMode = ref.watch(isDarkModeProvider);
+    final coverRatio = _realSizeTiles
+        ? _coverRatios.of(mod.imagePath)
+        : CoverRatios.fallback;
 
     return LongPressDraggable<ModInfo>(
       data: mod,
@@ -3080,6 +3113,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           modCharacterTags: modCharacterTags,
           getCharacterName: _getCharacterName,
           onFavoriteToggle: () {},
+          coverRatio: coverRatio,
         ),
       ),
       child: Tooltip(
@@ -3095,6 +3129,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
             modCharacterTags: modCharacterTags,
             getCharacterName: _getCharacterName,
             onFavoriteToggle: () => _toggleFavorite(mod),
+            coverRatio: coverRatio,
           ),
         ),
       ),

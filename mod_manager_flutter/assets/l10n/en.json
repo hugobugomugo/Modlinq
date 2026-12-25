@@ -222,7 +222,9 @@
       "symlinks": "This app uses symbolic links to safely manage mods without copying files."
     },
     "appearance": {
-      "dark_mode": "Dark mode"
+      "dark_mode": "Dark mode",
+      "real_size_tiles": "Show mod thumbnails uncropped",
+      "real_size_tiles_note": "Each mod tile takes the proportions of its thumbnail instead of cropping it to 16:9."
     },
     "auto_tag": {
       "title": "Automatic tagging",

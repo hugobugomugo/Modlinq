@@ -18,6 +18,9 @@ class ModCardWidget extends StatefulWidget {
   final Function(String) getCharacterName;
   final VoidCallback onFavoriteToggle;
 
+  /// Width divided by height of the artwork.
+  final double coverRatio;
+
   const ModCardWidget({
     super.key,
     required this.mod,
@@ -25,6 +28,7 @@ class ModCardWidget extends StatefulWidget {
     required this.modCharacterTags,
     required this.getCharacterName,
     required this.onFavoriteToggle,
+    this.coverRatio = 16 / 9,
   });
 
   @override
@@ -86,14 +90,14 @@ class _ModCardWidgetState extends State<ModCardWidget> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               AspectRatio(
-                // The 16:9 block the marketplace tile uses, so an installed mod
-                // is framed exactly like the card it came from. The portrait
-                // box this replaces cropped more than half the width off
-                // landscape artwork.
-                aspectRatio: 16 / 9,
+                // By default the 16:9 block the marketplace tile uses, so an
+                // installed mod is framed exactly like the card it came from.
+                // The portrait box this replaces cropped more than half the
+                // width off landscape artwork.
+                aspectRatio: widget.coverRatio,
                 child: _buildArtwork(hasImage),
               ),
-              // Takes whatever the 16:9 block leaves over, so a row a few
+              // Takes whatever the artwork leaves over, so a row a few
               // pixels taller than computed cannot overflow.
               Expanded(child: _buildNameStrip()),
             ],

@@ -60,6 +60,7 @@ class EndfieldModule extends GameModule {
     'mod_character_tags_endfield',
     'favorite_mods_endfield',
     'marketplace_installed_endfield',
+    'mod_profiles_endfield',
   ];
 
   @override

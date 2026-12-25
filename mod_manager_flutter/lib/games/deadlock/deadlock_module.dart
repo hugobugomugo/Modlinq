@@ -46,6 +46,7 @@ class DeadlockModule extends GameModule {
     'slots_deadlock',
     'favorite_mods_deadlock',
     'marketplace_installed_deadlock',
+    'mod_profiles_deadlock',
   ];
 
   @override

@@ -451,6 +451,15 @@ class ConfigService {
     return _saveString(_perGame('mod_categories', gameKey), jsonEncode(categories));
   }
 
+  /// The stored mod profiles of [gameKey], see `ModProfiles`.
+  String? modProfilesOf(String gameKey) =>
+      _prefs.getString(_perGame('mod_profiles', gameKey));
+
+  Future<bool> setModProfilesOf(String gameKey, String json) {
+    if (json.isEmpty) throw ArgumentError.value(json, 'json');
+    return _saveString(_perGame('mod_profiles', gameKey), json);
+  }
+
   /// One-time notices, such as the anti-cheat warning before the first
   /// Silver Palace mod is enabled.
   bool noticeShown(String id) => _prefs.getBool(_noticeKey(id)) ?? false;

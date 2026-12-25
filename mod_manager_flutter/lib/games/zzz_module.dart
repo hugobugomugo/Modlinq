@@ -41,8 +41,13 @@ class ZzzModule extends GameModule {
       const ['save_mods_path', 'active_mods', 'hidden_mods_zzz', 'persist_mod_settings_zzz'];
 
   @override
-  List<String> get libraryKeys =>
-      const ['mods_path', 'mod_character_tags', 'favorite_mods', 'marketplace_installed_zzz'];
+  List<String> get libraryKeys => const [
+    'mods_path',
+    'mod_character_tags',
+    'favorite_mods',
+    'marketplace_installed_zzz',
+    'mod_profiles_zzz',
+  ];
 
   @override
   String? gameFolder(ConfigService config) {

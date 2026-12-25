@@ -91,7 +91,7 @@ void main() {
       expect(module.settingsKeys, containsAll(['save_mods_path_endfield', 'active_mods_endfield',
           'hidden_mods_endfield', 'persist_mod_settings_endfield']));
       expect(module.libraryKeys, ['mods_path_endfield', 'mod_character_tags_endfield',
-          'favorite_mods_endfield', 'marketplace_installed_endfield']);
+          'favorite_mods_endfield', 'marketplace_installed_endfield', 'mod_profiles_endfield']);
       for (final key in [...module.settingsKeys, ...module.libraryKeys]) {
         expect(key, contains('endfield'), reason: '$key belongs to another game');
       }

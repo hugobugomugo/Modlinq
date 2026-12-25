@@ -25,6 +25,8 @@ import '../services/broken_mods.dart';
 import '../utils/dialog_close.dart';
 import '../utils/state_providers.dart';
 import '../utils/cancellation_token.dart';
+import '../utils/cover_grid_delegate.dart';
+import '../utils/cover_ratios.dart';
 import '../utils/path_helper.dart';
 import '../utils/reload_queue.dart';
 import '../l10n/app_localizations.dart';
@@ -34,6 +36,8 @@ import '../utils/mod_categories.dart';
 import '../utils/game_roster.dart';
 import '../services/config_service.dart';
 import '../services/ini_parser_service.dart';
+import '../services/mod_profiles.dart';
+import '../services/switchable_mods.dart';
 import '../games/deadlock/deadlock_manager.dart';
 import '../games/game_module.dart';
 import '../games/game_registry.dart';
@@ -45,6 +49,7 @@ import 'components/character_cards_list_widget.dart';
 import 'components/mod_card_widget.dart';
 import 'components/mod_cover_image.dart';
 import 'components/mod_notes_dialog.dart';
+import 'components/profile_menu.dart';
 
 /// The mod grid: six fixed columns with 16px gutters. Named because the row
 /// height is derived from them at layout time.
@@ -92,6 +97,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
   // Whether a 7-Zip binary was found; gates the rar and 7z formats.
   bool _externalToolAvailable = false;
+
+  // Proportions of the covers, for tiles in thumbnail size.
+  final CoverRatios _coverRatios = CoverRatios();
 
   final FocusNode _focusNode = FocusNode();
   late final ScrollController _modsScrollController = ScrollController();
@@ -829,6 +837,184 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     );
   }
 
+  /// The mod profiles of [game], null while the settings load or when what is
+  /// stored cannot be read.
+  ModProfiles? _profilesOf(GameType game) {
+    final config = _cachedConfigService;
+    if (config == null) return null;
+    try {
+      return ModProfiles.fromJson(config.modProfilesOf(game.key));
+    } catch (e) {
+      AppLog.error('Unreadable mod profiles for ${game.key}', error: e);
+      return null;
+    }
+  }
+
+  Future<void> _onProfileChoice(ProfileChoice choice) async {
+    final game = ref.read(selectedGameProvider);
+    final profiles = _profilesOf(game);
+    if (profiles == null || _isOperationInProgress) return;
+
+    switch (choice.action) {
+      case ProfileAction.select:
+        if (choice.name == profiles.current && !profiles.switching) return;
+        await _switchProfile(game, profiles, choice.name);
+      case ProfileAction.create:
+        final name = await showDialog<String>(
+          context: context,
+          builder: (context) => NewProfileDialog(profiles: profiles),
+        );
+        if (name == null || !mounted) return;
+        await _switchProfile(game, profiles.withNew(name), name);
+      case ProfileAction.delete:
+        await _deleteProfile(game, profiles);
+    }
+  }
+
+  Future<void> _deleteProfile(GameType game, ModProfiles profiles) async {
+    final name = profiles.current;
+    final next = profiles.names.where((other) => other != name).firstOrNull;
+    if (next == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(loc.t('mods.profiles.delete', params: {'name': name})),
+        content: Text(
+          loc.t('mods.profiles.delete_text', params: {'next': next}),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(loc.t('mods.dialog.cancel')),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(loc.t('mods.profiles.delete_button')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final switched = await _switchProfile(game, profiles, next);
+    if (switched == null) return;
+    final config = await ApiService.getConfigService();
+    final left = switched.without(name).toJson();
+    if (!await config.setModProfilesOf(game.key, left)) {
+      _showSnack(loc.t('mods.profiles.not_saved'), isError: true);
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// Puts the mods of profile [name] on and all others off. Null when that
+  /// was refused or failed.
+  Future<ModProfiles?> _switchProfile(
+    GameType game,
+    ModProfiles from,
+    String name,
+  ) async {
+    final turnsModsOn = from.selections[name]?.isNotEmpty ?? false;
+    if (!await _acceptAntiCheatRisk(game, turnsModsOn)) return null;
+    final config = await ApiService.getConfigService();
+    final mods = await _switchableMods(game, config);
+    if (mods == null || !mounted || _isOperationInProgress) return null;
+
+    // Covers the whole window, so neither a mod nor the game can be changed
+    // before the switch is through.
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final progress = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _profileProgress(name),
+    );
+    setState(() => _isOperationInProgress = true);
+    unawaited(navigator.push(progress));
+    try {
+      final paused = ref.read(savedActiveModsProvider);
+      final result = await ModProfileSwitcher(
+        config: config,
+        gameKey: game.key,
+        mods: mods,
+      ).switchTo(from, name, paused: paused);
+      _forgetPausedMods(paused, result.profiles.selections[from.current]);
+      await _reportProfileSwitch(game, result);
+      return result.profiles;
+    } catch (e, stack) {
+      AppLog.error('Profile switch failed', error: e, stack: stack);
+      _showGenericError(e);
+      return null;
+    } finally {
+      if (progress.isActive) navigator.removeRoute(progress);
+      _isOperationInProgress = false;
+      if (mounted) await loadMods(showLoading: false);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<SwitchableMods?> _switchableMods(
+    GameType game,
+    ConfigService config,
+  ) async {
+    if (game.usesPakMods) {
+      final adapter = _nteAdapter;
+      return adapter == null ? null : PakSwitchableMods(adapter.manager);
+    }
+    return XxmiSwitchableMods(
+      manager: await ApiService.getModManagerService(),
+      config: config,
+      gameKey: game.key,
+    );
+  }
+
+  Widget _profileProgress(String name) => AlertDialog(
+    content: Row(
+      children: [
+        const CircularProgressIndicator(),
+        const SizedBox(width: 20),
+        Expanded(
+          child: Text(
+            loc.t('mods.profiles.switching', params: {'name': name}),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  /// Ends "all mods off" once a profile took over the mods it had put aside.
+  /// Mods put aside in another game stay remembered.
+  void _forgetPausedMods(List<String> paused, List<String>? stored) {
+    if (!mounted) return;
+    final taken = stored != null && paused.any(stored.contains);
+    if (paused.isNotEmpty && !taken) return;
+    ref.read(allModsDisabledProvider.notifier).setValue(false);
+    ref.read(savedActiveModsProvider.notifier).setValue([]);
+  }
+
+  Future<void> _reportProfileSwitch(GameType game, ProfileSwitch result) async {
+    final reloads =
+        game == GameType.zzz &&
+        ref.read(autoF10ReloadProvider) &&
+        await (await ApiService.getModManagerService()).reloadMods();
+    if (!mounted) return;
+
+    final name = result.profiles.current;
+    final failed = result.failed.take(5).join(', ');
+    final missing = result.missing.take(5).join(', ');
+    _showSnack(
+      [
+        loc.t('mods.profiles.switched', params: {'name': name}),
+        if (failed.isNotEmpty)
+          loc.t('mods.profiles.failed', params: {'mods': failed}),
+        if (missing.isNotEmpty)
+          loc.t('mods.profiles.missing', params: {'mods': missing}),
+        if (!game.usesPakMods && !reloads) loc.t('mods.profiles.press_f10'),
+      ].join('\n'),
+      isError: failed.isNotEmpty,
+    );
+  }
+
   Future<void> _toggleAllMods() async {
     final isDisabled = ref.read(allModsDisabledProvider);
 
@@ -1461,7 +1647,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
       try {
         await adapter.rename(mod, newName);
-        await _followMarketplaceRename(mod.id, newName);
+        await _followRename(mod.id, newName);
         await _loadNteMods(showLoading: false);
         _showSnack('"${mod.name}" renamed to "$newName"');
       } catch (e) {
@@ -1474,7 +1660,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (!mounted) return;
 
     if (success) {
-      await _followMarketplaceRename(mod.id, newName);
+      await _followRename(mod.id, newName);
       await loadMods(showLoading: false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1559,13 +1745,21 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   }
 
   /// Keeps that link pointing at the mod after it is renamed.
-  Future<void> _followMarketplaceRename(String oldName, String newName) async {
+  Future<void> _followRename(String oldName, String newName) async {
     final config = await ApiService.getConfigService();
     await config.renameMarketplaceInstall(
       ref.read(selectedGameProvider).key,
       oldName,
       newName,
     );
+
+    final game = ref.read(selectedGameProvider);
+    final profiles = _profilesOf(game);
+    if (profiles == null) return;
+    final renamed = profiles.withRenamedMod(oldName, newName);
+    if (!await config.setModProfilesOf(game.key, renamed.toJson())) {
+      _showSnack(loc.t('mods.profiles.not_saved'), isError: true);
+    }
   }
 
   /// Asks once per game before its first mod goes on, for games that ship
@@ -2482,7 +2676,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
   Widget _buildHeaderToolbar(int characterCount) {
     // F10 reload drives 3DMigoto through the ZZZ launcher.
-    final isZzz = ref.watch(selectedGameProvider) == GameType.zzz;
+    final game = ref.watch(selectedGameProvider);
+    final isZzz = game == GameType.zzz;
+    final profiles = _profilesOf(game);
 
     return Row(
       children: [
@@ -2495,7 +2691,19 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         ),
         const SizedBox(width: 12),
         _countBadge('$characterCount', AppConstants.activeModBorderColor),
-        const Spacer(),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: profiles == null
+                ? null
+                : ProfileMenuButton(
+                    profiles: profiles,
+                    onChoice: _onProfileChoice,
+                  ),
+          ),
+        ),
+        const SizedBox(width: 12),
         _buildAddModsButton(),
         const SizedBox(width: 12),
         // Disable all mods toggle
@@ -2663,7 +2871,38 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     PointerDeviceKind.stylus,
   };
 
+  bool get _realSizeTiles => _cachedConfigService?.realSizeTiles ?? false;
+
+  Future<void> _measureCovers(List<ModInfo> mods) async {
+    final changed = await _coverRatios.measure([
+      for (final mod in mods) ?mod.imagePath,
+    ]);
+    if (changed && mounted) setState(() {});
+  }
+
+  SliverGridDelegate _modGridDelegate(double maxWidth, List<ModInfo> mods) {
+    if (_realSizeTiles) {
+      return CoverGridDelegate(
+        columns: _modGridColumns,
+        spacing: _modGridSpacing,
+        footerHeight: ModCardWidget.footerHeight,
+        coverRatios: [
+          for (final mod in mods) _coverRatios.of(mod.imagePath),
+          CoverRatios.fallback, // the card that adds mods
+        ],
+      );
+    }
+    return SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: _modGridColumns,
+      mainAxisExtent:
+          _gridCardWidth(maxWidth) * 9 / 16 + ModCardWidget.footerHeight,
+      crossAxisSpacing: _modGridSpacing,
+      mainAxisSpacing: _modGridSpacing,
+    );
+  }
+
   Widget _buildModGrid(BuildContext context, List<ModInfo> currentSkins) {
+    if (_realSizeTiles) unawaited(_measureCovers(currentSkins));
     return AnimationLimiter(
       child: ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(
@@ -2672,18 +2911,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final cardWidth = _gridCardWidth(constraints.maxWidth);
             return GridView.builder(
               controller: _modsScrollController,
               padding: EdgeInsets.symmetric(
                 horizontal: AppConstants.smallPadding,
               ),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: _modGridColumns,
-                mainAxisExtent: cardWidth * 9 / 16 + ModCardWidget.footerHeight,
-                crossAxisSpacing: _modGridSpacing,
-                mainAxisSpacing: _modGridSpacing,
-              ),
+              gridDelegate: _modGridDelegate(constraints.maxWidth, currentSkins),
               itemCount: currentSkins.length + 1,
               itemBuilder: (context, index) => index == currentSkins.length
                   ? _staggeredGridItem(
@@ -2863,6 +3096,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
   Widget _buildModCard(ModInfo mod) {
     final isDarkMode = ref.watch(isDarkModeProvider);
+    final coverRatio = _realSizeTiles
+        ? _coverRatios.of(mod.imagePath)
+        : CoverRatios.fallback;
 
     return LongPressDraggable<ModInfo>(
       data: mod,
@@ -2877,6 +3113,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           modCharacterTags: modCharacterTags,
           getCharacterName: _getCharacterName,
           onFavoriteToggle: () {},
+          coverRatio: coverRatio,
         ),
       ),
       child: Tooltip(
@@ -2892,6 +3129,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
             modCharacterTags: modCharacterTags,
             getCharacterName: _getCharacterName,
             onFavoriteToggle: () => _toggleFavorite(mod),
+            coverRatio: coverRatio,
           ),
         ),
       ),

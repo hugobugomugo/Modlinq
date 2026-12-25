@@ -39,8 +39,13 @@ class WuwaModule extends GameModule {
       const ['save_mods_path_ww', 'active_mods_ww', 'hidden_mods_ww', 'persist_mod_settings_ww'];
 
   @override
-  List<String> get libraryKeys =>
-      const ['mods_path_ww', 'mod_character_tags_ww', 'favorite_mods_ww', 'marketplace_installed_ww'];
+  List<String> get libraryKeys => const [
+    'mods_path_ww',
+    'mod_character_tags_ww',
+    'favorite_mods_ww',
+    'marketplace_installed_ww',
+    'mod_profiles_ww',
+  ];
 
   @override
   String? gameFolder(ConfigService config) {

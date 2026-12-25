@@ -160,7 +160,8 @@ class ModManagerService {
     }
   }
 
-  Future<bool> activateMod(String modName) async {
+  /// [reload] false leaves out the F10 key, for callers that switch many mods.
+  Future<bool> activateMod(String modName, {bool reload = true}) async {
     try {
       final (valid, _) = await validatePaths();
       if (!valid) return false;
@@ -191,7 +192,8 @@ class ModManagerService {
       }
 
       // F10 reload only reaches 3DMigoto in ZZZ.
-      if (_container.read(autoF10ReloadProvider) &&
+      if (reload &&
+          _container.read(autoF10ReloadProvider) &&
           _container.read(selectedGameProvider) == GameType.zzz) {
         await _platformService.sendF10ToGame();
       }
@@ -280,7 +282,7 @@ class ModManagerService {
     }
   }
 
-  Future<bool> deactivateMod(String modName) async {
+  Future<bool> deactivateMod(String modName, {bool reload = true}) async {
     try {
       if (saveModsPath == null) return false;
 
@@ -303,7 +305,8 @@ class ModManagerService {
       }
 
       // F10 reload only reaches 3DMigoto in ZZZ.
-      if (_container.read(autoF10ReloadProvider) &&
+      if (reload &&
+          _container.read(autoF10ReloadProvider) &&
           _container.read(selectedGameProvider) == GameType.zzz) {
         await _platformService.sendF10ToGame();
       }

@@ -154,6 +154,23 @@
       "tooltip": "Add mods from a folder or archive",
       "folder": "Choose folder",
       "archive": "Choose archive"
+    },
+    "profiles": {
+      "tooltip": "Mod profiles. Mods you switch on are saved in the profile.",
+      "create": "New profile",
+      "create_hint": "Starts with every mod off. \"{name}\" keeps the current selection.",
+      "create_button": "Create",
+      "name": "Name",
+      "delete": "Delete \"{name}\"",
+      "delete_text": "Modlinq switches to \"{next}\". No mod is deleted.",
+      "delete_button": "Delete",
+      "switching": "Switching to \"{name}\"",
+      "switched": "Profile \"{name}\" is on",
+      "press_f10": "Press F10 in the game to reload",
+      "failed": "Could not switch: {mods}",
+      "missing": "No longer in the library: {mods}",
+      "unfinished": "The switch to \"{name}\" was cut off. Pick the profile again.",
+      "not_saved": "The profile could not be saved"
     }
   },
   "clipboard": {
@@ -205,7 +222,9 @@
       "symlinks": "This app uses symbolic links to safely manage mods without copying files."
     },
     "appearance": {
-      "dark_mode": "Dark mode"
+      "dark_mode": "Dark mode",
+      "real_size_tiles": "Show mod thumbnails uncropped",
+      "real_size_tiles_note": "Each mod tile takes the proportions of its thumbnail instead of cropping it to 16:9."
     },
     "auto_tag": {
       "title": "Automatic tagging",

@@ -371,18 +371,10 @@ class _MainScreenState extends ConsumerState<MainScreen>
     super.dispose();
   }
 
+  /// The window is already going away when this arrives, so closing it again
+  /// would touch a dead window and crash on the way out.
   @override
-  void onWindowClose() async {
-    await windowManager.destroy();
-    exit(0);
-  }
-
-  @override
-  void onWindowEvent(String eventName) {
-    if (eventName == 'close') {
-      onWindowClose();
-    }
-  }
+  void onWindowClose() => exit(0);
 
   @override
   Widget build(BuildContext context) {

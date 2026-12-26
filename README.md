@@ -2,8 +2,8 @@
 
 # Modlinq
 
-**One mod manager for Zenless Zone Zero, Wuthering Waves and Neverness to Everness.**
-**Symlink-based, so nothing is copied and your originals are never touched.**
+**One mod manager for Zenless Zone Zero, Wuthering Waves, Neverness to Everness, Deadlock, Silver Palace and Arknights: Endfield.**
+**Your imported originals are never touched.**
 
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/6qhjDDkANC)
 [![Download](https://img.shields.io/github/v/release/hugobugomugo/Modlinq?style=for-the-badge&label=Download&color=0EA5E9)](https://github.com/hugobugomugo/Modlinq/releases/latest)
@@ -22,15 +22,27 @@
 
 | Game | Loader | Install detection |
 |------|--------|-------------------|
-| Zenless Zone Zero | 3DMigoto / XXMI | manual path |
-| Wuthering Waves | 3DMigoto / XXMI | manual path |
+| Zenless Zone Zero | 3DMigoto / XXMI | mods folder found automatically, or manual path |
+| Wuthering Waves | 3DMigoto / XXMI | mods folder found automatically, or manual path |
+| Arknights: Endfield | 3DMigoto / XXMI (EFMI) | mods folder found automatically, or manual path |
 | Neverness to Everness | native | automatic (Steam, Wine and Proton prefixes) |
+| Deadlock | native | automatic, or manual path |
+| Silver Palace | none | automatic, or manual path |
+
+Silver Palace ignores pak mods since game patch 1.0.1.9 (December 2026). Modlinq still manages the files, but the game does not load them.
+
+## Platforms
+
+| Platform | Status |
+|----------|--------|
+| Linux | tested |
+| Windows | builds, untested and unverified |
 
 ## Screenshots
 
 ![Mod grid with character filter](docs/screenshots/mods-grid.png)
 
-Mods grouped by character, enabled and disabled with a click. The sidebar switches between ZZZ, WW and NTE; each game keeps its own roster, paths and settings.
+Mods grouped by character, enabled and disabled with a click. The rail on the left switches games; each game keeps its own roster, paths and settings.
 
 ## Community
 
@@ -38,7 +50,9 @@ Questions, mod help, bug reports and release pings: [discord.gg/6qhjDDkANC](http
 
 ## Features
 
-- Enable and disable mods by symlink, instantly, without moving files
+- Enable and disable mods with a click: symlinks for 3DMigoto games, copies into the game folder for the others
+- Profiles: save which mods are on and switch between sets
+- Marketplace: search and install mods from GameBanana
 - Per-game character rosters with automatic tagging from folder names
 - `Misc` bucket for manual grouping and `Unknown` bucket for unmatched mods
 - Import by drag and drop, path paste (Ctrl+V), file picker, or `.zip` / `.rar` / `.7z` archive
@@ -86,7 +100,7 @@ flutter test
 | Linux | `~/.local/share/modlinq/` |
 | Windows | `%APPDATA%\modlinq\` |
 
-Holds `config.json`, cached mod images, and the NTE mod library.
+Holds `config.json`, cached mod images, game packs and the mod libraries.
 
 ## Credits
 

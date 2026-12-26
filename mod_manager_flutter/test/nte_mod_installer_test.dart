@@ -202,6 +202,17 @@ void main() {
       expect(installer.isEnabled(mod), isFalse);
     });
 
+    test('a broken old copy does not hide a complete one in a category', () {
+      final mod = addLibraryMod('Skin', ['sub/skin.pak']).copyWith(category: 'misc');
+      _writeFile(p.join(installer.pakTarget, 'Skin', r'sub\skin.pak'));
+      expect(installer.isEnabled(mod), isFalse);
+
+      installer.enable(mod);
+
+      expect(installer.isEnabled(mod), isTrue);
+      expect(installer.apply([mod], {'Skin'}).applied, isEmpty);
+    });
+
     test('enable refuses a mod with no installable files', () {
       final mod = addLibraryMod('Readme', ['notes.txt']);
       expect(() => installer.enable(mod), throwsStateError);

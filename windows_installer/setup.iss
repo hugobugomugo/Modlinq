@@ -112,6 +112,7 @@ begin
   GamesPage.Add('Neverness to Everness');
   GamesPage.Add('Deadlock');
   GamesPage.Add('Silver Palace');
+  GamesPage.Add('Arknights: Endfield');
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -130,6 +131,7 @@ begin
     2: Result := 'nte';
     3: Result := 'deadlock';
     4: Result := 'sp';
+    5: Result := 'endfield';
   else
     Result := '';
   end;
@@ -142,7 +144,7 @@ var
   Keys: String;
 begin
   Keys := '';
-  for I := 0 to 4 do
+  for I := 0 to 5 do
     if GamesPage.Values[I] then
       Keys := Keys + GameKey(I) + #13#10;
   if (Keys <> '') and not SaveStringToFile(ExpandConstant('{app}\selected-games.txt'), Keys, False) then

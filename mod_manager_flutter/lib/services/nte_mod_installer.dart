@@ -90,25 +90,27 @@ class NteModInstaller {
     if (!mod.isInstallable) return false;
 
     if (mod.isPak) {
-      final installedDir = _findInstalledPakDir(mod.name);
-      if (installedDir == null) return false;
-
-      final allPresent = mod.files.every((file) {
-        final relative = p.relative(file, from: mod.dirPath);
-        return File(p.join(installedDir, relative)).existsSync();
-      });
-      if (!allPresent) return false;
+      // Every place counts, not only the first: a broken leftover at the root
+      // would otherwise hide a complete copy in a category, and the mod would
+      // be copied again on every load.
+      final complete = _pakPlaces(mod.name).any((dir) => _hasAllFiles(mod, dir));
+      if (!complete) return false;
     }
 
-    if (mod.isAsi) {
-      final allPresent = mod.files.every((file) {
-        final relative = p.relative(file, from: mod.dirPath);
-        return File(p.join(asiTarget, relative)).existsSync();
-      });
-      if (!allPresent) return false;
-    }
+    if (mod.isAsi && !_hasAllFiles(mod, asiTarget)) return false;
 
     return true;
+  }
+
+  /// Whether every file of [mod] is below [dir].
+  bool _hasAllFiles(NteMod mod, String dir) {
+    if (dir.isEmpty) throw ArgumentError.value(dir, 'dir', 'must not be empty');
+    if (mod.files.isEmpty) return false;
+
+    return mod.files.every((file) {
+      final relative = p.relative(file, from: mod.dirPath);
+      return File(p.join(dir, relative)).existsSync();
+    });
   }
 
   /// The category a mod is currently installed under, if any.
@@ -158,15 +160,22 @@ class NteModInstaller {
   /// Looks for an installed mod folder at the root of `~mods` and one level
   /// down, which is where category subfolders put it.
   String? _findInstalledPakDir(String modName) {
-    final atRoot = p.join(pakTarget, modName);
-    if (Directory(atRoot).existsSync()) return atRoot;
-
-    for (final category in _categoryDirs()) {
-      final inCategory = p.join(category, modName);
-      if (Directory(inCategory).existsSync()) return inCategory;
+    for (final dir in _pakPlaces(modName)) {
+      if (Directory(dir).existsSync()) return dir;
     }
 
     return null;
+  }
+
+  /// Every folder [modName] may be installed in: the root of `~mods` first,
+  /// then each category.
+  List<String> _pakPlaces(String modName) {
+    if (modName.isEmpty) throw ArgumentError.value(modName, 'modName');
+
+    return [
+      p.join(pakTarget, modName),
+      for (final category in _categoryDirs()) p.join(category, modName),
+    ];
   }
 
   /// Removes [mod]'s copies at the root of `~mods` and in every category.
@@ -174,13 +183,7 @@ class NteModInstaller {
   /// Only the mod's own files go, never whole folders: users hand-install
   /// into `~mods` too, and a folder of theirs may share the mod's name.
   void _removePakMod(NteMod mod) {
-    if (mod.name.isEmpty) throw ArgumentError.value(mod.name, 'mod.name');
-
-    final places = [
-      p.join(pakTarget, mod.name),
-      for (final category in _categoryDirs()) p.join(category, mod.name),
-    ];
-    for (final installedDir in places) {
+    for (final installedDir in _pakPlaces(mod.name)) {
       if (!p.isWithin(pakTarget, installedDir)) {
         throw StateError('$installedDir is outside $pakTarget');
       }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 
@@ -40,15 +41,23 @@ class GameProcessWatch {
   Future<bool> isRunning(String exe) async {
     if (!_supported || exe.isEmpty) return false;
 
-    final procRoot = _procRoot;
-    if (procRoot != null) return _scanProc(procRoot, exe);
-
     try {
+      final procRoot = _procRoot;
+      if (procRoot != null) return await _scanInBackground(procRoot, exe);
+
       final result = await _list(exe);
       return result.stdout.toString().toLowerCase().contains(exe.toLowerCase());
     } catch (_) {
       return false;
     }
+  }
+
+  /// The scan reads one small file per process. On the UI isolate each read
+  /// waits its turn between frames, which added up to three seconds.
+  static Future<bool> _scanInBackground(String procRoot, String exe) {
+    if (procRoot.isEmpty) throw ArgumentError.value(procRoot, 'procRoot');
+    if (exe.isEmpty) throw ArgumentError.value(exe, 'exe');
+    return Isolate.run(() => _scanProc(procRoot, exe));
   }
 
   /// Looks for a pid whose argv[0] ends in [exe]. Entries that vanish or

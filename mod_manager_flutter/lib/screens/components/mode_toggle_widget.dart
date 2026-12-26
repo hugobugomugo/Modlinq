@@ -232,6 +232,9 @@ class _ModeToggleContent extends ConsumerWidget {
     required AnimationController animationController,
   }) {
     return GestureDetector(
+      // The button has no fill of its own, so without this only the letters
+      // of the label take clicks.
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
         width: 74,

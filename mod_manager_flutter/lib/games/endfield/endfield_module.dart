@@ -24,6 +24,9 @@ class EndfieldModule extends GameModule {
   String get displayName => 'Arknights: Endfield';
 
   @override
+  String get sidebarName => 'Endfield';
+
+  @override
   int get marketplaceGameId => 21842;
 
   @override

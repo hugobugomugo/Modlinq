@@ -127,38 +127,149 @@ class HudChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = HudColors.of(context);
-    return Semantics(
-      selected: selected,
-      child: OutlinedButton(
-        style: hudButtonStyle(
-          colors,
-          fill: selected ? colors.accent : colors.control,
-          hoverFill: selected ? colors.accent : colors.faint,
-          ink: selected ? colors.onAccent : colors.muted,
-          hoverInk: selected ? colors.onAccent : colors.text,
-          edge: selected ? colors.accentEdge : colors.line,
-          focusEdge: selected ? colors.strong : colors.accent,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
-          minimumSize: const Size(0, 30),
-          textStyle: HudText.note,
-        ),
-        onPressed: onPressed,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label),
-            if (count != null) ...[
-              const SizedBox(width: 6),
-              Text(
-                '$count',
-                style: HudText.mono.copyWith(fontWeight: FontWeight.w500),
-              ),
+    return MergeSemantics(
+      child: Semantics(
+        selected: selected,
+        child: OutlinedButton(
+          style: hudButtonStyle(
+            colors,
+            fill: selected ? colors.accent : colors.control,
+            hoverFill: selected ? colors.accent : colors.faint,
+            ink: selected ? colors.onAccent : colors.muted,
+            hoverInk: selected ? colors.onAccent : colors.text,
+            edge: selected ? colors.accentEdge : colors.line,
+            focusEdge: selected ? colors.strong : colors.accent,
+            padding: const EdgeInsets.symmetric(horizontal: 11),
+            minimumSize: const Size(0, 30),
+            textStyle: HudText.note,
+          ),
+          onPressed: onPressed,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label),
+              if (count != null) ...[
+                const SizedBox(width: 6),
+                Text(
+                  '$count',
+                  style: HudText.mono.copyWith(fontWeight: FontWeight.w500),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// One line of a navigation column: a game, or a page.
+class HudNavEntry extends StatelessWidget {
+  final String label;
+
+  /// Game code or icon in front of the label.
+  final Widget? code;
+
+  /// Small state at the end of the line, such as the percent of a download.
+  final Widget? state;
+
+  /// More than the label says, shown on hover.
+  final String? tooltip;
+  final bool selected;
+
+  /// Greyed, for something that is not ready.
+  final bool dimmed;
+
+  /// Leaves only [code] and moves the label into the tooltip.
+  final bool compact;
+  final VoidCallback onPressed;
+
+  const HudNavEntry({
+    super.key,
+    required this.label,
+    this.code,
+    this.state,
+    this.tooltip,
+    this.selected = false,
+    this.dimmed = false,
+    this.compact = false,
+    required this.onPressed,
+  });
+
+  static const double _codeWidth = 26;
+
+  @override
+  Widget build(BuildContext context) {
+    if (label.isEmpty) throw StateError('a navigation entry needs a label');
+    if (compact && code == null) throw StateError('$label has no short form');
+    final colors = HudColors.of(context);
+    final ink = dimmed ? colors.muted : colors.soft;
+    final entry = MergeSemantics(
+      child: Semantics(
+        selected: selected,
+        label: compact ? label : null,
+        child: OutlinedButton(
+          style: hudButtonStyle(
+            colors,
+            fill: selected ? colors.raised : Colors.transparent,
+            hoverFill: colors.raised,
+            ink: selected ? colors.strong : ink,
+            hoverInk: colors.strong,
+            edge: selected ? colors.accent : Colors.transparent,
+            focusEdge: selected ? colors.strong : colors.accent,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            textStyle: HudText.body,
+          ),
+          onPressed: onPressed,
+          child: compact ? code : _line(colors),
+        ),
+      ),
+    );
+    final hint = tooltip ?? (compact ? label : null);
+    return hint == null ? entry : Tooltip(message: hint, child: entry);
+  }
+
+  Widget _line(HudColors colors) => Row(
+    children: [
+      if (code != null) ...[
+        SizedBox(
+          width: _codeWidth,
+          child: Align(alignment: Alignment.centerLeft, child: code),
+        ),
+        const SizedBox(width: 8),
+      ],
+      Expanded(
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      if (state != null)
+        Padding(
+          padding: const EdgeInsets.only(left: 6),
+          child: DefaultTextStyle(
+            style: HudText.meta.copyWith(color: colors.muted),
+            child: state!,
+          ),
+        ),
+    ],
+  );
+}
+
+/// Stands in for a page whose content is still being read.
+class HudLoading extends StatelessWidget {
+  final String label;
+
+  const HudLoading(this.label, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        HudLabel(label),
+        const SizedBox(height: 10),
+        const SizedBox(width: 160, child: LinearProgressIndicator()),
+      ],
+    ),
+  );
 }
 
 enum HudTone { plain, accent, warning }
@@ -470,6 +581,15 @@ class _HudSearchFieldState extends State<HudSearchField> {
     );
   }
 }
+
+/// One line of a menu, as high as a button.
+PopupMenuItem<T> hudMenuItem<T>(T value, String text, {bool enabled = true}) =>
+    PopupMenuItem<T>(
+      value: value,
+      enabled: enabled,
+      height: hudControlHeight,
+      child: Text(text),
+    );
 
 /// A short message at the bottom of the window.
 SnackBar hudSnackBar(BuildContext context, String text, {bool failed = false}) {

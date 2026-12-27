@@ -22,6 +22,9 @@ class ZzzModule extends GameModule {
   String get displayName => 'Zenless Zone Zero';
 
   @override
+  String get sidebarName => 'Zenless';
+
+  @override
   int get marketplaceGameId => 19567;
 
   @override

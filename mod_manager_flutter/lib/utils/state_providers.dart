@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import '../games/game_icon_store.dart';
 import '../models/character_info.dart';
 import '../models/game_type.dart';
 import '../services/api_service.dart';
@@ -11,6 +13,7 @@ import '../services/marketplace_installer.dart';
 import '../services/marketplace_queue.dart';
 import '../services/marketplace_queue_store.dart';
 import '../services/update_service.dart';
+import 'path_helper.dart';
 
 export '../models/game_type.dart';
 
@@ -22,6 +25,11 @@ final modManagerServiceProvider = FutureProvider<ModManagerService>((ref) async 
 /// The config store settings widgets read and write. Tests override it with
 /// one on a temp folder, so a widget test never touches the real profile.
 final configServiceProvider = FutureProvider<ConfigService>((ref) => ApiService.getConfigService());
+
+/// The icons the user set for games. Tests override it with a temp folder too.
+final gameIconStoreProvider = Provider<GameIconStore>(
+  (ref) => GameIconStore(p.join(PathHelper.getAppDataPath(), 'game_icons')),
+);
 
 /// The General "persist settings across skin swaps" switch, shared so a
 /// change there reaches every game page that is already open.

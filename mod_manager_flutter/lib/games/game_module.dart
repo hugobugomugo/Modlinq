@@ -73,6 +73,9 @@ abstract class GameModule {
   /// Full game name, used in headers and tooltips.
   String get displayName;
 
+  /// Name in the sidebar, short enough for one line beside the short label.
+  String get sidebarName => displayName;
+
   /// GameBanana hub id, which drives the marketplace for this game.
   int get marketplaceGameId;
 

@@ -1,14 +1,19 @@
 {
   "app": {
-    "title": "Modlinq",
-    "brand_subtitle": "Modlinq"
+    "title": "Modlinq"
   },
   "navigation": {
     "mods": "Mods",
     "marketplace": "Marketplace",
     "settings": "Settings",
     "expand": "Expand",
-    "collapse": "Collapse"
+    "collapse": "Collapse",
+    "games": "Games",
+    "favorites": "Favorites",
+    "view": "View",
+    "add_game": "Add game",
+    "game_broken": "{game}: files are missing or damaged, repair them under Games",
+    "update": "Update to {version}"
   },
   "marketplace": {
     "back": "Back",

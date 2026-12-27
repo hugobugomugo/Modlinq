@@ -78,7 +78,10 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('github.com/Daturaxoxo/Aurora'), findsOneWidget);
-    expect(find.text('WINEDLLOVERRIDES="dbghelp=n,b" %command%'), findsOneWidget);
+    expect(
+      find.text('WINEDLLOVERRIDES="qnetworklistmanager=d;dbghelp=n,b" %command%'),
+      findsOneWidget,
+    );
     expect(find.byTooltip('Copy launch option'), findsOneWidget);
     expect(find.textContaining('Never loaded yet.'), findsOneWidget);
   }, skip: !Platform.isLinux);

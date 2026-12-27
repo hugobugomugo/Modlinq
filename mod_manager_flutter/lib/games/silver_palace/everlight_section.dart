@@ -14,7 +14,10 @@ import 'everlight_pins.dart';
 import 'silver_palace_detection.dart';
 import 'silver_palace_module.dart';
 
-const String _launchOption = 'WINEDLLOVERRIDES="dbghelp=n,b" %command%';
+/// `qnetworklistmanager=d` keeps the game's own launcher from crashing under
+/// Proton, `dbghelp=n,b` lets the Everlight wrapper load.
+const String _launchOption =
+    'WINEDLLOVERRIDES="qnetworklistmanager=d;dbghelp=n,b" %command%';
 const String _creditUrl = 'https://github.com/Daturaxoxo/Aurora';
 const String _confirmBody =
     'Everlight injects code into Silver Palace. AntiCheatExpert can detect it and ban your account.';
@@ -230,7 +233,7 @@ class _EverlightSectionState extends ConsumerState<EverlightSection> {
           ],
         ),
         const SettingNote(
-          "If Everlight never loads, paste this into the game's launch options in Steam (Properties, General, Launch options).",
+          "Under Proton, Everlight needs this in the game's launch options in Steam (Properties, General, Launch options). If options are already there, keep them and only add ;dbghelp=n,b to the value of WINEDLLOVERRIDES.",
         ),
       ],
     );

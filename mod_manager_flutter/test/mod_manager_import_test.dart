@@ -124,6 +124,21 @@ void main() {
     });
   });
 
+  test('a mod that cannot be copied whole leaves nothing behind', () async {
+    final broken = p.join(tmp.path, 'download', 'Broken');
+    writeFile(p.join(broken, 'mod.ini'), 'ini');
+    writeFile(p.join(broken, 'locked', 'body.dds'), 'dds');
+    final good = p.join(tmp.path, 'download', 'Good');
+    writeFile(p.join(good, 'mod.ini'), 'ini');
+    final locked = p.join(broken, 'locked', 'body.dds');
+    expect(Process.runSync('chmod', ['000', locked]).exitCode, 0);
+
+    final (imported, _) = await manager.importMods([broken, good]);
+
+    expect(imported, ['Good']);
+    expect(Directory(p.join(modsPath, 'Broken')).existsSync(), isFalse);
+  }, skip: Platform.isWindows);
+
   test('a folder holding the mods folder is not copied into itself', () async {
     writeFile(p.join(modsPath, 'Existing', 'mod.ini'), 'ini');
 

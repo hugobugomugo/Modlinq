@@ -17,12 +17,17 @@ class PackCancel {
   bool _cancelled = false;
   bool _told = false;
   SendPort? _control;
+  final Completer<void> _done = Completer<void>();
 
   bool get isCancelled => _cancelled;
+
+  /// Completes on [cancel], for work that has no isolate to tell.
+  Future<void> get done => _done.future;
 
   void cancel() {
     if (_cancelled) return;
     _cancelled = true;
+    _done.complete();
     final control = _control;
     if (control == null) return;
     control.send(true);

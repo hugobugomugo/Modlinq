@@ -109,6 +109,24 @@ void main() {
       expect(store.read(), isEmpty);
     });
 
+    test('a job taken out of the queue is not offered again', () async {
+      final store = await storeWith();
+      final queue = MarketplaceQueue(
+        worker: (job, onProgress) => Completer<String>().future,
+      );
+      queue.restore([for (var id = 1; id <= 5; id++) _job(id, 'Mod $id')]);
+      await Future<void>.delayed(Duration.zero);
+      final before = MarketplaceQueueStore.signatureOf(queue.pending);
+
+      // One running, one waiting.
+      expect(queue.remove(1, 'deadlock'), isTrue);
+      expect(queue.remove(5, 'deadlock'), isTrue);
+
+      expect(MarketplaceQueueStore.signatureOf(queue.pending), isNot(before));
+      await store.write(queue.pending);
+      expect(store.read().map((job) => job.mod.id), [2, 3, 4]);
+    });
+
     test('the signature follows which jobs are outstanding', () {
       final jobs = [_job(1, 'One'), _job(2, 'Two', gameKey: 'zzz')];
 

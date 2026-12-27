@@ -557,7 +557,14 @@ class ModManagerService {
 
         if (await targetDir.exists()) continue;
 
-        await _copyDirectory(sourceDir, targetDir);
+        try {
+          await _copyDirectory(sourceDir, targetDir);
+        } catch (e) {
+          AppLog.error('ModManagerService: could not import $modName: $e');
+          // Half a mod must not stay behind and pass for an installed one.
+          if (await targetDir.exists()) await targetDir.delete(recursive: true);
+          continue;
+        }
         importedMods.add(modName);
 
         final detectedChar = await _detectCharacterFromName(modName);

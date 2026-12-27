@@ -10,11 +10,13 @@ import '../games/game_registry.dart';
 import '../games/silver_palace/silver_palace_manager.dart';
 import '../models/game_type.dart';
 import '../models/nte_mod.dart';
+import '../packs/pack_installer.dart';
 import '../utils/game_roster.dart';
 import '../utils/mod_name.dart';
 import '../utils/path_helper.dart';
 import 'api_service.dart';
 import 'app_log.dart';
+import 'archive_formats.dart';
 import 'archive_service.dart';
 import 'broken_mods.dart';
 import 'config_service.dart';
@@ -22,6 +24,7 @@ import 'file_download.dart';
 import 'gamebanana_client.dart';
 import 'marketplace_queue.dart';
 import 'serial_section.dart';
+import 'nte_mod_library.dart';
 import 'nte_mod_manager.dart';
 import 'nte_mods_adapter.dart';
 
@@ -32,15 +35,21 @@ import 'nte_mods_adapter.dart';
 /// the download. Everything the install needs is decided before it starts.
 class MarketplaceInstaller {
   final http.Client _client;
+  final ConfigService? _config;
 
   /// Downloads run side by side, the unpack into the library does not: two
   /// imports at once could pick the same folder name and both write config.
   final SerialSection _unpack = SerialSection();
 
-  MarketplaceInstaller({http.Client? client})
-    : _client = client ?? http.Client();
+  /// [config] stands in for the app's own settings in tests.
+  MarketplaceInstaller({http.Client? client, ConfigService? config})
+    : _client = client ?? http.Client(),
+      _config = config;
 
   /// Runs [job] and returns the name the mod ended up with in the library.
+  ///
+  /// The job's cancel stops it with a [StateError] at any point before the
+  /// library is touched.
   Future<String> install(
     MarketplaceJob job,
     void Function(double progress) onProgress,
@@ -52,7 +61,7 @@ class MarketplaceInstaller {
     // and an update run used to leave every archive behind in it.
     final temp = await Directory.systemTemp.createTemp('modlinq-marketplace');
     try {
-      final archive = await _download(job.file, temp, onProgress);
+      final archive = await _download(job.file, temp, onProgress, job.cancel);
       await _unpack.enter();
       try {
         return await _importDownloaded(job, archive, started);
@@ -74,25 +83,15 @@ class MarketplaceInstaller {
     }
     if (job.gameKey.isEmpty) throw ArgumentError.value(job.gameKey, 'gameKey');
 
-    final config = await ApiService.getConfigService();
+    final config = _config ?? await ApiService.getConfigService();
     final game = GameTypeX.fromKey(job.gameKey);
 
     final replaces = job.replaces;
-    final installedName = replaces == null
-        ? await _importArchive(
-            archive,
-            game,
-            config,
-            ModName.sanitize(job.mod.name),
-          )
-        : !game.usesPakMods
-        ? await _replaceXxmi(archive, game, config, replaces)
-        : await replaceInLibrary(
-            _fileManagerFor(game, config) ??
-                (throw StateError('Set the game folder in settings first')),
-            archive.path,
-            replaces,
-          );
+    final installedName = game.usesPakMods
+        ? await _installPak(job, archive, game, config)
+        : replaces == null
+        ? await _importXxmi(job, archive, game, config)
+        : await _replaceXxmi(archive, game, config, replaces, job.cancel);
 
     await config.setMarketplaceInstalled(
       job.gameKey,
@@ -122,14 +121,19 @@ class MarketplaceInstaller {
     GameBananaFile file,
     Directory dir,
     void Function(double) onProgress,
+    MarketplaceCancel? cancel,
   ) async {
     // The name comes from GameBanana; it must not climb out of the folder.
     final path = p.join(dir.path, p.basename(file.name));
-    final progress = ReceivePort();
-    progress.listen((value) => onProgress(value as double));
+    final fromIsolate = ReceivePort();
+    fromIsolate.listen((message) {
+      if (message is SendPort) cancel?.bindIsolate(message);
+      if (message is double) onProgress(message);
+    });
 
     try {
-      final digest = await _fetch(file.downloadUrl, path, progress.sendPort);
+      final digest = await _fetch(file.downloadUrl, path, fromIsolate.sendPort);
+      _stopIfCancelled(cancel);
 
       final expected = file.md5;
       if (expected != null &&
@@ -138,36 +142,118 @@ class MarketplaceInstaller {
         throw StateError('Checksum mismatch, install aborted');
       }
     } finally {
-      progress.close();
+      cancel?.unbindIsolate();
+      fromIsolate.close();
     }
 
     return File(path);
   }
 
+  static void _stopIfCancelled(MarketplaceCancel? cancel) {
+    if (cancel?.isCancelled ?? false) throw StateError('Install cancelled');
+  }
+
   /// Downloads and hashes in a fresh isolate. Static and fed only strings and
   /// a port, so the closure cannot drag anything unsendable along.
-  static Future<String> _fetch(String url, String path, SendPort port) =>
+  static Future<String> _fetch(String url, String path, SendPort toMain) =>
       Isolate.run(() async {
-        // One message per whole percent: a covered window reads them about
-        // once a second, and the result queues behind them.
-        var percent = -1;
-        await downloadFile(url, path, (value) {
-          final now = (value * 100).floor();
-          if (now == percent) return;
-          percent = now;
-          port.send(value);
-        });
-        return '${await md5.bind(File(path).openRead()).first}';
+        final abort = DownloadAbort(toMain);
+        try {
+          // One message per whole percent: a covered window reads them about
+          // once a second, and the result queues behind them.
+          var percent = -1;
+          await downloadFile(url, path, abort: abort.done, (value) {
+            final now = (value * 100).floor();
+            if (now == percent) return;
+            percent = now;
+            toMain.send(value);
+          });
+          return '${await md5.bind(File(path).openRead()).first}';
+        } finally {
+          abort.close();
+        }
       });
 
-  /// Puts a newer download of an installed mod in place of the old files.
+  /// Unpacks [archive] next to itself, where a cancel can still stop it, and
+  /// returns the mod folders it held.
+  static Future<List<String>> _unpackFolders(
+    File archive,
+    MarketplaceCancel? cancel,
+  ) async {
+    if (!archive.existsSync()) throw StateError('download is gone');
+    final extraction = await ArchiveService.extractArchive(
+      archiveFile: archive,
+      destinationDir: Directory(p.join(archive.parent.path, 'unpacked'))
+        ..createSync(),
+      cancel: cancel,
+    );
+    _stopIfCancelled(cancel);
+    if (!extraction.success) {
+      throw StateError(extraction.error ?? 'Archive format not supported');
+    }
+    final folders = extraction.extractedFolders ?? const [];
+    if (folders.isEmpty) throw StateError('The archive held no mod folder');
+    return folders;
+  }
+
+  /// Installs a pak mod, fresh or in place of the one the job replaces.
+  static Future<String> _installPak(
+    MarketplaceJob job,
+    File archive,
+    GameType game,
+    ConfigService config,
+  ) async {
+    if (!game.usesPakMods) throw ArgumentError.value(game, 'game');
+    final manager = _fileManagerFor(game, config);
+    if (manager == null) {
+      throw StateError('Set the game folder in settings first');
+    }
+
+    // Unpacked here and not by the library, which could not be stopped.
+    final unpacked = Directory(p.join(archive.parent.path, 'unpacked'))
+      ..createSync();
+    final error = await ArchiveService.unpackInto(
+      archiveFile: archive,
+      destination: unpacked,
+      cancel: job.cancel,
+    );
+    _stopIfCancelled(job.cancel);
+    if (error != null) throw StateError(error);
+    final root = NteModLibrary.flattenedRoot(unpacked.path);
+
+    job.cancel?.seal();
+    final replaces = job.replaces;
+    if (replaces != null) return replaceInLibrary(manager, root, replaces);
+
+    // The marketplace title: without it the library shows whatever the
+    // uploader called the archive, rarely the name on the store page.
+    final title =
+        ModName.sanitize(job.mod.name) ??
+        ArchiveFormats.baseNameOf(archive.path);
+    final skipped = <String, String>{};
+    final imported = await manager.import(
+      [root],
+      skipped: skipped,
+      nameOverride: ModName.unique(
+        title,
+        manager.listMods().map((mod) => mod.name).toSet(),
+      ),
+    );
+    if (imported.isEmpty) {
+      throw StateError(skipped.values.firstOrNull ?? 'Nothing imported');
+    }
+    return imported.first.name;
+  }
+
+  /// Puts a newer download of an installed mod, a folder or an archive, in
+  /// place of the old files.
   ///
   /// The library name stays, and with it everything keyed by it: Deadlock's
   /// load-order slot, the category, the favourite. An enabled mod is copied
   /// into the game again.
   static Future<String> replaceInLibrary(
     FileModManager manager,
-    String archivePath,
+    String source,
     String name,
   ) async {
     final mods = manager.listMods();
@@ -178,7 +264,7 @@ class MarketplaceInstaller {
 
     final skipped = <String, String>{};
     final imported = await manager.import(
-      [archivePath],
+      [source],
       skipped: skipped,
       nameOverride: ModName.unique(
         '$name (update)',
@@ -221,6 +307,7 @@ class MarketplaceInstaller {
     GameType game,
     ConfigService config,
     String name,
+    MarketplaceCancel? cancel,
   ) async {
     if (game.usesPakMods) throw ArgumentError.value(game, 'game');
     checkTargetGame(game, config);
@@ -232,7 +319,8 @@ class MarketplaceInstaller {
       throw StateError('"$name" is no longer in the library');
     }
 
-    final folder = await _unpackForReplace(archive, name);
+    final folder = await _unpackForReplace(archive, name, cancel);
+    cancel?.seal();
     final modManager = await ApiService.getModManagerService();
     final staged = stageForLibrary(
       [folder],
@@ -262,20 +350,14 @@ class MarketplaceInstaller {
   /// Any further folder would land as a second copy of a sibling already in
   /// the library, so only the first is used, and only when it has an ini:
   /// without one the reinstall would leave the mod as broken as before.
-  static Future<String> _unpackForReplace(File archive, String name) async {
-    if (!archive.existsSync()) throw StateError('download is gone');
+  static Future<String> _unpackForReplace(
+    File archive,
+    String name,
+    MarketplaceCancel? cancel,
+  ) async {
     if (name.isEmpty) throw ArgumentError.value(name, 'name');
 
-    final extraction = await ArchiveService.extractArchive(
-      archiveFile: archive,
-      destinationDir: Directory(p.join(archive.parent.path, 'unpacked'))
-        ..createSync(),
-    );
-    if (!extraction.success) {
-      throw StateError(extraction.error ?? 'Archive format not supported');
-    }
-    final folders = extraction.extractedFolders ?? const [];
-    if (folders.isEmpty) throw StateError('The archive held no mod folder');
+    final folders = await _unpackFolders(archive, cancel);
     if (folders.length > 1) {
       AppLog.warn(
         'Reinstall of "$name" leaves out '
@@ -473,57 +555,22 @@ class MarketplaceInstaller {
     return updates;
   }
 
-  /// Routes the archive to whichever installer the game uses.
-  ///
-  /// [desiredName] is the marketplace title. Without it the library shows
-  /// whatever the uploader called the archive, which is rarely the name on the
-  /// store page.
-  Future<String> _importArchive(
+  /// Unpacks a 3DMigoto mod and hands its folders to the existing importer.
+  static Future<String> _importXxmi(
+    MarketplaceJob job,
     File archive,
     GameType game,
     ConfigService config,
-    String? desiredName,
   ) async {
-    if (game.usesPakMods) {
-      final manager = _fileManagerFor(game, config);
-      if (manager == null) {
-        throw StateError('Set the game folder in settings first');
-      }
-
-      final taken = manager.listMods().map((mod) => mod.name).toSet();
-      final skipped = <String, String>{};
-      final imported = await manager.import(
-        [archive.path],
-        skipped: skipped,
-        nameOverride: desiredName == null
-            ? null
-            : ModName.unique(desiredName, taken),
-      );
-
-      if (imported.isEmpty) {
-        throw StateError(skipped.values.firstOrNull ?? 'Nothing imported');
-      }
-
-      return imported.first.name;
-    }
-
-    // 3DMigoto games: unpack, then hand the folders to the existing importer.
-    final extraction = await ArchiveService.extractArchive(
-      archiveFile: archive,
-    );
-    if (!extraction.success) {
-      throw StateError(extraction.error ?? 'Archive format not supported');
-    }
-
-    final folders = extraction.extractedFolders ?? const [];
-    if (folders.isEmpty) throw StateError('The archive held no mod folder');
-
+    if (game.usesPakMods) throw ArgumentError.value(game, 'game');
+    final folders = await _unpackFolders(archive, job.cancel);
     final modManager = await ApiService.getModManagerService();
 
     // The library name *is* the folder name, so the staged folders are named
     // before the import copies them in. Renaming afterwards left the
     // uploader's folder name on the card whenever the rename failed - and the
     // card is where the user looks for the title they clicked on.
+    final desiredName = ModName.sanitize(job.mod.name);
     final staged = desiredName == null
         ? folders
         : stageForLibrary(
@@ -533,9 +580,12 @@ class MarketplaceInstaller {
           );
 
     checkTargetGame(game, config);
+    job.cancel?.seal();
     final (imported, _) = await modManager.importMods(staged);
 
-    if (imported.isEmpty) throw StateError('Mod was already there');
+    if (imported.isEmpty) {
+      throw StateError('Could not copy the mod into the library');
+    }
 
     return imported.first;
   }
@@ -653,7 +703,8 @@ class MarketplaceInstaller {
     if (url == null) return;
 
     try {
-      final response = await _client.get(Uri.parse(url));
+      // Nothing can cancel the job here, and the next one waits for it.
+      final response = await _client.get(Uri.parse(url)).timeout(stallTimeout);
       if (response.statusCode != 200) return;
 
       if (game.usesPakMods) {

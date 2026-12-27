@@ -169,7 +169,7 @@ class NteModLibrary {
       );
       if (error != null) throw StateError(error);
 
-      final contentRoot = _flattenedRoot(staging.path);
+      final contentRoot = flattenedRoot(staging.path);
       if (!hasInstallablePayload(contentRoot, extensions: payloadExtensions)) {
         return null;
       }
@@ -186,7 +186,7 @@ class NteModLibrary {
   /// Unwraps directories that contain nothing but a single subdirectory.
   ///
   /// Stops after [_maxWrapperDepth] levels; real archives nest a handful.
-  static String _flattenedRoot(String dirPath) {
+  static String flattenedRoot(String dirPath) {
     var current = dirPath;
 
     for (var i = 0; i < _maxWrapperDepth; i++) {
@@ -317,19 +317,27 @@ class NteModLibrary {
     return target;
   }
 
+  /// Copies [source] to [target], which must not exist yet: a copy that fails
+  /// halfway is removed again instead of showing up as a mod.
   static void _copyDirectory(Directory source, Directory target) {
-    target.createSync(recursive: true);
+    if (target.existsSync()) throw StateError('${target.path} is already there');
+    try {
+      target.createSync(recursive: true);
 
-    for (final entity in source.listSync(recursive: true)) {
-      final relative = p.relative(entity.path, from: source.path);
-      final destination = p.join(target.path, relative);
+      for (final entity in source.listSync(recursive: true)) {
+        final relative = p.relative(entity.path, from: source.path);
+        final destination = p.join(target.path, relative);
 
-      if (entity is Directory) {
-        Directory(destination).createSync(recursive: true);
-      } else if (entity is File) {
-        Directory(p.dirname(destination)).createSync(recursive: true);
-        entity.copySync(destination);
+        if (entity is Directory) {
+          Directory(destination).createSync(recursive: true);
+        } else if (entity is File) {
+          Directory(p.dirname(destination)).createSync(recursive: true);
+          entity.copySync(destination);
+        }
       }
+    } catch (_) {
+      if (target.existsSync()) target.deleteSync(recursive: true);
+      rethrow;
     }
   }
 }

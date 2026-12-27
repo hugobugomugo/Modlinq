@@ -87,6 +87,20 @@ void main() {
       expect(library.importDirectory(source), isNull);
     });
 
+    test('importDirectory leaves nothing behind when the copy fails', () {
+      final source = p.join(tmp.path, 'src', 'Broken');
+      _writeFile(p.join(source, 'a.pak'));
+      _writeFile(p.join(source, 'locked.pak'));
+      final chmod = Process.runSync('chmod', ['000', p.join(source, 'locked.pak')]);
+      expect(chmod.exitCode, 0);
+
+      expect(
+        () => library.importDirectory(source),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(library.listMods(), isEmpty);
+    }, skip: Platform.isWindows);
+
     test('importDirectory rejects a duplicate name', () {
       addLibraryMod('Dupe', ['a.pak']);
       final source = p.join(tmp.path, 'src', 'Dupe');

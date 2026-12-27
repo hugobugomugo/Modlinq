@@ -112,8 +112,18 @@ class NteModsAdapter {
       imagePath: manager.previewImageFor(mod.name),
       isFavorite: manager.isFavorite(mod.name),
       notes: notes.isEmpty ? null : notes,
+      priorities: {
+        for (final file in mod.files)
+          if (_priority.firstMatch(file)?.group(1) case final digits?)
+            ?int.tryParse(digits),
+      },
     );
   }
+
+  static final RegExp _priority = RegExp(
+    r'_(\d+)_P\.(pak|ucas|utoc)$',
+    caseSensitive: false,
+  );
 
   /// Groups mods by character or user-defined category.
   ///

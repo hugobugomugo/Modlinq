@@ -21,34 +21,35 @@ const Duration _timeout = Duration(seconds: 30);
 /// Where versions before the game packs kept every game's files.
 const String _assetsDir = 'data/flutter_assets/assets';
 
+/// Whether the app was not built by a release: only those builds bring a
+/// `packs/` folder. Their bytes never match what CI built.
+bool isLocalBuild(String installDir) {
+  if (installDir.isEmpty) {
+    throw ArgumentError.value(installDir, 'installDir', 'must not be empty');
+  }
+  return Directory(p.join(installDir, 'packs')).existsSync();
+}
+
 /// The list this install is checked against, or [notChecked] with the reason
-/// there is none.
-///
-/// A local build brings a `packs/` folder and only counts with the list in
-/// it: its bytes never match the ones CI built for the same version.
-Future<({AppFileList? list, bool fromRelease, String? notChecked})>
-loadAppFileList({
+/// there is none. A local build only counts with the list in its `packs/`.
+Future<({AppFileList? list, String? notChecked})> loadAppFileList({
   required String installDir,
   required String version,
   required String platform,
   required http.Client client,
 }) async {
-  if (installDir.isEmpty) {
-    throw ArgumentError.value(installDir, 'installDir', 'must not be empty');
-  }
   final name = appFileListName(version, platform);
-  final packs = p.join(installDir, 'packs');
-  final fromRelease = !Directory(packs).existsSync();
+  final local = isLocalBuild(installDir);
   try {
-    final list = fromRelease
-        ? await _download(client, name, version)
-        : await _readLocal(p.join(packs, name));
+    final list = local
+        ? await _readLocal(p.join(installDir, 'packs', name))
+        : await _download(client, name, version);
     if (list.version != version || list.platform != platform) {
       throw StateError('the file list is for ${list.version} ${list.platform}');
     }
-    return (list: list, fromRelease: fromRelease, notChecked: null);
+    return (list: list, notChecked: null);
   } on Object catch (e) {
-    return (list: null, fromRelease: fromRelease, notChecked: _reason(e));
+    return (list: null, notChecked: _reason(e));
   }
 }
 

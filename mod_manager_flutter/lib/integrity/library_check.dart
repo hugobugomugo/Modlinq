@@ -294,3 +294,39 @@ List<IntegrityFinding> _summary(
       _finding(input, FindingKind.libraryTooLarge, count: scan.files),
   ];
 }
+
+/// The findings of [result] that still hold. Modlinq may have updated,
+/// renamed or deleted a mod while its library was being hashed: such a mod has
+/// another record by now, or none.
+Future<List<IntegrityFinding>> dropOutdated(
+  LibraryCheckResult result,
+  String recordFile,
+  String key,
+) async {
+  if (recordFile.isEmpty) throw ArgumentError.value(recordFile, 'recordFile');
+  if (result.compared.isEmpty) return result.findings;
+  final LibraryRecords now;
+  try {
+    now = await Isolate.run(() => LibraryRecords.readSync(recordFile, key));
+  } on Exception {
+    return result.findings;
+  }
+  return [
+    for (final finding in result.findings)
+      if (_sameRecord(
+        result.compared[finding.subject],
+        now.mods[finding.subject],
+      ))
+        finding,
+  ];
+}
+
+bool _sameRecord(ModRecord? compared, ModRecord? now) {
+  if (compared == null) return true;
+  if (now == null || now.files.length != compared.files.length) return false;
+  for (final (index, file) in compared.files.indexed) {
+    final other = now.files[index];
+    if (file.path != other.path || file.sha256 != other.sha256) return false;
+  }
+  return true;
+}

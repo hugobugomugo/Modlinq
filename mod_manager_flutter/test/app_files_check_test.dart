@@ -40,7 +40,7 @@ void main() {
   AppFileList listOf(String dir, {String version = '9.9.9'}) =>
       buildFileListSync(dir, version, 'linux-x64');
 
-  Future<({AppFileList? list, bool fromRelease, String? notChecked})> load(
+  Future<({AppFileList? list, String? notChecked})> load(
     http.Client client,
   ) => loadAppFileList(
     installDir: install,
@@ -86,7 +86,7 @@ void main() {
       ).writeAsStringSync(listOf(install).encode());
       final own = await load(client);
       expect(own.list?.files, hasLength(3));
-      expect(own.fromRelease, isFalse);
+      expect(isLocalBuild(install), isTrue);
       expect(own.notChecked, isNull);
       expect(asked, isEmpty);
     });
@@ -95,7 +95,7 @@ void main() {
       final result = await load(release(listOf(install).encode()));
 
       expect(result.list?.files, hasLength(3));
-      expect(result.fromRelease, isTrue);
+      expect(isLocalBuild(install), isFalse);
       expect(result.notChecked, isNull);
     });
 

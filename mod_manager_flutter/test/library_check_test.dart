@@ -192,6 +192,32 @@ void main() {
     expect((await check()).findings, isEmpty);
   });
 
+  test('what Modlinq changed during the check is no finding', () async {
+    for (final mod in ['Edited', 'Updated', 'Renamed']) {
+      write(mod, 'a.pak', 'old');
+    }
+    final _ = await checkAndStore();
+    write('Edited', 'a.pak', 'by hand');
+    write('Updated', 'a.pak', 'new');
+    final _ = Directory(
+      p.join(library, 'Renamed'),
+    ).renameSync(p.join(library, 'Other'));
+
+    final result = await check();
+    expect(result.findings.where((f) => f.kind.isProblem), hasLength(3));
+    expect(await store.recordMod('nte', p.join(library, 'Updated')), isTrue);
+    expect(await store.renameMod('nte', 'Renamed', 'Other'), isTrue);
+
+    final left = await dropOutdated(result, store.fileOf('nte'), 'nte');
+    expect(
+      [
+        for (final finding in left)
+          if (finding.kind.isProblem) finding.text,
+      ],
+      ['Edited: 1 changed: a.pak'],
+    );
+  });
+
   test('an unreadable mod does not end the check', () async {
     write('A', 'a.pak');
     write('B', 'b.pak');

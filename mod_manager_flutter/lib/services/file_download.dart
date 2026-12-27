@@ -214,9 +214,15 @@ Future<HttpClientResponse> _open(
   int from,
   int? to,
 ) async {
-  final request = await client.getUrl(uri);
-  request.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-${to ?? ''}');
-  final response = await request.close();
+  var response = await _requestRange(client, uri, from, to);
+  if (response.redirects.isNotEmpty &&
+      response.headers.value(HttpHeaders.contentEncodingHeader) != null) {
+    // Following a redirect, dart:io asks for gzip again. Ask the final address
+    // itself, without a redirect in between.
+    await response.listen(null).cancel();
+    final last = uri.resolveUri(response.redirects.last.location);
+    response = await _requestRange(client, last, from, to);
+  }
 
   final whole = response.statusCode == HttpStatus.ok && from == 0 && to == null;
   final ranged =
@@ -229,6 +235,22 @@ Future<HttpClientResponse> _open(
   // Cancelling closes the connection instead of reading a body nobody wants.
   await response.listen(null).cancel();
   throw HttpException('Download failed (${response.statusCode})', uri: uri);
+}
+
+/// One GET for bytes [from] to [to]. Uncompressed, because the range of a
+/// compressed answer counts compressed bytes and not the file's own.
+Future<HttpClientResponse> _requestRange(
+  HttpClient client,
+  Uri uri,
+  int from,
+  int? to,
+) async {
+  if (from < 0) throw ArgumentError.value(from, 'from');
+  if (to != null && to < from) throw ArgumentError.value(to, 'to');
+  final request = await client.getUrl(uri);
+  request.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-${to ?? ''}');
+  request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+  return request.close();
 }
 
 /// The full size from a 206's `Content-Range: bytes 0-N/TOTAL`.

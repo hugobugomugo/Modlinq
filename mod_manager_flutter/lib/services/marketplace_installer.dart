@@ -27,6 +27,7 @@ import 'serial_section.dart';
 import 'nte_mod_library.dart';
 import 'nte_mod_manager.dart';
 import 'nte_mods_adapter.dart';
+import 'xxmi_update.dart';
 
 /// Downloads and installs one marketplace mod.
 ///
@@ -174,17 +175,18 @@ class MarketplaceInstaller {
         }
       });
 
-  /// Unpacks [archive] next to itself, where a cancel can still stop it, and
-  /// returns the mod folders it held.
-  static Future<List<String>> _unpackFolders(
+  /// Unpacks the 3DMigoto mods in [archive] into the empty folder [into],
+  /// where a cancel can still stop it, and returns the mod folders.
+  static Future<List<String>> unpackFolders(
     File archive,
+    Directory into,
     MarketplaceCancel? cancel,
   ) async {
     if (!archive.existsSync()) throw StateError('download is gone');
+    if (!into.existsSync()) throw ArgumentError.value(into.path, 'into');
     final extraction = await ArchiveService.extractArchive(
       archiveFile: archive,
-      destinationDir: Directory(p.join(archive.parent.path, 'unpacked'))
-        ..createSync(),
+      destinationDir: into,
       cancel: cancel,
     );
     _stopIfCancelled(cancel);
@@ -280,16 +282,18 @@ class MarketplaceInstaller {
     // already in the game, so its old copy has to go first. Deadlock copies
     // into the same slot again on enable, and disabling it there would give
     // that slot away.
-    if (current.enabled && manager.gameType != GameType.deadlock) {
-      try {
-        _throwOnFailure(await manager.setEnabled(name, false));
-      } catch (_) {
-        manager.library.deleteMod(fresh);
-        rethrow;
+    final takeOut = current.enabled && manager.gameType != GameType.deadlock;
+    try {
+      if (takeOut) _throwOnFailure(await manager.setEnabled(name, false));
+      manager.library.replaceMod(name, fresh);
+    } catch (_) {
+      manager.library.deleteMod(fresh);
+      // The old files are still the library's: back into the game with them.
+      if (takeOut) {
+        final _ = await manager.setEnabled(name, true);
       }
+      rethrow;
     }
-
-    manager.library.replaceMod(name, fresh);
 
     if (current.enabled) {
       _throwOnFailure(await manager.setEnabled(name, true));
@@ -298,11 +302,8 @@ class MarketplaceInstaller {
     return name;
   }
 
-  /// Puts a fresh download of an XXMI mod in place of its library folder.
-  ///
-  /// The folder keeps its name, so its link in the game's Mods folder, its
-  /// tag and its preview stay. The old files go to the backup.
-  Future<String> _replaceXxmi(
+  /// Updates XXMI mod [name] in place, whichever game is selected.
+  static Future<String> _replaceXxmi(
     File archive,
     GameType game,
     ConfigService config,
@@ -310,70 +311,27 @@ class MarketplaceInstaller {
     MarketplaceCancel? cancel,
   ) async {
     if (game.usesPakMods) throw ArgumentError.value(game, 'game');
-    checkTargetGame(game, config);
     final library = config.xxmiModsPathOf(game.key);
     if (library == null || library.isEmpty) {
       throw StateError('Set the mods folder in settings first');
     }
-    if (!Directory(p.join(library, name)).existsSync()) {
-      throw StateError('"$name" is no longer in the library');
-    }
 
-    final folder = await _unpackForReplace(archive, name, cancel);
-    cancel?.seal();
-    final modManager = await ApiService.getModManagerService();
-    final staged = stageForLibrary(
-      [folder],
-      name,
-      (await modManager.scanMods()).toSet(),
+    final _ = await XxmiUpdate.run(
+      library: library,
+      name: name,
+      archive: archive,
+      backupDir: BrokenMods.backupDir(
+        PathHelper.getAppDataPath(),
+        game.key,
+        DateTime.now(),
+      ),
+      cancel: cancel,
     );
-    checkTargetGame(game, config);
-    final (imported, _) = await modManager.importMods(staged);
-    final fresh = p.basename(staged.single);
-    if (fresh == name || imported.length != 1 || imported.single != fresh) {
-      throw StateError('Could not import the new files of "$name"');
-    }
-
-    final backup = BrokenMods.backupDir(
-      PathHelper.getAppDataPath(),
-      game.key,
-      DateTime.now(),
-    );
-    final kept = await replaceXxmiFolder(library, name, fresh, backup);
-    AppLog.info('Replaced "$name", old files in $kept');
     return name;
   }
 
-  /// Unpacks [archive] next to it and returns the one folder that stands in
-  /// for library mod [name].
-  ///
-  /// Any further folder would land as a second copy of a sibling already in
-  /// the library, so only the first is used, and only when it has an ini:
-  /// without one the reinstall would leave the mod as broken as before.
-  static Future<String> _unpackForReplace(
-    File archive,
-    String name,
-    MarketplaceCancel? cancel,
-  ) async {
-    if (name.isEmpty) throw ArgumentError.value(name, 'name');
-
-    final folders = await _unpackFolders(archive, cancel);
-    if (folders.length > 1) {
-      AppLog.warn(
-        'Reinstall of "$name" leaves out '
-        '${folders.skip(1).map(p.basename).join(', ')}',
-      );
-    }
-
-    if (await BrokenMods.hasIni(folders.first, BrokenMods.maxWalkEntries) !=
-        true) {
-      throw StateError('The new download of "$name" has no ini either');
-    }
-    return folders.first;
-  }
-
-  /// Moves the files of library folder [fresh] into [name] and the old files
-  /// of [name] into [backupDir]. Returns where the old files are.
+  /// Moves the files of [fresh], a folder below [library], into mod [name]
+  /// and the old files of [name] into [backupDir]. Returns where those are.
   ///
   /// The folder [name] itself never moves: a mods reload that lists the
   /// library meanwhile still finds it and keeps its link and tag. On a
@@ -407,10 +365,10 @@ class MarketplaceInstaller {
         rethrow;
       }
     } catch (e) {
-      throw StateError(
-        'Could not swap in the new files of "$name", they stay in "$fresh" '
-        '(old files in ${current.path} or ${aside.path}): $e',
-      );
+      _dropIfEmpty(aside);
+      _dropIfEmpty(root);
+      final stuck = root.existsSync() ? ', part of the old is in ${aside.path}' : '';
+      throw StateError('Could not swap in the new files of "$name"$stuck: $e');
     }
     _dropIfEmpty(incoming);
 
@@ -563,7 +521,11 @@ class MarketplaceInstaller {
     ConfigService config,
   ) async {
     if (game.usesPakMods) throw ArgumentError.value(game, 'game');
-    final folders = await _unpackFolders(archive, job.cancel);
+    final folders = await unpackFolders(
+      archive,
+      Directory(p.join(archive.parent.path, 'unpacked'))..createSync(),
+      job.cancel,
+    );
     final modManager = await ApiService.getModManagerService();
 
     // The library name *is* the folder name, so the staged folders are named

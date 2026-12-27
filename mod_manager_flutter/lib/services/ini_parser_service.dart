@@ -129,6 +129,58 @@ class IniParserService {
     return values.length - pending.length;
   }
 
+  /// Writes the user's settings in [old] over those in [fresh], in place:
+  /// the hotkeys of `[Key...]` sections and the `persist` variables, whose
+  /// values the game remembers. The rest, such as which values a key cycles
+  /// through, is the author's.
+  ///
+  /// A setting is the same when its section and key are. One that the two
+  /// repeat a different number of times was rebuilt and stays the author's.
+  /// Returns how many lines changed.
+  static int carrySettings(List<String> old, List<String> fresh) {
+    final kept = _settingsIn(old);
+    var changed = 0;
+    for (final MapEntry(key: setting, value: lines)
+        in _settingsIn(fresh).entries) {
+      final from = kept[setting];
+      if (from == null || from.length != lines.length) continue;
+
+      for (var i = 0; i < lines.length; i++) {
+        final line = fresh[lines[i]];
+        final value = _valueIn(old[from[i]]);
+        if (value.isEmpty || value == _valueIn(line)) continue;
+        final key = line.substring(0, line.indexOf('=') + 1);
+        fresh[lines[i]] = '$key $value${line.endsWith('\r') ? '\r' : ''}';
+        changed++;
+      }
+    }
+    return changed;
+  }
+
+  static String _valueIn(String line) =>
+      line.substring(line.indexOf('=') + 1).trim();
+
+  /// Where [lines] hold a setting of the user's, by section and key.
+  static Map<String, List<int>> _settingsIn(List<String> lines) {
+    final found = <String, List<int>>{};
+    var section = '';
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i].trim().toLowerCase();
+      final header = _sectionRegex.firstMatch(line)?.group(1);
+      if (header != null) section = header.trim();
+      if (header != null || line.startsWith(';')) continue;
+
+      final words = _keyValueRegex.firstMatch(line)?.group(1)?.trim();
+      if (words == null) continue;
+      final key = words.split(RegExp(r'\s+'));
+      final isSetting = section.startsWith('key')
+          ? words == 'key' || words == 'back'
+          : key.contains('persist');
+      if (isSetting) (found['$section\n${key.last}'] ??= []).add(i);
+    }
+    return found;
+  }
+
   static String? _keyIgnoringCase(Map<String, String> map, String key) {
     final lower = key.toLowerCase();
     for (final candidate in map.keys) {

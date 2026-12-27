@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
@@ -10,6 +11,9 @@ import 'package:modlinq/models/game_type.dart';
 import 'package:modlinq/services/config_service.dart';
 import 'package:modlinq/services/gamebanana_client.dart';
 import 'package:modlinq/services/marketplace_installer.dart';
+import 'package:modlinq/services/nte_mod_installer.dart';
+import 'package:modlinq/services/nte_mod_library.dart';
+import 'package:modlinq/services/nte_mod_manager.dart';
 
 const _gameinfo = '''
 "GameInfo"
@@ -30,6 +34,32 @@ GameBananaFile _file(String name, {DateTime? addedAt}) => GameBananaFile(
   downloadUrl: 'https://gamebanana.com/dl/$name',
   addedAt: addedAt,
 );
+
+/// A folder something else has open, the way Windows refuses to rename it.
+class _HeldOpen implements Directory {
+  final Directory _real;
+
+  _HeldOpen(this._real);
+
+  @override
+  String get path => _real.path;
+
+  @override
+  bool existsSync() => _real.existsSync();
+
+  @override
+  List<FileSystemEntity> listSync({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => _real.listSync(recursive: recursive, followLinks: followLinks);
+
+  @override
+  Directory renameSync(String newPath) =>
+      throw FileSystemException('held open', path);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// Updating a marketplace mod swaps its files and keeps everything keyed by
 /// its name. Old skins broke the camera after a Deadlock update, and the fix
@@ -205,6 +235,54 @@ void main() {
       final mod = manager.library.findMod('Mita over Mina')!;
       expect(File(mod.files.single).readAsStringSync(), 'camera fix');
       expect(manager.installer.slotOf('Mita over Mina'), isNull);
+    });
+
+    test('new files that cannot take the name give it back', () {
+      addLibraryMod('Skin', 'old');
+      addLibraryMod('Skin (update)', 'new');
+
+      expect(
+        () => IOOverrides.runZoned(
+          () => manager.library.replaceMod('Skin', 'Skin (update)'),
+          createDirectory: (path) {
+            final real = Zone.root.run(() => Directory(path));
+            return p.basename(path) == 'Skin (update)' ? _HeldOpen(real) : real;
+          },
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(manager.listMods().map((m) => m.name), ['Skin', 'Skin (update)']);
+      final kept = File(p.join(libraryRoot, 'Skin', 'skin_dir.vpk'));
+      expect(kept.readAsStringSync(), 'old');
+    });
+
+    test('files that cannot be swapped in leave the old mod, still on', () async {
+      final nte = NteModManager(
+        library: NteModLibrary(libraryRoot),
+        installer: NteModInstaller(gameRoot),
+        config: manager.config,
+      );
+      File(p.join(libraryRoot, 'Skin', 'skin.pak'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('old');
+      expect((await nte.setEnabled('Skin', true)).applied, ['Skin']);
+      // A file sits where the old folder is parked during the swap.
+      File(p.join(libraryRoot, 'Skin.modlinq-old')).writeAsStringSync('');
+      final download = p.join(tmp.path, 'download.zip');
+      File(download).writeAsBytesSync(
+        ZipEncoder().encode(Archive()..addFile(ArchiveFile.string('skin.pak', 'new'))),
+      );
+
+      await expectLater(
+        MarketplaceInstaller.replaceInLibrary(nte, download, 'Skin'),
+        throwsA(anything),
+      );
+
+      final left = nte.listMods().single;
+      expect(left.name, 'Skin');
+      expect(left.enabled, isTrue);
+      expect(File(left.files.single).readAsStringSync(), 'old');
     });
 
     test(

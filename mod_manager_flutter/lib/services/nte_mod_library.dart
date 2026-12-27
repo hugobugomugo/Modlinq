@@ -227,7 +227,12 @@ class NteModLibrary {
       Directory(parkedPath).deleteSync(recursive: true);
     }
     final parked = Directory(target).renameSync(parkedPath);
-    fresh.renameSync(target);
+    try {
+      fresh.renameSync(target);
+    } catch (_) {
+      parked.renameSync(target);
+      rethrow;
+    }
     parked.deleteSync(recursive: true);
   }
 

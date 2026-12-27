@@ -101,7 +101,7 @@ void main() {
     });
 
     test('user owned paths are not', () {
-      expect(UpdateService.isSystemPath('/home/higa/apps/modlinq'), isFalse);
+      expect(UpdateService.isSystemPath('/home/user/apps/modlinq'), isFalse);
       expect(UpdateService.isSystemPath(r'D:\games\modlinq'), isFalse);
     });
 

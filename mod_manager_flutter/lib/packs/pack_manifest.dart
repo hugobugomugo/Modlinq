@@ -244,24 +244,31 @@ String? _fileProblem(String dir, PackFile file) {
   return (unexpected: unexpected, problem: problem);
 }
 
-/// Every entry under [dir], links not followed, one folder at a time:
-/// throws a [StateError] as soon as there are more than [maxEntries].
+/// Every entry under [dir], links not followed: throws a [StateError] when
+/// there are more than [maxEntries].
 List<FileSystemEntity> listBoundedSync(String dir, int maxEntries) {
+  final walk = walkBoundedSync(dir, maxEntries);
+  if (walk.truncated) throw StateError('more than $maxEntries entries in $dir');
+  return walk.entries;
+}
+
+/// Every entry under [dir], links not followed, one folder at a time. Stops
+/// after [maxEntries] and says so.
+({List<FileSystemEntity> entries, bool truncated}) walkBoundedSync(String dir, int maxEntries) {
   final root = Directory(dir);
   if (!root.existsSync()) throw StateError('no folder $dir');
+  if (maxEntries < 1) throw ArgumentError.value(maxEntries, 'maxEntries');
 
   final entries = <FileSystemEntity>[];
   final folders = <Directory>[root];
   for (var next = 0; next < folders.length && next <= maxEntries; next++) {
     for (final entity in folders[next].listSync(followLinks: false)) {
-      if (entries.length >= maxEntries) {
-        throw StateError('more than $maxEntries entries in $dir');
-      }
+      if (entries.length >= maxEntries) return (entries: entries, truncated: true);
       entries.add(entity);
       if (entity is Directory) folders.add(entity);
     }
   }
-  return entries;
+  return (entries: entries, truncated: false);
 }
 
 /// [path] below [dir], with forward slashes on every platform.

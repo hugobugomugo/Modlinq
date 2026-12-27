@@ -119,6 +119,13 @@ class GameRemoval {
   }
 
   Future<String?> _deleteLibrary(GameModule module) async {
+    final error = await _deleteMods(module);
+    if (error != null) return error;
+    final forgotten = await _config.libraryHashes?.deleteGame(module.key);
+    return forgotten == false ? 'file records are still there' : null;
+  }
+
+  Future<String?> _deleteMods(GameModule module) async {
     try {
       final path = module.libraryPath(_config);
       if (path == null || path.isEmpty) return null;

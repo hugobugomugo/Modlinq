@@ -100,6 +100,9 @@ class MarketplaceInstaller {
       true,
       name: installedName,
     );
+    config.libraryHashes
+        ?.forGame(job.gameKey)
+        .setArchive(installedName, job.file.name);
 
     // An update keeps the category and preview the user already has.
     if (replaces == null) {
@@ -252,6 +255,9 @@ class MarketplaceInstaller {
       DateTime.now(),
     );
     final kept = await replaceXxmiFolder(library, name, fresh, backup);
+    config.libraryHashes?.forGame(game.key)
+      ?..forgetMod(fresh)
+      ..recordMod(p.join(library, name));
     AppLog.info('Replaced "$name", old files in $kept');
     return name;
   }

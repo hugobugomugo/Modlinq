@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants.dart';
+import '../integrity/library_hashes.dart';
 import '../utils/path_helper.dart';
 import 'app_log.dart';
 
@@ -46,13 +47,17 @@ class ConfigService {
   final SharedPreferences _prefs;
   File? _configFile;
 
+  /// The file records of the mod libraries, which everything that changes a
+  /// library keeps up to date. Null where nobody checks them, as in tests.
+  final LibraryHashStore? libraryHashes;
+
   /// Creates a config store.
   ///
   /// [configDirectory] overrides where `config.json` lives. Tests MUST pass a
   /// temporary directory: without it the settings land in the real user
   /// profile, and a single `set...Paths` call in a test is enough to wipe the
   /// developer's own mod paths, active mods and favourites.
-  ConfigService(this._prefs, {String? configDirectory}) {
+  ConfigService(this._prefs, {String? configDirectory, this.libraryHashes}) {
     _initConfigFile(configDirectory);
   }
 

@@ -155,6 +155,7 @@ class BrokenModRepair {
         return (moved, 'could not back up "$part"');
       }
       moved++;
+      config.libraryHashes?.forGame(gameKey).forgetMod(part);
       await _unlink(part, gameKey);
     }
     if (moved != mod.parts.length) throw StateError('parts left behind');

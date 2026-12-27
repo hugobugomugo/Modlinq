@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../models/game_type.dart';
 import '../packs/pack_installer.dart';
 import '../packs/pack_manifest.dart';
 import '../services/nte_mod_library.dart';
@@ -33,6 +34,14 @@ enum ModLayout {
   /// Copies in Deadlock's `addons`, named after their load-order slot.
   deadlockSlots,
 }
+
+ModLayout modLayoutOf(GameType game) => switch (game) {
+  GameType.zzz ||
+  GameType.wutheringWaves ||
+  GameType.endfield => ModLayout.links,
+  GameType.nte || GameType.silverPalace => ModLayout.pakCopies,
+  GameType.deadlock => ModLayout.deadlockSlots,
+};
 
 /// Reports how far a scan is as 0..1, once per whole percent at most.
 class ProgressMeter {
@@ -121,6 +130,24 @@ bool _isTracked(String path, ModLayout layout) {
 /// [relative] below [dir], with the platform's own separators.
 String pathBelow(String dir, String relative) =>
     p.join(dir, p.joinAll(relative.split('/')));
+
+/// The file at [relative] below [dir] with its size and sum.
+Future<PackFile> hashFile(
+  String dir,
+  String relative, {
+  DownloadAbort? abort,
+  ProgressMeter? meter,
+}) async {
+  if (!isSafePackPath(relative)) {
+    throw ArgumentError.value(relative, 'relative', 'unsafe');
+  }
+  final path = pathBelow(dir, relative);
+  return PackFile(
+    path: relative,
+    bytes: File(path).lengthSync(),
+    sha256: await sha256OfFile(path, abort: abort, meter: meter),
+  );
+}
 
 Future<String> sha256OfFile(
   String path, {

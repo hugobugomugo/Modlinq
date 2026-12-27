@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:modlinq/utils/state_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../integrity/library_hashes.dart';
 import '../models/character_info.dart';
 import '../utils/cancellation_token.dart';
 import 'config_service.dart';
@@ -16,7 +17,13 @@ class ApiService {
   static Future<void> initialize({ProviderContainer? container}) async {
     if (_configService == null) {
       final prefs = await SharedPreferences.getInstance();
-      _configService = ConfigService(prefs);
+      _configService = ConfigService(
+        prefs,
+        libraryHashes: LibraryHashStore(
+          LibraryHashStore.defaultRoot(),
+          settle: const Duration(seconds: 2),
+        ),
+      );
       await _configService!.loadFromFile();
     }
 

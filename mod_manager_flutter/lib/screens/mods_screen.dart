@@ -2147,6 +2147,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         if (updatedCount == 0) continue;
 
         await iniFile.writeAsString(lines.join('\n'));
+        final service = await ApiService.getModManagerService();
+        service.recordIniWrite(mod.id, iniFile.path);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(

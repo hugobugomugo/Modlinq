@@ -56,6 +56,7 @@ class DeadlockModManager implements FileModManager {
       library: NteModLibrary(
         resolveLibraryPath(config),
         payloadExtensions: payloadExtensions,
+        hashes: config.libraryHashes?.forGame('deadlock'),
       ),
       installer: DeadlockModInstaller(
         gameRoot: gamePath,

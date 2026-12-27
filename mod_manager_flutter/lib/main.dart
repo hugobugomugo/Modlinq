@@ -29,6 +29,7 @@ import 'services/marketplace_queue_store.dart';
 import 'services/nte_loader_task.dart';
 import 'services/ui_stall_watchdog.dart';
 import 'theme/hud_text.dart';
+import 'theme/hud_theme.dart';
 
 Future<void> main(List<String> args) async {
   if (await _runElevatedTask(args)) exit(0);
@@ -185,72 +186,8 @@ class _MyAppState extends ConsumerState<MyApp> {
                 ? WelcomeScreen(onComplete: _onWelcomeComplete)
                 : const MainScreen()),
       debugShowCheckedModeBanner: false,
-      theme: _appTheme(isDarkMode),
-    );
-  }
-
-  static const _primarySwatch = MaterialColor(0xFF0EA5E9, <int, Color>{
-    50: Color(0xFFE0F7FA),
-    100: Color(0xFFB3ECF2),
-    200: Color(0xFF80E0EA),
-    300: Color(0xFF4DD4E2),
-    400: Color(0xFF26C9DA),
-    500: Color(0xFF0EA5E9),
-    600: Color(0xFF0C94D1),
-    700: Color(0xFF0A82B9),
-    800: Color(0xFF0870A1),
-    900: Color(0xFF064E89),
-  });
-
-  ThemeData _appTheme(bool isDarkMode) => ThemeData(
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: const Color(0xFF0EA5E9),
-      brightness: isDarkMode ? Brightness.dark : Brightness.light,
-    ),
-    useMaterial3: true,
-    scaffoldBackgroundColor: isDarkMode
-        ? const Color(0xFF0F0F0F)
-        : const Color(0xFFF5F5F5),
-    cardColor: isDarkMode ? const Color(0xFF1A1A1A) : Colors.white,
-    primarySwatch: _primarySwatch,
-    brightness: isDarkMode ? Brightness.dark : Brightness.light,
-    cardTheme: CardThemeData(
-      elevation: isDarkMode ? 8 : 4,
-      shadowColor: isDarkMode
-          ? Colors.black.withValues(alpha: 0.3)
-          : Colors.black.withValues(alpha: 0.1),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
-    ),
-    elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
-        elevation: 4,
-        shadowColor: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-        ),
-      ),
-    ),
-    inputDecorationTheme: _inputTheme(isDarkMode),
-  );
-
-  InputDecorationTheme _inputTheme(bool isDarkMode) {
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(8),
-      borderSide: BorderSide(
-        color: isDarkMode
-            ? Colors.white.withValues(alpha: 0.1)
-            : Colors.black.withValues(alpha: 0.1),
-      ),
-    );
-    return InputDecorationTheme(
-      border: border,
-      enabledBorder: border,
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: Color(0xFF0EA5E9), width: 2),
-      ),
+      theme: hudTheme(isDarkMode ? Brightness.dark : Brightness.light),
+      themeAnimationStyle: AnimationStyle.noAnimation,
     );
   }
 }

@@ -42,10 +42,24 @@ class PackSource {
     return PackSource._(localZip: zip.path, fileName: name, expectedSha256: sum);
   }
 
-  /// The pack asset on the release tagged exactly `v<version>`. The sum comes
-  /// from the release body, else from its `SHA256SUMS.txt` asset.
+  /// The pack asset on the release tagged exactly `v<version>`.
   static Future<PackSource> remote(http.Client client, String key, String version) async {
     final name = packZipName(version, key);
+    final asset = await releaseAsset(client, name, version);
+    if (asset == null) throw StateError('release v$version has no pack for $key');
+    return PackSource._(url: asset.url, fileName: name, expectedSha256: asset.sha256);
+  }
+
+  /// Where the release tagged exactly `v<version>` keeps [name], and the sum
+  /// it must have: from the release body, else from its `SHA256SUMS.txt`
+  /// asset. Null when the release has no such file.
+  static Future<({String url, String sha256})?> releaseAsset(
+    http.Client client,
+    String name,
+    String version,
+  ) async {
+    if (name.isEmpty) throw ArgumentError.value(name, 'name', 'must not be empty');
+    if (version.isEmpty) throw ArgumentError.value(version, 'version', 'must not be empty');
     final tagUrl = 'https://api.github.com/repos/${UpdateService.repoSlug}/releases/tags/v$version';
 
     final res = await client.get(Uri.parse(tagUrl), headers: const {
@@ -59,7 +73,7 @@ class PackSource {
     final assets = _assetUrls(release['assets']);
 
     final url = assets[name];
-    if (url == null) throw StateError('release v$version has no pack for $key');
+    if (url == null) return null;
 
     final body = release['body'];
     var sum = body is String ? UpdateService.parseChecksums(body)[name] : null;
@@ -71,7 +85,7 @@ class PackSource {
       if (sums.statusCode == 200) sum = UpdateService.parseChecksums(sums.body)[name];
     }
     if (sum == null) throw StateError('no sha256 for $name');
-    return PackSource._(url: url, fileName: name, expectedSha256: sum);
+    return (url: url, sha256: sum);
   }
 
   /// Asset name to download url.

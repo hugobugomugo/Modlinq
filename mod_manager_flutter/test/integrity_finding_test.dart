@@ -125,6 +125,10 @@ void main() {
       'Skin: holds load-order slot 4 but is not in the library',
     ),
     (
+      find(library, FindingKind.modNotChecked, detail: 'cannot read /mods/a'),
+      'Skin: not checked, cannot read /mods/a',
+    ),
+    (
       find(library, FindingKind.libraryMissing, detail: '/mods'),
       'Mod library folder /mods is missing',
     ),

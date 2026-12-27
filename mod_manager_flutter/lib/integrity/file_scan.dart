@@ -9,6 +9,7 @@ import '../models/game_type.dart';
 import '../packs/pack_installer.dart';
 import '../packs/pack_manifest.dart';
 import '../services/nte_mod_library.dart';
+import 'integrity_finding.dart';
 
 const int maxModsPerLibrary = 5000;
 const int maxFilesPerMod = 20000;
@@ -62,6 +63,23 @@ class ProgressMeter {
     _percent = percent;
     _toMain?.send(percent / 100);
   }
+}
+
+/// One mod that cannot be read does not end the check of the others.
+IntegrityFinding notReadable(
+  IntegrityScope scope,
+  GameType game,
+  String mod,
+  FileSystemException error,
+) {
+  final path = error.path;
+  return IntegrityFinding(
+    scope,
+    FindingKind.modNotChecked,
+    gameKey: game.key,
+    subject: mod,
+    detail: 'cannot read ${path == null ? 'its files' : p.normalize(path)}',
+  );
 }
 
 /// Lets a waiting cancel arrive between two blocking steps, and stops on it.

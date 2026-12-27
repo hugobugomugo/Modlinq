@@ -33,6 +33,7 @@ enum FindingKind {
   secondCopy,
   foreignAddon,
   slotWithoutMod,
+  modNotChecked,
   libraryMissing,
   libraryModChanged,
   libraryModGone,
@@ -114,10 +115,14 @@ class IntegrityFinding {
 
   String get id => '${scope.name}|${kind.name}|$gameKey|$subject';
 
-  String get text => switch (scope) {
-    IntegrityScope.app => _appText,
-    IntegrityScope.mods => _modsText,
-    IntegrityScope.library => _libraryText,
+  String get text => switch (kind) {
+    FindingKind.modNotChecked => '$subject: not checked, $detail',
+    FindingKind.findingsCapped => 'Stopped listing after $count problems',
+    _ => switch (scope) {
+      IntegrityScope.app => _appText,
+      IntegrityScope.mods => _modsText,
+      IntegrityScope.library => _libraryText,
+    },
   };
 
   String get _appText => switch (kind) {
@@ -129,7 +134,7 @@ class IntegrityFinding {
     FindingKind.packDamaged => 'Game files are damaged: $detail',
     FindingKind.packOutdated =>
       'Game files are outdated ($detail), an update is pending',
-    _ => _cappedText,
+    _ => throw StateError('${kind.name} in ${scope.name}'),
   };
 
   String get _modsText => switch (kind) {
@@ -164,7 +169,7 @@ class IntegrityFinding {
     FindingKind.foreignAddon => '$subject in addons belongs to no Modlinq mod',
     FindingKind.slotWithoutMod =>
       '$subject: holds load-order slot $count but is not in the library',
-    _ => _cappedText,
+    _ => throw StateError('${kind.name} in ${scope.name}'),
   };
 
   String get _libraryText => switch (kind) {
@@ -178,10 +183,8 @@ class IntegrityFinding {
       '$detail, baseline recorded again for $_mods',
     FindingKind.libraryTooLarge =>
       'Stopped after $count files, the rest of the library was not checked',
-    _ => _cappedText,
+    _ => throw StateError('${kind.name} in ${scope.name}'),
   };
-
-  String get _cappedText => 'Stopped listing after $count problems';
 
   String get _files => count == 1 ? '1 file' : '$count files';
 

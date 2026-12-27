@@ -46,6 +46,8 @@ class ZzzModule extends GameModule {
     'mod_character_tags',
     'favorite_mods',
     'marketplace_installed_zzz',
+    'marketplace_installed_at_zzz',
+    'marketplace_updates_zzz',
     'mod_profiles_zzz',
   ];
 

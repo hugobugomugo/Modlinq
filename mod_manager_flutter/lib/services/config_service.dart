@@ -290,7 +290,29 @@ class ConfigService {
     final installs = marketplaceInstalls(gameKey);
     installed ? installs['$modId'] = name : installs.remove('$modId');
 
-    return _writeMarketplaceInstalls(gameKey, installs);
+    final times = marketplaceInstallTimes(gameKey)
+      ..removeWhere((id, _) => !installs.containsKey(id));
+    if (installed) times['$modId'] = DateTime.now();
+
+    return await _writeMarketplaceInstalls(gameKey, installs) &&
+        await _saveList(_perGame('marketplace_installed_at', gameKey), [
+          for (final MapEntry(key: id, value: at) in times.entries)
+            '$id:${at.millisecondsSinceEpoch}',
+        ]);
+  }
+
+  /// When the marketplace mods of [gameKey] were installed, by GameBanana id.
+  /// Installs from before this was recorded are missing.
+  Map<String, DateTime> marketplaceInstallTimes(String gameKey) {
+    final key = _perGame('marketplace_installed_at', gameKey);
+    final times = <String, DateTime>{};
+    for (final entry in _prefs.getStringList(key) ?? const <String>[]) {
+      final split = entry.indexOf(':');
+      final at = split < 1 ? null : int.tryParse(entry.substring(split + 1));
+      if (at == null) continue;
+      times[entry.substring(0, split)] = DateTime.fromMillisecondsSinceEpoch(at);
+    }
+    return times;
   }
 
   /// Forgets the install that lives under [libraryName], after a delete.
@@ -459,6 +481,15 @@ class ConfigService {
   Future<bool> setModProfilesOf(String gameKey, String json) {
     if (json.isEmpty) throw ArgumentError.value(json, 'json');
     return _saveString(_perGame('mod_profiles', gameKey), json);
+  }
+
+  /// The last update check of [gameKey], see `ModUpdateRecord`.
+  String? modUpdatesOf(String gameKey) =>
+      _prefs.getString(_perGame('marketplace_updates', gameKey));
+
+  Future<bool> setModUpdatesOf(String gameKey, String json) {
+    if (json.isEmpty) throw ArgumentError.value(json, 'json');
+    return _saveString(_perGame('marketplace_updates', gameKey), json);
   }
 
   /// One-time notices, such as the anti-cheat warning before the first

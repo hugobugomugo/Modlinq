@@ -59,6 +59,8 @@ class SilverPalaceModule extends GameModule {
     'mod_categories_sp',
     'favorite_mods_sp',
     'marketplace_installed_sp',
+    'marketplace_installed_at_sp',
+    'marketplace_updates_sp',
     'mod_profiles_sp',
   ];
 

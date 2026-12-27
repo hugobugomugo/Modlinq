@@ -44,6 +44,8 @@ class WuwaModule extends GameModule {
     'mod_character_tags_ww',
     'favorite_mods_ww',
     'marketplace_installed_ww',
+    'marketplace_installed_at_ww',
+    'marketplace_updates_ww',
     'mod_profiles_ww',
   ];
 

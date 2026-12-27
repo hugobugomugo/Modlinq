@@ -53,6 +53,8 @@ class NteModule extends GameModule {
     'mod_categories_nte',
     'favorite_mods_nte',
     'marketplace_installed_nte',
+    'marketplace_installed_at_nte',
+    'marketplace_updates_nte',
     'mod_profiles_nte',
   ];
 

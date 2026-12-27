@@ -105,4 +105,25 @@ void main() {
 
     expect(config.marketplaceInstalls('deadlock'), {'99': 'Narita Brian as Yamato'});
   });
+
+  test('the time of an install is kept, renewed and dropped with it', () async {
+    final config = await configWith({
+      'flutter.marketplace_installed_zzz': ['1:Old Install'],
+      'flutter.marketplace_installed_at_zzz': ['5:gone', '6', ':7', '8:1000'],
+    });
+    expect(config.marketplaceInstallTimes('zzz').keys, ['8']);
+
+    final start = DateTime.now().subtract(const Duration(seconds: 1));
+    expect(await config.setMarketplaceInstalled('zzz', 2, true, name: 'Kay'), isTrue);
+
+    final times = config.marketplaceInstallTimes('zzz');
+    expect(times.keys, ['2'], reason: '8 is not installed, 1 has no known time');
+    expect(times['2']!.isAfter(start), isTrue);
+
+    expect(await config.setMarketplaceInstalled('zzz', 2, true, name: 'Kay'), isTrue);
+    expect(config.marketplaceInstallTimes('zzz'), hasLength(1));
+    expect(await config.setMarketplaceInstalled('zzz', 2, false), isTrue);
+    expect(config.marketplaceInstallTimes('zzz'), isEmpty);
+    expect(config.marketplaceInstallTimes('endfield'), isEmpty);
+  });
 }

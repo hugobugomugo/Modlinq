@@ -23,6 +23,7 @@ import 'config_service.dart';
 import 'file_download.dart';
 import 'gamebanana_client.dart';
 import 'marketplace_queue.dart';
+import 'mod_updates.dart';
 import 'serial_section.dart';
 import 'nte_mod_library.dart';
 import 'nte_mod_manager.dart';
@@ -454,63 +455,29 @@ class MarketplaceInstaller {
     return newest;
   }
 
-  /// Mods installed from the marketplace that have a newer upload.
-  ///
-  /// Pak games only: their library keeps each mod's files as they were
-  /// downloaded, so the newest file's age is the installed version.
+  /// Mods installed from the marketplace that have a newer upload, with every
+  /// newer file. Throws when GameBanana is out of reach.
   static Future<
     List<({GameBananaMod mod, List<GameBananaFile> files, String name})>
   >
   findUpdates(GameType game, GameBananaClient client) async {
     final config = await ApiService.getConfigService();
-    final manager = _fileManagerFor(game, config);
-    if (manager == null) return const [];
-
-    final library = {for (final mod in manager.listMods()) mod.name: mod};
-    final installed = [
-      for (final MapEntry(key: id, value: name)
-          in config.marketplaceInstalls(game.key).entries)
-        if (int.tryParse(id) case final modId?)
-          if (library[name] case final mod? when mod.files.isNotEmpty)
-            (id: modId, mod: mod),
-    ];
-
-    final updates =
-        <({GameBananaMod mod, List<GameBananaFile> files, String name})>[];
-
-    // A handful at a time: one request per mod, and GameBanana is a free API.
-    for (var start = 0; start < installed.length; start += 6) {
-      final batch = installed.skip(start).take(6);
-      final found = await Future.wait(
-        batch.map((entry) async {
-          try {
-            final installedAt = entry.mod.files
-                .map((path) => File(path).lastModifiedSync())
-                .reduce((a, b) => a.isAfter(b) ? a : b);
-            final files = newerFiles(await client.files(entry.id), installedAt);
-            if (files.isEmpty) return null;
-
-            return (
-              mod: GameBananaMod(
-                id: entry.id,
-                name: entry.mod.name,
-                author: '',
-                profileUrl: 'https://gamebanana.com/mods/${entry.id}',
-                hasFiles: true,
-              ),
-              files: files,
-              name: entry.mod.name,
-            );
-          } catch (e) {
-            AppLog.warn('Update check failed for "${entry.mod.name}": $e');
-            return null;
-          }
-        }),
-      );
-      updates.addAll(found.nonNulls);
+    final mods = ModUpdateCheck.installedIn(config, game.key);
+    final answer = await ModUpdateCheck.ask(client, mods);
+    if (answer.problems.isNotEmpty) {
+      AppLog.warn('Update check failed for some mods', details: answer.problems.join('\n'));
     }
+    if (!answer.reached) throw StateError('GameBanana is out of reach');
 
-    return updates;
+    return [
+      for (final (:id, :name, dir: _, installedAt: _) in mods)
+        if (answer.files[id] case final files? when files.isNotEmpty)
+          (
+            mod: ModUpdate(modId: id, name: name, files: files).mod,
+            files: files,
+            name: name,
+          ),
+    ];
   }
 
   /// Unpacks a 3DMigoto mod and hands its folders to the existing importer.

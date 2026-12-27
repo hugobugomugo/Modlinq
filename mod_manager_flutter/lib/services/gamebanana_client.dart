@@ -229,6 +229,14 @@ class GameBananaFile {
   );
 }
 
+/// GameBanana answered, but not with what was asked for.
+class GameBananaStatusException extends http.ClientException {
+  final int status;
+
+  GameBananaStatusException(this.status, Uri uri)
+    : super('GameBanana returned $status', uri);
+}
+
 /// Reads the public GameBanana API.
 ///
 /// Replaces the embedded browser: the same catalogue, but the app can show its
@@ -420,7 +428,7 @@ class GameBananaClient {
     if (response.statusCode != 200 || (declared != null && declared > maxBytes)) {
       await response.stream.listen(null).cancel();
       if (response.statusCode != 200) {
-        throw http.ClientException('GameBanana returned ${response.statusCode}', uri);
+        throw GameBananaStatusException(response.statusCode, uri);
       }
       throw StateError('$uri declares $declared bytes, over $maxBytes');
     }
@@ -485,10 +493,7 @@ class GameBananaClient {
       );
 
       if (res.statusCode != 200) {
-        throw http.ClientException(
-          'GameBanana returned ${res.statusCode}',
-          uri,
-        );
+        throw GameBananaStatusException(res.statusCode, uri);
       }
 
       final decoded = _decodeObject(res.body);

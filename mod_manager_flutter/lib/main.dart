@@ -28,6 +28,7 @@ import 'services/elevated_file_copy.dart';
 import 'services/marketplace_queue_store.dart';
 import 'services/nte_loader_task.dart';
 import 'services/ui_stall_watchdog.dart';
+import 'theme/hud_text.dart';
 
 Future<void> main(List<String> args) async {
   if (await _runElevatedTask(args)) exit(0);
@@ -35,6 +36,7 @@ Future<void> main(List<String> args) async {
   _initLogging();
 
   WidgetsFlutterBinding.ensureInitialized();
+  HudText.registerLicenses();
   await _showWindow();
 
   // Ticks on the UI isolate: a late tick is proof the thread was blocked, and

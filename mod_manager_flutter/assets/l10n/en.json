@@ -206,8 +206,8 @@
     },
     "sections": {
       "paths": "Mod directories",
-      "paths_zzz": "Zenless Zone Zero — Mod directories",
-      "paths_ww": "Wuthering Waves — Mod directories",
+      "paths_zzz": "Zenless Zone Zero mod directories",
+      "paths_ww": "Wuthering Waves mod directories",
       "language": "Language",
       "auto_tag": "Automatic tagging",
       "auto_f10": "Automatic mod reload",
@@ -243,7 +243,7 @@
     "appearance": {
       "dark_mode": "Dark mode",
       "real_size_tiles": "Show mod thumbnails uncropped",
-      "real_size_tiles_note": "Each mod tile takes the proportions of its thumbnail instead of cropping it to 16:9."
+      "real_size_tiles_note": "Each mod tile takes the proportions of its thumbnail instead of the same shape for all."
     },
     "auto_tag": {
       "title": "Automatic tagging",
@@ -256,9 +256,9 @@
       "dialog_title": "Detecting tags...",
       "dialog_message": "Analyzing mod names",
       "no_mods": "No mods found for auto tagging",
-      "success_title": "Tags detected!",
-      "success_message": "Mods grouped by characters!",
-      "ok": "Great!",
+      "success_title": "Tags detected",
+      "success_message": "Your mods are grouped by character now.",
+      "ok": "OK",
       "note": "This function analyzes all mods without tags and tries to determine characters automatically",
       "summary": "Automatically assigned {count} {plural}",
       "tag_single": "tag",
@@ -269,8 +269,8 @@
     "auto_f10": {
       "title": "Automatic mod reload",
       "description": "This app automatically sends F10 to reload mods in 3DMigoto/XXMI after activation/deactivation.",
-      "enabled": "Enabled - F10 is sent automatically when toggling mods",
-      "disabled": "Disabled - press F10 manually",
+      "enabled": "F10 is sent automatically when you switch a mod on or off.",
+      "disabled": "Press F10 in the game yourself after you switch a mod on or off.",
       "install_dependencies": "Install dependencies",
       "show_instructions": "Show instructions",
       "status_title": "Automatic F10",
@@ -296,7 +296,7 @@
         "workflow_step2": "2. Alt+Tab to the mod manager",
         "workflow_step3": "3. Activate a mod",
         "workflow_step4": "4. Alt+Tab back to the game",
-        "workflow_step5": "5. ✅ F10 will be sent automatically",
+        "workflow_step5": "5. F10 is sent automatically",
         "details_file": "See WAYLAND_SETUP.md for detailed instructions"
       }
     },

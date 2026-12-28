@@ -9,6 +9,7 @@ import 'package:modlinq/packs/pack_store.dart';
 import 'package:modlinq/packs/packs_provider.dart';
 import 'package:modlinq/screens/settings/settings_screen.dart';
 import 'package:modlinq/services/config_service.dart';
+import 'package:modlinq/theme/hud_widgets.dart';
 import 'package:modlinq/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -182,7 +183,7 @@ void main() {
     await open('general');
     final channel = find.descendant(
       of: onPage('general', 'test_channel'),
-      matching: find.byType(Switch),
+      matching: find.byType(HudSwitch),
     );
     await tester.ensureVisible(channel);
     await tester.tap(channel);
@@ -192,7 +193,7 @@ void main() {
     // 5. General's persist switch turns the game toggles off.
     final persist = find.descendant(
       of: onPage('general', 'persist_mod_settings'),
-      matching: find.byType(Switch),
+      matching: find.byType(HudSwitch),
     );
     await tester.ensureVisible(persist);
     await tester.tap(persist);
@@ -201,9 +202,9 @@ void main() {
     await open('zzz');
     final gameToggle = find.descendant(
       of: onPage('zzz', 'persist_mod_settings_zzz'),
-      matching: find.byType(Switch),
+      matching: find.byType(HudSwitch),
     );
-    expect(tester.widget<Switch>(gameToggle).onChanged, isNull);
+    expect(tester.widget<HudSwitch>(gameToggle).onChanged, isNull);
     expect(
       find.descendant(
         of: onPage('zzz', 'persist_mod_settings_zzz'),
@@ -226,7 +227,7 @@ void main() {
 
     // 7. Dark mode flips the app theme.
     final darkBefore = container.read(isDarkModeProvider);
-    final dark = find.descendant(of: onPage('general', 'dark_mode'), matching: find.byType(Switch));
+    final dark = find.descendant(of: onPage('general', 'dark_mode'), matching: find.byType(HudSwitch));
     await tester.ensureVisible(dark);
     await tester.tap(dark);
     await settle();
@@ -235,7 +236,7 @@ void main() {
     // 8. Auto-F10 turns the reload on.
     await open('zzz');
     expect(container.read(autoF10ReloadProvider), isFalse);
-    final f10 = find.descendant(of: onPage('zzz', 'auto_f10'), matching: find.byType(Switch));
+    final f10 = find.descendant(of: onPage('zzz', 'auto_f10'), matching: find.byType(HudSwitch));
     await tester.ensureVisible(f10);
     await tester.tap(f10);
     await settle();

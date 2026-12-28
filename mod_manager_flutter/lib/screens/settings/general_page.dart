@@ -7,6 +7,9 @@ import '../../core/app_version.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/api_service.dart';
 import '../../services/update_service.dart';
+import '../../theme/hud_colors.dart';
+import '../../theme/hud_text.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/state_providers.dart';
 import '../components/update_dialog.dart';
 import 'settings_widgets.dart';
@@ -65,7 +68,7 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded) return const Center(child: CircularProgressIndicator());
+    if (!_loaded) return const SizedBox.shrink();
     final loc = context.loc;
     final isDarkMode = ref.watch(isDarkModeProvider);
     if (loc.t('settings.sections.language').isEmpty) throw StateError('settings copy missing');
@@ -75,45 +78,43 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SettingsSectionTitle(loc.t('settings.sections.language')),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         KeyedSubtree(
           key: const ValueKey('setting-language'),
-          child: _buildLanguageSelector(loc, isDarkMode),
+          child: _buildLanguageSelector(loc),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
         SettingsSectionTitle(loc.t('settings.sections.appearance')),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         SettingRow(
           key: const ValueKey('setting-dark_mode'),
           label: loc.t('settings.appearance.dark_mode'),
-          trailing: Switch(
+          trailing: HudSwitch(
             value: isDarkMode,
             onChanged: (value) => ref.read(isDarkModeProvider.notifier).setValue(value),
-            activeThumbColor: const Color(0xFF0EA5E9),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         SettingRow(
           key: const ValueKey('setting-real_size_tiles'),
           label: loc.t('settings.appearance.real_size_tiles'),
-          trailing: Switch(
+          trailing: HudSwitch(
             value: _realSizeTiles,
             onChanged: (value) => unawaited(_setRealSizeTiles(value)),
-            activeThumbColor: const Color(0xFF0EA5E9),
           ),
         ),
         const SizedBox(height: 8),
         SettingNote(loc.t('settings.appearance.real_size_tiles_note')),
-        const SizedBox(height: 24),
-        const SettingsSectionTitle('Mod Settings Persistence'),
-        const SizedBox(height: 16),
-        const PersistModSettingsRow(key: ValueKey('setting-persist_mod_settings')),
-        const SizedBox(height: 24),
-        const SettingsSectionTitle('Updates'),
-        const SizedBox(height: 16),
-        _testChannelRow(),
         const SizedBox(height: 20),
-        KeyedSubtree(key: const ValueKey('setting-update_check'), child: _buildUpdateCheck(isDarkMode)),
+        const SettingsSectionTitle('Mod settings'),
+        const SizedBox(height: 8),
+        const PersistModSettingsRow(key: ValueKey('setting-persist_mod_settings')),
+        const SizedBox(height: 20),
+        const SettingsSectionTitle('Updates'),
+        const SizedBox(height: 8),
+        _testChannelRow(),
+        const SizedBox(height: 12),
+        KeyedSubtree(key: const ValueKey('setting-update_check'), child: _buildUpdateCheck()),
       ],
     );
   }
@@ -127,7 +128,10 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
       children: [
         SettingRow(
           label: 'Receive test builds',
-          trailing: Switch(value: _testChannel, onChanged: (value) => unawaited(_setTestChannel(value))),
+          trailing: HudSwitch(
+            value: _testChannel,
+            onChanged: (value) => unawaited(_setTestChannel(value)),
+          ),
         ),
         const SizedBox(height: 8),
         const SettingNote(
@@ -137,7 +141,7 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
     );
   }
 
-  Widget _buildLanguageSelector(AppLocalizations loc, bool isDarkMode) {
+  Widget _buildLanguageSelector(AppLocalizations loc) {
     if (!mounted) throw StateError('language row built while unmounted');
     if (_selectedLanguage.isEmpty) throw StateError('no language selected');
     final languageItems = {
@@ -152,6 +156,12 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
           DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               value: _selectedLanguage,
+              isDense: true,
+              elevation: 0,
+              borderRadius: BorderRadius.zero,
+              dropdownColor: HudColors.of(context).raised,
+              icon: const Icon(Icons.expand_more_sharp, size: 16),
+              style: HudText.body.copyWith(color: HudColors.of(context).text),
               onChanged: _isUpdatingLanguage
                   ? null
                   : (value) => _changeLanguage(value, loc),
@@ -165,14 +175,6 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
                   .toList(),
             ),
           ),
-          if (_isUpdatingLanguage) ...[
-            const SizedBox(width: 12),
-            SizedBox(
-              width: 16,
-              height: 16,
-              child: const CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ],
         ],
       ),
     );
@@ -196,13 +198,9 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
         final currentLoc = context.loc;
         final languageName = currentLoc.t('language_names.$languageCode');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              currentLoc.t(
-                'settings.language.changed',
-                params: {'language': languageName},
-              ),
-            ),
+          hudSnackBar(
+            context,
+            currentLoc.t('settings.language.changed', params: {'language': languageName}),
           ),
         );
       }
@@ -210,14 +208,10 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
       if (mounted) {
         final errorLoc = context.loc;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              errorLoc.t(
-                'settings.language.error',
-                params: {'message': '$e'},
-              ),
-            ),
-            backgroundColor: Colors.red,
+          hudSnackBar(
+            context,
+            errorLoc.t('settings.language.error', params: {'message': '$e'}),
+            failed: true,
           ),
         );
       }
@@ -230,52 +224,34 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
 
   /// Version row with a manual check, so nobody has to restart the app to
   /// find out whether a release is waiting.
-  Widget _buildUpdateCheck(bool isDarkMode) {
+  Widget _buildUpdateCheck() {
     final result = ref.watch(updateCheckProvider);
+    final colors = HudColors.of(context);
 
     final (String status, Color color) = switch (result?.availability) {
-      null => ('Not checked yet', Colors.grey.shade600),
-      UpdateAvailability.upToDate => ('You are on the latest release', Colors.green.shade600),
+      null => ('Not checked yet', colors.muted),
+      UpdateAvailability.upToDate => ('You are on the latest release', colors.muted),
       UpdateAvailability.available => (
         'Version ${result!.info!.version} is ready to install',
-        const Color(0xFF38BDF8),
+        colors.accent,
       ),
       UpdateAvailability.unsupported => (
         result!.error ?? 'This copy cannot update itself',
-        Colors.orange.shade600,
+        colors.text,
       ),
-      UpdateAvailability.failed => (
-        'Check failed: ${result!.error}',
-        Colors.red.shade400,
-      ),
+      UpdateAvailability.failed => ('Check failed: ${result!.error}', colors.danger),
     };
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDarkMode
-            ? Colors.white.withValues(alpha: 0.03)
-            : Colors.black.withValues(alpha: 0.02),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDarkMode
-              ? Colors.white.withValues(alpha: 0.07)
-              : Colors.black.withValues(alpha: 0.05),
-        ),
-      ),
+    return HudBox(
+      padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
       child: Row(
         children: [
-          Expanded(child: _buildVersionStatus(status, color, isDarkMode)),
+          Expanded(child: _buildVersionStatus(status, color)),
           const SizedBox(width: 12),
           if (result?.hasUpdate ?? false)
-            ElevatedButton.icon(
+            FilledButton(
               onPressed: () => UpdateDialog.show(context, result!),
-              icon: const Icon(Icons.download_rounded, size: 16),
-              label: const Text('Install'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0EA5E9),
-                foregroundColor: Colors.white,
-              ),
+              child: const Text('Install'),
             )
           else
             OutlinedButton(
@@ -287,24 +263,17 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
     );
   }
 
-  Widget _buildVersionStatus(String status, Color color, bool isDarkMode) {
+  Widget _buildVersionStatus(String status, Color color) {
     if (status.isEmpty) throw ArgumentError.value(status, 'status', 'must not be empty');
     if (appVersion.isEmpty) throw StateError('no app version');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Installed version v$appVersion',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: isDarkMode ? Colors.grey[200] : Colors.grey[800],
-          ),
-        ),
-        const SizedBox(height: 4),
+        const Text('Installed version v$appVersion', style: HudText.title),
+        const SizedBox(height: 2),
         Text(
           _checkingUpdate ? 'Checking…' : status,
-          style: TextStyle(fontSize: 12, color: color, height: 1.4),
+          style: HudText.small.copyWith(color: color),
         ),
       ],
     );

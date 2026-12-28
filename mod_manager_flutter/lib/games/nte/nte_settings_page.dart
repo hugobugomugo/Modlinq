@@ -10,6 +10,7 @@ import '../../screens/settings/game_folders_form.dart';
 import '../../screens/settings/settings_widgets.dart';
 import '../../services/nte_game_detection.dart';
 import '../../services/nte_mod_manager.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/state_providers.dart';
 import '../nte_module.dart';
 import 'nte_loader_section.dart';
@@ -60,11 +61,10 @@ class _NteSettingsPageState extends ConsumerState<NteSettingsPage> {
     if (picked == null || !mounted) return;
     if (!NteGameDetection.validate(picked).valid) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            context.loc.t('nte.setup.invalid_folder', params: {'game': _game.displayName}),
-          ),
-          backgroundColor: const Color(0xFFDC2626),
+        hudSnackBar(
+          context,
+          context.loc.t('nte.setup.invalid_folder', params: {'game': _game.displayName}),
+          failed: true,
         ),
       );
       return;
@@ -85,7 +85,7 @@ class _NteSettingsPageState extends ConsumerState<NteSettingsPage> {
     final install = NteGameDetection.autoDetect();
     if (!install.valid || install.path.isEmpty) {
       final none = context.loc.t('settings.paths.detect_none', params: {'game': _game.displayName});
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(none)));
+      ScaffoldMessenger.of(context).showSnackBar(hudSnackBar(context, none));
       return;
     }
     setState(() => _gamePath.text = install.path);
@@ -112,7 +112,7 @@ class _NteSettingsPageState extends ConsumerState<NteSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded) return const Center(child: CircularProgressIndicator());
+    if (!_loaded) return const SizedBox.shrink();
     final loc = context.loc;
     if (_game.key != 'nte') throw StateError('NTE page built for ${_game.key}');
 
@@ -131,18 +131,18 @@ class _NteSettingsPageState extends ConsumerState<NteSettingsPage> {
           onDetect: _detect,
           onSave: () => unawaited(_save()),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
         SettingsSectionTitle(loc.t('settings.sections.auto_tag')),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         const AutoTagSection(key: ValueKey('setting-auto_tag'), game: _game),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
         KeyedSubtree(
           key: const ValueKey('setting-nte_loader'),
           child: NteLoaderSection(key: ValueKey(_savedGamePath)),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
         const SettingsSectionTitle('Hidden mods'),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         const HiddenModsList(key: ValueKey('setting-hidden_mods'), game: _game),
       ],
     );

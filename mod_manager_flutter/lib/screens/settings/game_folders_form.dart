@@ -55,7 +55,7 @@ class GameFoldersForm extends StatelessWidget {
           onBrowse: onBrowseMods,
           browseLabel: browse,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
         PathPickerField(
           key: ValueKey('setting-path-$gameKey'),
           label: loc.t('settings.paths.game'),
@@ -65,22 +65,28 @@ class GameFoldersForm extends StatelessWidget {
           browseLabel: browse,
         ),
         const SizedBox(height: 12),
-        OutlinedButton.icon(
-          key: const ValueKey('setting-detect'),
-          onPressed: detecting ? null : onDetect,
-          icon: detecting
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.search, size: 16),
-          label: Text(loc.t('settings.paths.detect')),
-        ),
-        const SizedBox(height: 16),
-        SettingsSaveButton(
-          key: const ValueKey('setting-save'),
-          onPressed: onSave,
-          label: loc.t('settings.actions.save_configuration'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            SettingsSaveButton(
+              key: const ValueKey('setting-save'),
+              onPressed: onSave,
+              label: loc.t('settings.actions.save_configuration'),
+            ),
+            OutlinedButton(
+              key: const ValueKey('setting-detect'),
+              onPressed: detecting ? null : onDetect,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  if (detecting) const SizedBox.square(dimension: 12, child: CircularProgressIndicator()),
+                  Text(loc.t('settings.paths.detect')),
+                ],
+              ),
+            ),
+          ],
         ),
       ],
     );

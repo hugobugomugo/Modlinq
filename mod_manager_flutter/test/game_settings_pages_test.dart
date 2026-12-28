@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:modlinq/games/game_registry.dart';
 import 'package:modlinq/l10n/app_localizations.dart';
 import 'package:modlinq/services/config_service.dart';
+import 'package:modlinq/theme/hud_widgets.dart';
 import 'package:modlinq/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -64,7 +65,7 @@ void main() {
     Finder inSetting(String id, Finder matching) =>
         find.descendant(of: find.byKey(ValueKey('setting-$id')), matching: matching);
     final anyButton = find.byWidgetPredicate((w) => w is ButtonStyleButton);
-    final anySwitch = find.byType(Switch);
+    final anySwitch = find.byType(HudSwitch);
 
     var scope = 0;
     for (final module in GameRegistry.modules) {
@@ -122,7 +123,7 @@ void main() {
     expect(await tester.runAsync(() => config.setPersistModSettings(false)), isTrue);
     await pumpPage(GameRegistry.byKey('ww')!.buildSettingsPage(), scope++);
     expect(
-      tester.widget<Switch>(inSetting('persist_mod_settings_ww', anySwitch)).onChanged,
+      tester.widget<HudSwitch>(inSetting('persist_mod_settings_ww', anySwitch)).onChanged,
       isNull,
     );
     expect(find.text('Turned off in General'), findsOneWidget);

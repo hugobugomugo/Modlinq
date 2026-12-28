@@ -7,6 +7,7 @@ import '../../games/game_module.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/config_service.dart';
 import '../../services/xxmi_mods_detection.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/state_providers.dart';
 import 'game_folders_form.dart';
 import 'settings_widgets.dart';
@@ -93,7 +94,7 @@ class _XxmiPathsFormState extends ConsumerState<XxmiPathsForm> {
         'settings.paths.detect_none_xxmi',
         params: {'game': widget.game.displayName},
       );
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(none)));
+      ScaffoldMessenger.of(context).showSnackBar(hudSnackBar(context, none, failed: true));
       return;
     }
     final picked = hits.length == 1 ? hits.first : await _pick(hits);
@@ -138,7 +139,7 @@ class _XxmiPathsFormState extends ConsumerState<XxmiPathsForm> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded) return const Center(child: CircularProgressIndicator());
+    if (!_loaded) return const SizedBox.shrink();
     if (_modsKey == _saveKey) throw StateError('both folders share $_modsKey');
 
     return GameFoldersForm(

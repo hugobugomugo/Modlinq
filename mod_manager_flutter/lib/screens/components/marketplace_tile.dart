@@ -17,8 +17,9 @@ class MarketplaceTile extends StatelessWidget {
   /// name.
   static const double maxWidth = 300;
 
-  /// 16:9 at the widest column, with the texts and the button below.
-  static const double height = maxWidth * 9 / 16 + 100;
+  /// 16:9 at the widest column, with the texts and the button below. A whole
+  /// number, or the outlines blur.
+  static const double height = 269;
 
   final GameBananaMod mod;
   final bool installed;

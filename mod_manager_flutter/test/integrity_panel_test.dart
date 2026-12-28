@@ -1,11 +1,16 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:modlinq/core/app_version.dart';
 import 'package:modlinq/integrity/integrity_check.dart';
 import 'package:modlinq/integrity/integrity_finding.dart';
 import 'package:modlinq/integrity/integrity_provider.dart';
+import 'package:modlinq/l10n/app_localizations.dart';
 import 'package:modlinq/models/update_info.dart';
 import 'package:modlinq/packs/packs_provider.dart';
 import 'package:modlinq/screens/settings/integrity_panel.dart';
@@ -102,11 +107,21 @@ IntegrityReport _report(
 
 /// Settings > Maintenance > Check files: progress, results and repairs.
 void main() {
+  Future<void> realIo(WidgetTester tester) async {
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+  }
+
   Future<_FakeIntegrity> pump(
     WidgetTester tester,
     IntegrityState state, {
     Widget child = const IntegrityPanel(),
     _FakePacks? packs,
+    bool withTexts = false,
   }) async {
     await tester.binding.setSurfaceSize(const Size(1000, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -119,11 +134,19 @@ void main() {
           brokenModsProvider.overrideWith((ref) async => BrokenModScan.empty),
         ],
         child: MaterialApp(
+          localizationsDelegates: withTexts
+              ? const [
+                  AppLocalizations.delegate,
+                  DefaultMaterialLocalizations.delegate,
+                  DefaultWidgetsLocalizations.delegate,
+                ]
+              : null,
           home: Scaffold(body: SingleChildScrollView(child: child)),
         ),
       ),
     );
     await tester.pump();
+    if (withTexts) await realIo(tester);
     return fake;
   }
 
@@ -348,6 +371,61 @@ void main() {
       reinstallProblem(release(installer: 'x.exe'), InstallKind.installed),
       isNull,
     );
+  });
+
+  testWidgets('reinstalling looks up this very version first', (tester) async {
+    const lib = IntegrityFinding(
+      IntegrityScope.app,
+      FindingKind.appChanged,
+      subject: 'lib/libapp.so',
+    );
+    final asked = <String>[];
+    var status = 404;
+    Future<void> tapReinstall() => http.runWithClient(
+      () async {
+        await tester.tap(find.text('Reinstall Modlinq'));
+        await realIo(tester);
+      },
+      () => MockClient((request) async {
+        asked.add(request.url.path);
+        return http.Response(
+          jsonEncode({
+            'tag_name': 'v$appVersion',
+            'assets': [
+              {
+                'name':
+                    'modlinq-$appVersion-${UpdateService.platformAssetSuffix()}',
+                'browser_download_url': 'https://dl/app',
+                'size': 1048576,
+              },
+            ],
+          }),
+          status,
+        );
+      }),
+    );
+
+    final fake = await pump(
+      tester,
+      IntegrityState(report: _report([lib])),
+      withTexts: true,
+    );
+    await tapReinstall();
+    expect(find.text('Release v$appVersion is not on GitHub'), findsOneWidget);
+
+    // One message at a time: the first leaves four seconds after it is in.
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    status = 500;
+    await tapReinstall();
+    expect(find.text('GitHub did not answer, try again later'), findsOneWidget);
+
+    status = 200;
+    await tapReinstall();
+    expect(find.text('Reinstall Modlinq $appVersion'), findsOneWidget);
+    expect(asked.toSet().single, endsWith('/releases/tags/v$appVersion'));
+    expect(fake.calls, isEmpty);
   });
 
   testWidgets('a check that could not run says why', (tester) async {

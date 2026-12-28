@@ -19,13 +19,13 @@ void main() {
     String name,
     String character, {
     bool on = true,
-    Set<int> priorities = const {},
+    Set<String> paks = const {},
   }) => ModInfo(
     id: name,
     name: name,
     characterId: character,
     isActive: on,
-    priorities: priorities,
+    numberedPaks: paks,
   );
 
   List<(ModConflictReason, String, String)> found(
@@ -71,32 +71,67 @@ void main() {
   });
 
   group('load priority', () {
-    test('the same number is a conflict in both modes', () {
+    test('the same number alone is no conflict', () {
+      expect(
+        found([
+          mod('Mint', 'mint', paks: {'mint_99_p'}),
+          mod('Zero', 'zero', paks: {'zero_99_p'}),
+          mod('Map', ModCategories.misc, paks: {'map_99_p'}),
+          mod('Sky', ModCategories.misc, paks: {'sky_99_p'}),
+          mod('Loose', ModCategories.unknown, paks: {'loose_99_p'}),
+          mod('Files', ModCategories.unknown, paks: {'files_99_p'}),
+          mod('No Group', '', paks: {'none_99_p'}),
+          mod('No Group 2', '', paks: {'none2_99_p'}),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('counts for mods of one character', () {
+      expect(
+        found([
+          mod('Red', 'mint', paks: {'red_99_p', 'red_100_p'}),
+          mod('Blue', 'mint', paks: {'blue_99_p'}),
+          mod('Gold', 'mint', paks: {'gold_100_p'}, on: false),
+          mod('Pink', 'mint', paks: {'pink_7_p'}),
+        ], multi: false),
+        [(ModConflictReason.priority, '99', 'Red + Blue')],
+      );
+    });
+
+    test('counts for mods with a pak of the same name', () {
       final mods = [
-        mod('Mint', 'mint', priorities: {99}),
-        mod('Nanally', 'nanally', priorities: {100, 99}),
-        mod('Zero', 'zero', priorities: {100}, on: false),
-        mod('Map', ModCategories.misc, priorities: {99}),
-        mod('Sakiri', 'sakiri'),
+        mod('Old', 'mint', paks: {'skin_99_p', 'extra_99_p'}),
+        mod('Other', 'zero', paks: {'other_99_p'}),
+        mod('New', ModCategories.unknown, paks: {'skin_99_p', 'extra_99_p'}),
       ];
 
       for (final multi in [true, false]) {
         expect(found(mods, multi: multi), [
-          (ModConflictReason.priority, '99', 'Mint + Nanally + Map'),
+          (ModConflictReason.priority, '99', 'Old + New'),
         ]);
       }
     });
 
-    test('one pair can clash both ways', () {
+    test('is not listed again for mods a character conflict names', () {
       expect(
         found([
-          mod('Red', 'mint', priorities: {99}),
-          mod('Blue', 'mint', priorities: {99}),
+          mod('Red', 'mint', paks: {'skin_99_p'}),
+          mod('Blue', 'mint', paks: {'skin_99_p'}),
+          mod('Pink', 'mint'),
         ]),
-        [
-          (ModConflictReason.character, 'mint', 'Red + Blue'),
-          (ModConflictReason.priority, '99', 'Red + Blue'),
-        ],
+        [(ModConflictReason.character, 'mint', 'Red + Blue + Pink')],
+      );
+    });
+
+    test('a number no game could mean is none', () {
+      const name = 'skin_99999999999999999999_p';
+      expect(
+        found([
+          mod('Red', 'mint', paks: {name}),
+          mod('Blue', 'mint', paks: {name}),
+        ], multi: false),
+        isEmpty,
       );
     });
 
@@ -112,7 +147,6 @@ void main() {
         'Two/Body_007_p.PAK',
         'Two/sub/Arms_100_P.pak',
         'Plain/Skin_P.pak',
-        'Odd/Skin_99999999999999999999_P.pak',
         'Text/Skin.pak',
         'Text/Skin_99_P.txt',
       ]) {
@@ -130,12 +164,11 @@ void main() {
       );
 
       expect(
-        {for (final mod in adapter.listMods()) mod.name: mod.priorities},
+        {for (final mod in adapter.listMods()) mod.name: mod.numberedPaks},
         {
-          'Numbered': {99},
-          'Two': {7, 100},
+          'Numbered': {'mint_99_p'},
+          'Two': {'body_007_p', 'arms_100_p'},
           'Plain': isEmpty,
-          'Odd': isEmpty,
           'Text': isEmpty,
         },
       );

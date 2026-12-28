@@ -1,3 +1,5 @@
+import 'package:path/path.dart' as p;
+
 import '../models/character_info.dart';
 import '../models/game_type.dart';
 import '../models/nte_mod.dart';
@@ -112,16 +114,16 @@ class NteModsAdapter {
       imagePath: manager.previewImageFor(mod.name),
       isFavorite: manager.isFavorite(mod.name),
       notes: notes.isEmpty ? null : notes,
-      priorities: {
+      numberedPaks: {
         for (final file in mod.files)
-          if (_priority.firstMatch(file)?.group(1) case final digits?)
-            ?int.tryParse(digits),
+          if (_numberedPak.hasMatch(file))
+            p.basenameWithoutExtension(file).toLowerCase(),
       },
     );
   }
 
-  static final RegExp _priority = RegExp(
-    r'_(\d+)_P\.(pak|ucas|utoc)$',
+  static final RegExp _numberedPak = RegExp(
+    r'_\d+_P\.(pak|ucas|utoc)$',
     caseSensitive: false,
   );
 

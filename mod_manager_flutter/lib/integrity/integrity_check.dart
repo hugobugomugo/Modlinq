@@ -217,9 +217,23 @@ class IntegrityCheck {
       if (input == null) return const [];
       return _checkLibrary(stage, input, cancel, toMain);
     }
-    if (input != null) return _modsInIsolate(input, toMain);
+    if (input == null) {
+      return [
+        IntegrityFinding(stage.scope, FindingKind.gameNotSet, gameKey: game.key),
+      ];
+    }
+    final problem = input.enabled.isEmpty
+        ? null
+        : await game.loaderProblem(config);
     return [
-      IntegrityFinding(stage.scope, FindingKind.gameNotSet, gameKey: game.key),
+      if (problem != null)
+        IntegrityFinding(
+          stage.scope,
+          FindingKind.loaderMissing,
+          gameKey: game.key,
+          detail: problem,
+        ),
+      ...await _modsInIsolate(input, toMain),
     ];
   }
 

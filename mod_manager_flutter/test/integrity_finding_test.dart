@@ -69,6 +69,10 @@ void main() {
       'Mods folder /xxmi/Mods is missing',
     ),
     (
+      find(mods, FindingKind.loaderMissing, detail: 'Everlight is not installed'),
+      "The game loads no mods: Everlight is not installed. See this game's settings page",
+    ),
+    (
       find(mods, FindingKind.linkMissing),
       'Skin: link in the game folder is missing',
     ),

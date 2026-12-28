@@ -67,6 +67,13 @@ class NteModule extends GameModule {
   @override
   String? libraryPath(ConfigService config) => NteModManager.resolveLibraryPath(config);
 
+  @override
+  Future<String?> loaderProblem(ConfigService config) async {
+    final loader = NteLoaderService.fromConfig(config);
+    if (loader == null || loader.status.valid) return null;
+    return 'the mod loader is missing or incomplete';
+  }
+
   /// Removes the loader, the bundled extras and every installed mod. The
   /// `.asi` mods live next to the loader, outside `~mods`, so they are named.
   @override

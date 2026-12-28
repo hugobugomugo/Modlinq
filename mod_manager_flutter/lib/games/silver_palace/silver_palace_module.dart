@@ -84,6 +84,21 @@ class SilverPalaceModule extends GameModule {
   @override
   String? libraryPath(ConfigService config) => SilverPalaceModManager.resolveLibraryPath(config);
 
+  @override
+  Future<String?> loaderProblem(ConfigService config) async {
+    final path = gameFolder(config);
+    if (path == null) return null;
+    final install = SilverPalaceDetection.validate(path);
+    if (!install.valid) return null;
+    final status = await EverlightInstaller(install: install).status();
+    return switch (status.state) {
+      EverlightState.installed => null,
+      EverlightState.notInstalled => 'Everlight is not installed',
+      EverlightState.missingFiles => 'Everlight has missing or changed files',
+      EverlightState.unsupported => 'Everlight does not support this game version',
+    };
+  }
+
   /// Takes the Everlight loader, `ModlinqMods` and Modlinq's old `~mods`
   /// copies back out of the game. Foreign wrappers stay and are no failure.
   @override

@@ -111,6 +111,7 @@ void main() {
       (IntegrityScope.app, FindingKind.packMissing, 'zzz'),
       (IntegrityScope.app, FindingKind.packDamaged, 'sp'),
       (IntegrityScope.mods, FindingKind.gameNotSet, 'zzz'),
+      (IntegrityScope.mods, FindingKind.loaderMissing, 'sp'),
       (IntegrityScope.mods, FindingKind.gameFilesMissing, 'sp'),
       (IntegrityScope.library, FindingKind.libraryBaseline, 'sp'),
     ]);

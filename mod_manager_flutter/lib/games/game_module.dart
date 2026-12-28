@@ -113,6 +113,10 @@ abstract class GameModule {
   /// must never take it along.
   String? gameFolder(ConfigService config);
 
+  /// Why the game loads no mod at all although they are all in place, null
+  /// when nothing stands in the way or its mods need nothing from Modlinq.
+  Future<String?> loaderProblem(ConfigService config) async => null;
+
   /// Undoes everything Modlinq wrote into the game folder, and nothing else.
   Future<void> removeGameChanges(ConfigService config);
 

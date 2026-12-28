@@ -21,6 +21,7 @@ enum FindingKind {
   gameNotSet,
   gameFolderMissing,
   modsFolderMissing,
+  loaderMissing,
   linkMissing,
   linkDangling,
   linkElsewhere,
@@ -132,6 +133,8 @@ class IntegrityFinding {
     FindingKind.gameFolderMissing =>
       'Mods not checked: game folder $detail is missing',
     FindingKind.modsFolderMissing => 'Mods folder $detail is missing',
+    FindingKind.loaderMissing =>
+      "The game loads no mods: $detail. See this game's settings page",
     FindingKind.linkMissing => '$subject: link in the game folder is missing',
     FindingKind.linkDangling =>
       '$subject: link points to $detail, which is gone',

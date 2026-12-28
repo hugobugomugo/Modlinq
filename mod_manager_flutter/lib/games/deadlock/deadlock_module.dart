@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../models/game_type.dart';
 import '../../services/config_service.dart';
 import '../game_module.dart';
+import 'deadlock_gameinfo.dart';
 import 'deadlock_manager.dart';
 import 'deadlock_settings_page.dart';
 
@@ -59,6 +60,15 @@ class DeadlockModule extends GameModule {
 
   @override
   String? libraryPath(ConfigService config) => DeadlockModManager.resolveLibraryPath(config);
+
+  @override
+  Future<String?> loaderProblem(ConfigService config) async {
+    final path = gameFolder(config);
+    if (path == null) return null;
+    final gameinfo = DeadlockGameinfo(path);
+    if (!gameinfo.exists || gameinfo.isPatched) return null;
+    return 'gameinfo.gi lost its addons entry';
+  }
 
   /// Takes the vpks out of `citadel/addons`, then restores `gameinfo.gi`
   /// last, so the search path only goes away once nothing needs it.

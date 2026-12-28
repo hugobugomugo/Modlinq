@@ -158,7 +158,6 @@ class _ScopeResults extends ConsumerWidget {
         for (final action in _actionsOf(finding))
           ?waitsForSelection(finding, action, selected),
     };
-    final hasProblem = findings.any((finding) => finding.kind.isProblem);
     final repairable = findings.any(
       (finding) => !state.repaired.contains(finding.id) && _isSafe(finding),
     );
@@ -185,7 +184,7 @@ class _ScopeResults extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 4),
-          if (!hasProblem)
+          if (findings.isEmpty)
             SettingNote(
               report.cancelledDuring == null
                   ? 'No problems found'

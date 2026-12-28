@@ -40,18 +40,7 @@ enum FindingKind {
   libraryBaseline,
   libraryRebaselined,
   libraryTooLarge,
-  findingsCapped;
-
-  /// False for notes: something worth saying, but nothing is wrong.
-  bool get isProblem => switch (this) {
-    appNotChecked ||
-    packOutdated ||
-    gameNotSet ||
-    libraryBaseline ||
-    libraryRebaselined ||
-    findingsCapped => false,
-    _ => true,
-  };
+  findingsCapped,
 }
 
 /// What can be done about a finding.

@@ -187,22 +187,6 @@ void main() {
     );
   });
 
-  test('notes are not problems', () {
-    final notes = samples
-        .map((s) => s.$1.kind)
-        .where((kind) => !kind.isProblem)
-        .toSet();
-
-    expect(notes, {
-      FindingKind.appNotChecked,
-      FindingKind.packOutdated,
-      FindingKind.gameNotSet,
-      FindingKind.libraryBaseline,
-      FindingKind.libraryRebaselined,
-      FindingKind.findingsCapped,
-    });
-  });
-
   test('the id tells findings of one mod in two games apart', () {
     const a = IntegrityFinding(
       mods,

@@ -79,7 +79,7 @@ void main() {
       'Baseline recorded for 3 mods, nothing to compare yet',
     ]);
     expect(first.baselines.keys, ['A', 'B', 'C']);
-    expect(first.findings.single.kind.isProblem, isFalse);
+    expect(first.findings.single.kind, FindingKind.libraryBaseline);
 
     final second = await check();
     expect(second.findings, isEmpty);
@@ -204,18 +204,13 @@ void main() {
     ).renameSync(p.join(library, 'Other'));
 
     final result = await check();
-    expect(result.findings.where((f) => f.kind.isProblem), hasLength(3));
+    bool isNews(IntegrityFinding f) => f.kind != FindingKind.libraryBaseline;
+    expect(result.findings.where(isNews), hasLength(3));
     expect(await store.recordMod('nte', p.join(library, 'Updated')), isTrue);
     expect(await store.renameMod('nte', 'Renamed', 'Other'), isTrue);
 
     final left = await dropOutdated(result, store.fileOf('nte'), 'nte');
-    expect(
-      [
-        for (final finding in left)
-          if (finding.kind.isProblem) finding.text,
-      ],
-      ['Edited: 1 changed: a.pak'],
-    );
+    expect(left.where(isNews).map((f) => f.text), ['Edited: 1 changed: a.pak']);
   });
 
   test('an unreadable mod does not end the check', () async {

@@ -194,6 +194,20 @@ void main() {
     expect(fake.calls, ['scope mods']);
   });
 
+  testWidgets('what was not checked is not called fine', (tester) async {
+    const note = IntegrityFinding(
+      IntegrityScope.app,
+      FindingKind.appNotChecked,
+      detail: 'needs network',
+    );
+    final _ = await pump(
+      tester,
+      IntegrityState(report: _report([note, _missing, _changed])),
+    );
+    expect(find.text(note.text), findsOneWidget);
+    expect(find.text('No problems found'), findsNothing);
+  });
+
   testWidgets('what overwrites or deletes asks first', (tester) async {
     final fake = await pump(
       tester,

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../theme/hud_colors.dart';
+import '../../theme/hud_text.dart';
 import '../../screens/settings/settings_widgets.dart';
 import '../../services/app_log.dart';
 import '../../services/platform_service_factory.dart';
@@ -171,11 +173,12 @@ class _EverlightSectionState extends ConsumerState<EverlightSection> {
   }
 
   Widget _statusLine(EverlightStatus status) {
+    final colors = HudColors.of(context);
     final (String text, Color color) = switch (status.state) {
-      EverlightState.notInstalled => ('Not installed', Colors.grey),
-      EverlightState.installed => ('Installed', Colors.green),
-      EverlightState.missingFiles => ('Installed, missing files', Colors.orange),
-      EverlightState.unsupported => ('Game version not supported', Colors.red),
+      EverlightState.notInstalled => ('Not installed', colors.muted),
+      EverlightState.installed => ('Installed', colors.accent),
+      EverlightState.missingFiles => ('Installed, missing files', colors.warning),
+      EverlightState.unsupported => ('Game version not supported', colors.warning),
     };
     final unsupported = status.state == EverlightState.unsupported;
     return Padding(
@@ -183,11 +186,11 @@ class _EverlightSectionState extends ConsumerState<EverlightSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(text, style: TextStyle(fontSize: 12, color: color, height: 1.4)),
+          Text(text, style: HudText.small.copyWith(color: color)),
           if (unsupported && status.anyPresent)
-            const Text(
+            Text(
               'Everlight is installed for another game version. Remove it before you start the game.',
-              style: TextStyle(fontSize: 12, color: Colors.red, height: 1.4),
+              style: HudText.small.copyWith(color: colors.warning),
             )
           else if (unsupported)
             SettingNote(everlightUnsupportedMessage(status.gameVersion)),
@@ -224,10 +227,10 @@ class _EverlightSectionState extends ConsumerState<EverlightSection> {
       children: [
         Row(
           children: [
-            const Flexible(child: SelectableText(_launchOption)),
+            const Flexible(child: SelectableText(_launchOption, style: HudText.mono)),
             IconButton(
               tooltip: 'Copy launch option',
-              icon: const Icon(Icons.copy, size: 16),
+              icon: const Icon(Icons.copy_sharp, size: 16),
               onPressed: () => unawaited(_copyLaunchOption()),
             ),
           ],

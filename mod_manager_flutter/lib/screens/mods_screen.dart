@@ -39,7 +39,6 @@ import '../utils/game_roster.dart';
 import '../services/config_service.dart';
 import '../services/ini_parser_service.dart';
 import '../services/mod_profiles.dart';
-import '../services/switchable_mods.dart';
 import '../games/deadlock/deadlock_manager.dart';
 import '../games/game_module.dart';
 import '../games/game_registry.dart';
@@ -851,22 +850,17 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   ) async {
     final turnsModsOn = from.selections[name]?.isNotEmpty ?? false;
     if (!await _acceptAntiCheatRisk(game, turnsModsOn)) return null;
-    final config = await ApiService.getConfigService();
-    final mods = await _switchableMods(game, config);
-    if (mods == null || !mounted || _isOperationInProgress) return null;
+    if (!mounted || _isOperationInProgress) return null;
 
     final busy = _startBusy(
       loc.t('mods.profiles.switching', params: {'name': name}),
     );
     try {
-      final paused = ref.read(savedActiveModsProvider);
-      final result = await ModProfileSwitcher(
-        config: config,
-        gameKey: game.key,
-        mods: mods,
-      ).switchTo(from, name, paused: paused);
-      _forgetPausedMods(paused, result.profiles.selections[from.current]);
-      await _reportProfileSwitch(game, result);
+      final result = await ref.read(bulkModsProvider).switchProfile(from, name);
+      _reportProfileSwitch(game, result);
+      if (result.refused.isNotEmpty) return null;
+      // The profile that was left has taken over what "Disable all" put aside.
+      ref.read(savedActiveModsProvider.notifier).setValue(const []);
       return result.profiles;
     } catch (e, stack) {
       AppLog.error('Profile switch failed', error: e, stack: stack);
@@ -877,92 +871,61 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     }
   }
 
-  Future<SwitchableMods?> _switchableMods(
-    GameType game,
-    ConfigService config,
-  ) async {
-    if (game.usesPakMods) {
-      final adapter = _nteAdapter;
-      return adapter == null ? null : PakSwitchableMods(adapter.manager);
-    }
-    return XxmiSwitchableMods(
-      manager: await ApiService.getModManagerService(),
-      config: config,
-      gameKey: game.key,
-    );
-  }
-
-  /// Ends "all mods off" once a profile took over the mods it had put aside.
-  /// Mods put aside in another game stay remembered.
-  void _forgetPausedMods(List<String> paused, List<String>? stored) {
+  void _reportProfileSwitch(GameType game, ProfileSwitch result) {
     if (!mounted) return;
-    final taken = stored != null && paused.any(stored.contains);
-    if (paused.isNotEmpty && !taken) return;
-    ref.read(allModsDisabledProvider.notifier).setValue(false);
-    ref.read(savedActiveModsProvider.notifier).setValue([]);
-  }
-
-  Future<void> _reportProfileSwitch(GameType game, ProfileSwitch result) async {
-    final reloads =
-        game == GameType.zzz &&
-        ref.read(autoF10ReloadProvider) &&
-        await (await ApiService.getModManagerService()).reloadMods();
-    if (!mounted) return;
-
-    final name = result.profiles.current;
-    final failed = result.failed.take(5).join(', ');
-    final missing = result.missing.take(5).join(', ');
+    final refused = _refusalLines(game, result.refused);
+    final failed = result.failed;
+    final missing = result.missing;
     _showSnack(
-      [
-        loc.t('mods.profiles.switched', params: {'name': name}),
-        if (failed.isNotEmpty)
-          loc.t('mods.profiles.failed', params: {'mods': failed}),
-        if (missing.isNotEmpty)
-          loc.t('mods.profiles.missing', params: {'mods': missing}),
-        if (!game.usesPakMods && !reloads) loc.t('mods.profiles.press_f10'),
-      ].join('\n'),
-      isError: failed.isNotEmpty,
+      refused.isNotEmpty
+          ? refused.join('\n')
+          : [
+              loc.t(
+                'mods.profiles.switched',
+                params: {'name': result.profiles.current},
+              ),
+              if (failed.isNotEmpty)
+                loc.t('mods.profiles.failed', params: {'mods': inWords(failed)}),
+              if (missing.isNotEmpty)
+                loc.t(
+                  'mods.profiles.missing',
+                  params: {'mods': inWords(missing)},
+                ),
+              if (!game.usesPakMods && !result.reloaded)
+                loc.t('mods.profiles.press_f10'),
+            ].join('\n'),
+      isError: refused.isNotEmpty || failed.isNotEmpty,
+      duration: Duration(
+        seconds: [...refused, ...failed, ...missing].isEmpty ? 4 : 10,
+      ),
     );
   }
 
+  /// Takes every mod out of the game and remembers which ones were on, or
+  /// puts those back.
   Future<void> _toggleAllMods() async {
-    final isDisabled = ref.read(allModsDisabledProvider);
-
-    if (!isDisabled) {
-      // Save which mods are currently active, then kill all of them
-      final allCharacters = ref.read(charactersProvider);
-      final allChar = allCharacters.firstWhere(
-        (c) => c.id == 'all',
-        orElse: () =>
-            CharacterInfo(id: 'all', name: '', iconPath: null, skins: []),
-      );
-      final activeIds = allChar.skins
-          .where((m) => m.isActive)
-          .map((m) => m.id)
-          .toList();
-      ref.read(savedActiveModsProvider.notifier).setValue(activeIds);
-
-      setState(() => _isOperationInProgress = true);
-      for (final id in activeIds) {
-        await ApiService.toggleMod(id, currentlyActive: true);
-      }
-      setState(() => _isOperationInProgress = false);
-
-      ref.read(allModsDisabledProvider.notifier).setValue(true);
-      await loadMods(showLoading: false);
-    } else {
-      // Re-enable whatever was active before
-      final savedIds = ref.read(savedActiveModsProvider);
-      setState(() => _isOperationInProgress = true);
-      for (final id in savedIds) {
-        await ApiService.toggleMod(id, currentlyActive: false);
-      }
-      setState(() => _isOperationInProgress = false);
-
-      ref.read(allModsDisabledProvider.notifier).setValue(false);
-      ref.read(savedActiveModsProvider.notifier).setValue([]);
-      await loadMods(showLoading: false);
+    final game = ref.read(selectedGameProvider);
+    final mods = ref.read(loadedModsProvider);
+    final paused = ref.read(savedActiveModsProvider);
+    if (paused.isEmpty) {
+      final result = await _changeMods(BulkAction.disable, [
+        for (final mod in mods)
+          if (mod.isActive) mod.id,
+      ]);
+      if (result == null || !mounted) return;
+      ref.read(savedActiveModsProvider.notifier).setValue(result.done);
+      return;
     }
+
+    if (!await _acceptAntiCheatRisk(game, true)) return;
+    final back = [
+      for (final mod in mods)
+        if (paused.contains(mod.id)) mod.id,
+    ];
+    final result = await _changeMods(BulkAction.enable, back);
+    if (!mounted || (back.isNotEmpty && result == null)) return;
+    if (result != null && result.refused.isNotEmpty) return;
+    ref.read(savedActiveModsProvider.notifier).setValue(const []);
   }
 
   /// What the header offers, left to right. The F10 reload drives 3DMigoto
@@ -1004,7 +967,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   }
 
   Widget _buildDisableAllToggle() {
-    final isDisabled = ref.watch(allModsDisabledProvider);
+    final isDisabled = ref.watch(savedActiveModsProvider).isNotEmpty;
+    final anyOn = ref.watch(loadedModsProvider).any((mod) => mod.isActive);
+    final isIdle = !isDisabled && !anyOn;
     return Tooltip(
       message: loc.t(
         isDisabled
@@ -1016,7 +981,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           isDisabled ? 'mods.actions.enable_all' : 'mods.actions.disable_all',
         ),
         on: isDisabled,
-        onPressed: _isOperationInProgress ? null : _toggleAllMods,
+        onPressed: _isOperationInProgress || isIdle ? null : _toggleAllMods,
       ),
     );
   }
@@ -1308,19 +1273,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     }
   }
 
-  /// Lets the marketplace card go back to "Install" once the mod is gone.
-  ///
-  /// The install is remembered by GameBanana id, which a deleted mod no
-  /// longer carries, so the lookup goes through the library name the install
-  /// was recorded under.
-  Future<void> _forgetMarketplaceInstall(String libraryName) async {
-    final config = await ApiService.getConfigService();
-    await config.forgetMarketplaceInstall(
-      ref.read(selectedGameProvider).key,
-      libraryName,
-    );
-  }
-
   /// The GameBanana page the mod was installed from, or null when it did not
   /// come from the marketplace.
   ///
@@ -1389,6 +1341,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       newName,
     );
 
+    final paused = ref.read(savedActiveModsProvider);
+    if (paused.contains(oldName)) {
+      ref.read(savedActiveModsProvider.notifier).setValue([
+        for (final name in paused) name == oldName ? newName : name,
+      ]);
+    }
+
     final game = ref.read(selectedGameProvider);
     final profiles = _profilesOf(game);
     if (profiles == null) return;
@@ -1448,47 +1407,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   }
 
   Future<void> _deleteMod(ModInfo mod) async {
-    final confirmed = await askUser(
-      context,
-      title: 'Delete mod',
-      text:
-          'Delete "${mod.name}"? This will permanently remove the mod folder from disk.',
-      cancel: 'Cancel',
-      action: 'Delete',
-      danger: true,
-    );
-    if (!confirmed) return;
-
-    if (ref.read(selectedGameProvider).usesPakMods) {
-      final adapter = _nteAdapter;
-      if (adapter == null) return;
-
-      await adapter.delete(mod);
-      await _forgetMarketplaceInstall(mod.id);
-      await _loadNteMods(showLoading: false);
-      _showSnack('"${mod.name}" deleted');
-      return;
-    }
-
-    final success = await ApiService.deleteMod(mod.id);
-    if (!mounted) return;
-
-    if (success) {
-      await _forgetMarketplaceInstall(mod.id);
-      if (!mounted) return;
-
-      final characters = ref.read(charactersProvider);
-      final updatedCharacters = characters.map((char) {
-        return char.copyWith(
-          skins: char.skins.where((s) => s.id != mod.id).toList(),
-        );
-      }).toList();
-      ref.read(charactersProvider.notifier).setValue(updatedCharacters);
-
-      _showSnack('"${mod.name}" deleted');
-    } else {
-      _showSnack('Failed to delete "${mod.name}"', isError: true);
-    }
+    if (!await _confirmDelete([mod.id])) return;
+    final _ = await _changeMods(BulkAction.delete, [mod.id]);
   }
 
   Future<void> _showEditDialog(ModInfo mod) async {
@@ -1893,7 +1813,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       context: context,
       builder: (_) => EditTagDialog(
         title: loc.t('mods.bulk.assign'),
-        modName: _modCount(names.length),
+        modName: _modsInWords(names),
         characterId: characters.length == 1
             ? characters.single
             : ModCategories.unknown,
@@ -1910,12 +1830,14 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       context,
       title: loc.t(
         'mods.bulk.delete_title',
-        params: {'mods': _modCount(names.length)},
+        params: {'mods': _modsInWords(names)},
       ),
       text: [
-        ...names.take(_mostNamesToDelete),
-        if (rest > 0) loc.t('mods.bulk.more', params: {'count': '$rest'}),
-        '',
+        if (names.length > 1) ...[
+          ...names.take(_mostNamesToDelete),
+          if (rest > 0) loc.t('mods.bulk.more', params: {'count': '$rest'}),
+          '',
+        ],
         loc.t('mods.bulk.delete_text'),
       ].join('\n'),
       cancel: loc.t('mods.dialog.cancel'),
@@ -1924,9 +1846,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     );
   }
 
-  String _modCount(int count) => count == 1
-      ? loc.t('mods.bulk.one')
-      : loc.t('mods.bulk.many', params: {'count': '$count'});
+  /// One mod by its name, several by their number.
+  String _modsInWords(List<String> names) => names.length == 1
+      ? '"${names.single}"'
+      : loc.t('mods.bulk.many', params: {'count': '${names.length}'});
 
   /// Runs [action] on the mods called [names] and says what came of it. Null
   /// when it did not start or broke off.
@@ -1942,7 +1865,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         .read(loadedModsProvider)
         .any((mod) => mod.isActive && names.contains(mod.id));
     final busy = _startBusy(
-      loc.t('mods.bulk.busy', params: {'mods': _modCount(names.length)}),
+      loc.t('mods.bulk.busy', params: {'mods': _modsInWords(names)}),
     );
     try {
       final result = await switch (action) {
@@ -1962,7 +1885,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         done: loc.t(
           'mods.bulk.done_${action.name}',
           params: {
-            'mods': _modCount(result.done.length),
+            'mods': _modsInWords(result.done),
             'character': _characterLabel(game, characterId),
           },
         ),

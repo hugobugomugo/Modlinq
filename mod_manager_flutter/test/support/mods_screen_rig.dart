@@ -60,6 +60,10 @@ class ModsScreenRig {
   /// Where ZZZ finds the mods that are on.
   String get links => p.join(tmp.path, 'zzmi', 'Mods');
 
+  /// Where Deadlock finds the mods that are on.
+  String get addons =>
+      p.join(tmp.path, 'Deadlock', 'game', 'citadel', 'addons');
+
   static Future<ModsScreenRig> create(WidgetTester tester) async {
     final tmp = Directory.systemTemp.createTempSync('mods_screen_');
     PathHelper.useAppDataPath(p.join(tmp.path, 'data'));

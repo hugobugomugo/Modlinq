@@ -174,15 +174,6 @@ class ApiService {
     }
   }
 
-  static Future<bool> deleteMod(String modId) async {
-    try {
-      await initialize();
-      return await _modManager!.deleteMod(modId);
-    } catch (e) {
-      throw Exception('deleteMod error: $e');
-    }
-  }
-
   static Future<bool> updateMod(ModInfo mod) async {
     try {
       return true;

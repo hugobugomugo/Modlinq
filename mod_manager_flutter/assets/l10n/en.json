@@ -96,7 +96,6 @@
       "assign": "Assign character",
       "delete": "Delete",
       "clear": "Clear",
-      "one": "1 mod",
       "many": "{count} mods",
       "more": "and {count} more",
       "busy": "Working on {mods}",
@@ -106,7 +105,7 @@
       "done_delete": "{mods} deleted",
       "refused": "Nothing was changed. In single mode a character has room for one mod:",
       "delete_title": "Delete {mods}?",
-      "delete_text": "Their folders are removed from disk for good."
+      "delete_text": "The files are deleted from disk for good."
     },
     "empty": {
       "title": "No mods yet",

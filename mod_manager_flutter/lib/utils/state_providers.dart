@@ -167,20 +167,22 @@ final autoF10ReloadProvider = NotifierProvider<_BoolNotifier, bool>(
   () => _BoolNotifier(false),
 );
 
-// "all mods off" kill switch - stores which mods were active before disabling
-class _StringListNotifier extends Notifier<List<String>> {
-  @override
-  List<String> build() => [];
+class _SavedActiveModsNotifier extends Notifier<List<String>> {
+  final Map<GameType, List<String>> _byGame = {};
 
-  void setValue(List<String> value) => state = value;
+  @override
+  List<String> build() => _byGame[ref.watch(selectedGameProvider)] ?? const [];
+
+  void setValue(List<String> value) {
+    _byGame[ref.read(selectedGameProvider)] = value;
+    state = value;
+  }
 }
 
-final allModsDisabledProvider = NotifierProvider<_BoolNotifier, bool>(
-  () => _BoolNotifier(false),
-);
-
-final savedActiveModsProvider = NotifierProvider<_StringListNotifier, List<String>>(
-  _StringListNotifier.new,
+/// The mods of the selected game that "Disable all" switched off, to put them
+/// back. Empty when it is not in effect.
+final savedActiveModsProvider = NotifierProvider<_SavedActiveModsNotifier, List<String>>(
+  _SavedActiveModsNotifier.new,
 );
 
 class _GameTypeNotifier extends Notifier<GameType> {

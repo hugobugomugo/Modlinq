@@ -1,10 +1,12 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:modlinq/screens/components/bulk_bar.dart';
 import 'package:modlinq/screens/components/mod_dialogs.dart';
+import 'package:modlinq/services/mod_profiles.dart';
 import 'package:modlinq/theme/hud_widgets.dart';
 import 'package:modlinq/utils/mod_filter.dart';
 import 'package:modlinq/utils/state_providers.dart';
@@ -318,6 +320,16 @@ void main() {
       expect(find.byType(BulkBar), findsNothing);
     });
 
+    testWidgets('one mod is called by its name', (tester) async {
+      final rig = await openWith(tester, letters(2));
+      await rig.tap(tickBox('Alpha'));
+      await rig.tap(button(BulkAction.delete));
+      expect(find.text('Delete "Alpha"?'), findsOneWidget);
+      await rig.tap(find.widgetWithText(OutlinedButton, 'Delete').last);
+      await rig.sees('"Alpha" deleted');
+      await rig.shows(['Bravo']);
+    });
+
     testWidgets('goes with the game', (tester) async {
       final rig = await openWith(tester, letters(2));
       await rig.addMod('Alpha', game: GameType.deadlock);
@@ -325,6 +337,93 @@ void main() {
       await rig.switchTo(GameType.deadlock);
       expect(rig.shown, ['Alpha']);
       expect(find.byType(BulkBar), findsNothing);
+    });
+  });
+
+  group('one click', () {
+    Set<String> inGame(ModsScreenRig rig) => {
+      for (final file in Directory(rig.addons).listSync())
+        if (file.path.endsWith('_dir.vpk')) File(file.path).readAsStringSync(),
+    };
+
+    Future<ModsScreenRig> openDeadlock(WidgetTester tester) async {
+      final rig = await ModsScreenRig.create(tester);
+      for (final name in const ['Hook', 'Bomb', 'Book']) {
+        await rig.addMod(name, game: GameType.deadlock);
+      }
+      rig.container
+          .read(activationModeProvider.notifier)
+          .setValue(ActivationMode.multi);
+      await rig.open();
+      await rig.switchTo(GameType.deadlock);
+      await rig.tap(rig.tile('Hook'));
+      await rig.tap(rig.tile('Book'));
+      await rig.sees('2/3 on');
+      expect(inGame(rig), {'; Hook', '; Book'});
+      return rig;
+    }
+
+    testWidgets('takes all mods out of the game and puts them back', (
+      tester,
+    ) async {
+      final rig = await openDeadlock(tester);
+      await rig.tapText('Disable all');
+      await rig.sees('0/3 on');
+      expect(inGame(rig), isEmpty);
+
+      await rig.switchTo(GameType.zzz);
+      expect(find.text('Disable all'), findsOneWidget);
+      await rig.switchTo(GameType.deadlock);
+      await rig.tapText('Re-enable all');
+      await rig.sees('2/3 on');
+      expect(inGame(rig), {'; Hook', '; Book'});
+      expect(find.text('Disable all'), findsOneWidget);
+    });
+
+    testWidgets('does not delete a mod that the game holds', (tester) async {
+      final rig = await openDeadlock(tester);
+      Process.runSync('chmod', ['555', rig.addons]);
+      addTearDown(() => Process.runSync('chmod', ['755', rig.addons]));
+      await tester.tap(rig.tile('Hook'), buttons: kSecondaryButton);
+      await rig.settle();
+      await rig.tapText('Delete');
+      await rig.tap(find.widgetWithText(OutlinedButton, 'Delete').last);
+      await rig.sees('Hook: ');
+      expect(rig.inLibrary(GameType.deadlock), {'Hook', 'Bomb', 'Book'});
+    }, skip: Platform.isWindows);
+
+    testWidgets('switches the profile and names what is missing or too much', (
+      tester,
+    ) async {
+      final rig = await ModsScreenRig.create(tester);
+      await rig.addMod('Winter Coat', character: 'ellen');
+      await rig.addMod('Maid Outfit', character: 'ellen');
+      await tester.runAsync(
+        () => rig.config.setModProfilesOf(
+          'zzz',
+          ModProfiles(
+            current: 'Default',
+            selections: const {
+              'Default': [],
+              'Raid': ['Winter Coat', 'Gone'],
+              'Both': ['Winter Coat', 'Maid Outfit'],
+            },
+          ).toJson(),
+        ),
+      );
+      await rig.open();
+      await rig.tapText('Profile: Default');
+      await rig.tapText('Raid');
+      await rig.sees('No longer in the library: Gone');
+      await rig.sees('1/2 on');
+      expect(rig.linked, {'Winter Coat'});
+
+      await rig.closeMessages();
+      await rig.tapText('Profile: Raid');
+      await rig.tapText('Both');
+      await rig.sees('In single mode a character has room for one mod');
+      expect(find.text('Profile: Raid'), findsOneWidget);
+      expect(rig.linked, {'Winter Coat'});
     });
   });
 }

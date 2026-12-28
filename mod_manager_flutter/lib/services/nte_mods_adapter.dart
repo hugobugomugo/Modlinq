@@ -232,8 +232,6 @@ class NteModsAdapter {
     );
   }
 
-  Future<void> delete(ModInfo mod) => manager.delete(mod.id);
-
   Future<NteMod> rename(ModInfo mod, String newName) => manager.rename(mod.id, newName);
 
   Future<void> toggleFavorite(ModInfo mod) => manager.toggleFavorite(mod.id);

@@ -17,11 +17,16 @@ class UpdateDialog extends StatefulWidget {
   /// entry survive.
   final InstallKind installKind;
 
+  /// Puts the running version back instead of installing a newer one. Refuses
+  /// a release that has no sum to check the download against.
+  final bool reinstall;
+
   const UpdateDialog({
     super.key,
     required this.info,
     required this.service,
     this.installKind = InstallKind.portable,
+    this.reinstall = false,
   });
 
   /// Checks in the background and only shows a dialog when something is there.
@@ -47,6 +52,7 @@ class UpdateDialog extends StatefulWidget {
     BuildContext context,
     UpdateCheckResult result, {
     UpdateService? service,
+    bool reinstall = false,
   }) async {
     final info = result.info;
     if (info == null) return;
@@ -58,6 +64,7 @@ class UpdateDialog extends StatefulWidget {
         info: info,
         service: service ?? UpdateService(),
         installKind: result.kind,
+        reinstall: reinstall,
       ),
     );
   }
@@ -83,20 +90,20 @@ class _UpdateDialogState extends State<UpdateDialog> {
         setState(() => _progress = received / total);
       }
 
+      final fileName = viaInstaller ? info.installerName : info.assetName;
+      final expected = await svc.fetchExpectedChecksum(info, fileName: fileName);
+      if (expected == null && widget.reinstall) {
+        _fail('no sha256 for $fileName');
+        return;
+      }
+
       final file = viaInstaller
           ? await svc.downloadInstaller(info, onProgress: onProgress)
           : await svc.downloadAsset(info, onProgress: onProgress);
 
       setState(() => _stage = _Stage.verifying);
-      final expected = await svc.fetchExpectedChecksum(
-        info,
-        fileName: viaInstaller ? info.installerName : null,
-      );
       if (expected != null && !await svc.verifyChecksum(file, expected)) {
-        setState(() {
-          _stage = _Stage.failed;
-          _error = 'checksum mismatch, update aborted';
-        });
+        _fail('checksum mismatch, nothing was installed');
         return;
       }
 
@@ -110,12 +117,16 @@ class _UpdateDialogState extends State<UpdateDialog> {
       await svc.applyUpdate(staging);
       exit(0);
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _stage = _Stage.failed;
-        _error = '$e';
-      });
+      _fail('$e');
     }
+  }
+
+  void _fail(String error) {
+    if (!mounted) return;
+    setState(() {
+      _stage = _Stage.failed;
+      _error = error;
+    });
   }
 
   @override
@@ -127,9 +138,12 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
     return AlertDialog(
       title: Text(
-        loc.t('update.available',
-            params: {'version': widget.info.version},
-            fallback: 'Update available: ${widget.info.version}'),
+        widget.reinstall
+            ? loc.t('update.reinstall_title',
+                params: {'version': widget.info.version})
+            : loc.t('update.available',
+                params: {'version': widget.info.version},
+                fallback: 'Update available: ${widget.info.version}'),
       ),
       content: SizedBox(
         width: 460,
@@ -152,16 +166,16 @@ class _UpdateDialogState extends State<UpdateDialog> {
   }
 
   List<Widget> _buildPrompt(BuildContext context, AppLocalizations loc) {
+    final text = widget.reinstall
+        ? loc.t('update.reinstall_body',
+            params: {'version': widget.info.version})
+        : widget.info.notes.isEmpty
+        ? loc.t('update.no_notes', fallback: 'No release notes.')
+        : widget.info.notes;
     return [
       ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 260),
-        child: SingleChildScrollView(
-          child: Text(
-            widget.info.notes.isEmpty
-                ? loc.t('update.no_notes', fallback: 'No release notes.')
-                : widget.info.notes,
-          ),
-        ),
+        child: SingleChildScrollView(child: Text(text)),
       ),
       const SizedBox(height: 12),
       Text(
@@ -194,11 +208,15 @@ class _UpdateDialogState extends State<UpdateDialog> {
       if (_stage == _Stage.prompt) ...[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(loc.t('update.later', fallback: 'Later')),
+          child: Text(widget.reinstall
+              ? loc.t('update.cancel')
+              : loc.t('update.later', fallback: 'Later')),
         ),
         FilledButton(
           onPressed: _run,
-          child: Text(loc.t('update.install', fallback: 'Update now')),
+          child: Text(widget.reinstall
+              ? loc.t('update.reinstall')
+              : loc.t('update.install', fallback: 'Update now')),
         ),
       ],
       if (_stage == _Stage.failed)

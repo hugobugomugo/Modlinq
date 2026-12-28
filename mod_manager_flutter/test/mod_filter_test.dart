@@ -74,6 +74,17 @@ void main() {
       expect(names(run('misc')), ['HUD Clean']);
     });
 
+    test('finds a character by the name on screen', () {
+      final result = filterMods(
+        ModSearchIndex([
+          mod('Skin', character: 'solder11'),
+        ], GameRoster.of(GameType.zzz)),
+        query: 'Soldier 11',
+      );
+
+      expect(names(result), ['Skin']);
+    });
+
     test('takes the words in any order, across all three', () {
       expect(names(run('talon bunny')), ['Bunny_Suit v2.1']);
       expect(names(run('mina summer')), ['Summer Mina']);
@@ -225,8 +236,10 @@ void main() {
       expect(shown(), ['HUD Clean']);
       container.read(selectedCharacterIndexProvider.notifier).setValue(2);
       expect(shown(), isEmpty);
-      container.read(selectedCharacterIndexProvider.notifier).setValue(9);
-      expect(shown(), ['HUD Clean'], reason: 'no such character, so all mods');
+      for (final gone in [9, -1]) {
+        container.read(selectedCharacterIndexProvider.notifier).setValue(gone);
+        expect(shown(), ['HUD Clean'], reason: 'no such character, so all');
+      }
 
       container.read(selectedGameProvider.notifier).setValue(GameType.nte);
       expect(container.read(modFilterProvider), ModFilter.all);

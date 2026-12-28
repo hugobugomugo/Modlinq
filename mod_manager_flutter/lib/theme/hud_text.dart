@@ -16,6 +16,7 @@ abstract final class HudText {
   /// Page and dialog titles.
   static const TextStyle heading = TextStyle(
     fontFamily: pixelFamily,
+    fontWeight: FontWeight.w400,
     fontSize: 16,
     height: 20 / 16,
     letterSpacing: 0,
@@ -24,6 +25,7 @@ abstract final class HudText {
   /// Names of groups, counters, game codes.
   static const TextStyle label = TextStyle(
     fontFamily: pixelFamily,
+    fontWeight: FontWeight.w400,
     fontSize: 10,
     height: 12 / 10,
     letterSpacing: 0,
@@ -32,6 +34,7 @@ abstract final class HudText {
   /// States and flags on tiles.
   static const TextStyle meta = TextStyle(
     fontFamily: pixelFamily,
+    fontWeight: FontWeight.w400,
     fontSize: 9,
     height: 12 / 9,
     letterSpacing: 0,

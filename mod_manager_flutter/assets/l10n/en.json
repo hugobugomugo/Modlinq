@@ -313,7 +313,7 @@
     "unknown": "Unknown"
   },
   "welcome": {
-    "title": "Welcome to Modlinq!",
+    "title": "Welcome to Modlinq",
     "subtitle": "Let's set up the app for first use",
     "step_of": "Step {current} of {total}",
     "language": {
@@ -345,7 +345,7 @@
       "not_configured": "Not set up"
     },
     "complete": {
-      "title": "All set!",
+      "title": "All set",
       "description": "You're ready to start managing your mods",
       "start": "Start using"
     },

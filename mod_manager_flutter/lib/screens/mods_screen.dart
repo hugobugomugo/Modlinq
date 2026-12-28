@@ -452,15 +452,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
       final Map<String, List<ModInfo>> characterMods = {};
       final List<ModInfo> allMods = [];
-      final List<String> validModIds = [];
 
       for (var oldMod in loadedMods) {
         if (_hiddenMods.contains(oldMod.id)) continue;
         // One filesystem check per mod, so a switch should not have to sit
         // through the whole library before the new game starts loading.
         if (CancellationToken.isCancelledOrNull(cancelled)) return;
-
-        validModIds.add(oldMod.id);
 
         String charId = modCharacterTags[oldMod.id] ?? 'unknown';
 
@@ -493,8 +490,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         }
         characterMods[charId]!.add(mod);
       }
-
-      await configService.cleanupInvalidTags(validModIds);
 
       setState(() {
         modCharacterTags = configService.modCharacterTags;

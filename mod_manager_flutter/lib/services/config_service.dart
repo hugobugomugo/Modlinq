@@ -868,30 +868,6 @@ class ConfigService {
     }
   }
 
-  Future<void> cleanupInvalidTags(List<String> validModIds) async {
-    try {
-      final tags = modCharacterTags;
-      final keysToRemove = <String>[];
-
-      for (final modId in tags.keys) {
-        if (!validModIds.contains(modId)) {
-          keysToRemove.add(modId);
-        }
-      }
-
-      for (final key in keysToRemove) {
-        tags.remove(key);
-      }
-
-      if (keysToRemove.isNotEmpty) {
-        await _prefs.setString(_modCharacterTagsKey, jsonEncode(tags));
-        await _saveToFile();
-      }
-    } catch (e) {
-      // ignore
-    }
-  }
-
   Future<bool> setTheme(String theme) async {
     try {
       await _prefs.setString(_keyTheme, theme);

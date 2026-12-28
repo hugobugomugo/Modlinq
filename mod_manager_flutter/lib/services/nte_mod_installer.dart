@@ -291,14 +291,16 @@ class NteModInstaller {
     }
   }
 
-  /// Deletes [mod]'s files below [installedDir], then every folder that this
-  /// left empty, deepest first, up to and including [installedDir].
-  void _removeOwnFiles(NteMod mod, String installedDir) {
+  /// Deletes [mod]'s files below [installedDir].
+  void _removeOwnFiles(NteMod mod, String installedDir) =>
+      removeFiles(installedDir, _copiesBelow(installedDir, mod).keys);
+
+  /// Deletes [files] below [installedDir], then every folder that this left
+  /// empty, deepest first, up to and including [installedDir].
+  static void removeFiles(String installedDir, Iterable<String> files) {
     final folders = <String>{installedDir};
-    for (final file in mod.files) {
-      final installed = File(
-        p.join(installedDir, p.relative(file, from: mod.dirPath)),
-      );
+    for (final file in files) {
+      final installed = File(file);
       if (!p.isWithin(installedDir, installed.path)) {
         throw StateError('${installed.path} is outside $installedDir');
       }

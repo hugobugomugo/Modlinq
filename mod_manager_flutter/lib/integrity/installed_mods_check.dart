@@ -138,9 +138,7 @@ Future<List<IntegrityFinding>> checkInstalledMods(
       await checkpoint(abort);
       try {
         findings.addAll(
-          layout == ModLayout.links
-              ? [?_linkFinding(input, name)]
-              : await _copyFindings(input, name, deep: deep, abort: abort),
+          await checkInstalledMod(input, name, deep: deep, abort: abort),
         );
       } on FileSystemException catch (e) {
         findings.add(notReadable(IntegrityScope.mods, input.game, name, e));
@@ -152,6 +150,16 @@ Future<List<IntegrityFinding>> checkInstalledMods(
     abort?.close();
   }
 }
+
+/// What is wrong with the game's copy of one library mod right now.
+Future<List<IntegrityFinding>> checkInstalledMod(
+  ModCheckInput input,
+  String name, {
+  required bool deep,
+  DownloadAbort? abort,
+}) async => input.layout == ModLayout.links
+    ? [?_linkFinding(input, name)]
+    : await _copyFindings(input, name, deep: deep, abort: abort);
 
 /// A missing mods folder is one finding, not one per mod. Without the game
 /// around it there is nothing to put back either: that would build a folder

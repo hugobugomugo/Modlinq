@@ -88,7 +88,7 @@ class MarketplaceInstaller {
         : !game.usesPakMods
         ? await _replaceXxmi(archive, game, config, replaces)
         : await replaceInLibrary(
-            _fileManagerFor(game, config) ??
+            fileManagerFor(game, config) ??
                 (throw StateError('Set the game folder in settings first')),
             archive.path,
             replaces,
@@ -429,7 +429,7 @@ class MarketplaceInstaller {
   >
   findUpdates(GameType game, GameBananaClient client) async {
     final config = await ApiService.getConfigService();
-    final manager = _fileManagerFor(game, config);
+    final manager = fileManagerFor(game, config);
     if (manager == null) return const [];
 
     final library = {for (final mod in manager.listMods()) mod.name: mod};
@@ -457,13 +457,7 @@ class MarketplaceInstaller {
             if (files.isEmpty) return null;
 
             return (
-              mod: GameBananaMod(
-                id: entry.id,
-                name: entry.mod.name,
-                author: '',
-                profileUrl: 'https://gamebanana.com/mods/${entry.id}',
-                hasFiles: true,
-              ),
+              mod: GameBananaMod.installed(entry.id, entry.mod.name),
               files: files,
               name: entry.mod.name,
             );
@@ -491,7 +485,7 @@ class MarketplaceInstaller {
     String? desiredName,
   ) async {
     if (game.usesPakMods) {
-      final manager = _fileManagerFor(game, config);
+      final manager = fileManagerFor(game, config);
       if (manager == null) {
         throw StateError('Set the game folder in settings first');
       }
@@ -624,7 +618,7 @@ class MarketplaceInstaller {
       if (game.usesPakMods) {
         // These take free-form categories, so a hero the roster has not caught
         // up with still groups the mod under its own name.
-        await _fileManagerFor(game, config)?.setCategory(
+        await fileManagerFor(game, config)?.setCategory(
           installedName,
           id ?? label.replaceAll(RegExp(r'[/\\]+'), ' '),
         );
@@ -663,7 +657,7 @@ class MarketplaceInstaller {
       if (response.statusCode != 200) return;
 
       if (game.usesPakMods) {
-        _fileManagerFor(game, config)?.setPreviewImage(
+        fileManagerFor(game, config)?.setPreviewImage(
           installedName,
           response.bodyBytes,
           extension: p.extension(url).replaceFirst('.', '').toLowerCase(),
@@ -683,7 +677,8 @@ class MarketplaceInstaller {
     }
   }
 
-  static FileModManager? _fileManagerFor(GameType game, ConfigService config) =>
+  /// Null for the linked games, and while the game's folder is not set.
+  static FileModManager? fileManagerFor(GameType game, ConfigService config) =>
       switch (game) {
         GameType.deadlock => DeadlockModManager.fromConfig(config),
         GameType.nte => NteModManager.fromConfig(config),

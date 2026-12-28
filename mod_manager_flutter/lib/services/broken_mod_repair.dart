@@ -88,7 +88,8 @@ class BrokenModRepair {
         failed.add('${mod.name}: $error');
         continue;
       }
-      if (queue.enqueue(_storeMod(mod), file, gameKey, replaces: mod.name)) {
+      final storeMod = GameBananaMod.installed(mod.modId, mod.name);
+      if (queue.enqueue(storeMod, file, gameKey, replaces: mod.name)) {
         queued++;
       }
     }
@@ -180,17 +181,5 @@ class BrokenModRepair {
         !await config.removeActiveMod(part)) {
       AppLog.warn('Could not take "$part" off the active list');
     }
-  }
-
-  static GameBananaMod _storeMod(BrokenMod mod) {
-    if (mod.modId <= 0) throw ArgumentError.value(mod.modId, 'modId');
-    if (mod.name.isEmpty) throw ArgumentError.value(mod.name, 'name');
-    return GameBananaMod(
-      id: mod.modId,
-      name: mod.name,
-      author: '',
-      profileUrl: 'https://gamebanana.com/mods/${mod.modId}',
-      hasFiles: true,
-    );
   }
 }

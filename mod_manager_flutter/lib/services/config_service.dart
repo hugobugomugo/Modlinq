@@ -797,12 +797,18 @@ class ConfigService {
   Future<bool> setWwPaths(String modsPath, String saveModsPath) =>
       setXxmiPaths('ww', modsPath, saveModsPath);
 
-  Future<bool> addActiveMod(String modId) async {
+  Future<bool> addActiveMod(String modId) => _addActiveMod(_activeModsKey, modId);
+
+  /// Records [modId] as on for [gameKey], whichever game is selected.
+  Future<bool> addXxmiActiveMod(String gameKey, String modId) =>
+      _addActiveMod(_xxmiKey(_keyActiveMods, gameKey), modId);
+
+  Future<bool> _addActiveMod(String key, String modId) async {
     try {
-      final mods = activeMods;
+      final mods = _prefs.getStringList(key) ?? [];
       if (!mods.contains(modId)) {
         mods.add(modId);
-        await _prefs.setStringList(_activeModsKey, mods);
+        await _prefs.setStringList(key, mods);
         await _saveToFile();
       }
       return true;

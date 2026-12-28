@@ -14,6 +14,29 @@ import 'package:path/path.dart' as p;
 
 const _listName = 'modlinq-9.9.9-linux-x64-files.json';
 
+/// Real connections, sent to a loopback [port] whatever host was asked for.
+class _Rerouted extends http.BaseClient {
+  final int port;
+  final http.Client _inner = http.Client();
+
+  _Rerouted(this.port);
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    final url = request.url.replace(
+      scheme: 'http',
+      host: InternetAddress.loopbackIPv4.address,
+      port: port,
+    );
+    return _inner.send(
+      http.Request(request.method, url)..headers.addAll(request.headers),
+    );
+  }
+
+  @override
+  void close() => _inner.close();
+}
+
 /// Scope A of "Check files": the app's own files against the list its
 /// release was built with, plus the installed game packs.
 void main() {
@@ -40,14 +63,13 @@ void main() {
   AppFileList listOf(String dir, {String version = '9.9.9'}) =>
       buildFileListSync(dir, version, 'linux-x64');
 
-  Future<({AppFileList? list, String? notChecked})> load(
-    http.Client client,
-  ) => loadAppFileList(
-    installDir: install,
-    version: '9.9.9',
-    platform: 'linux-x64',
-    client: client,
-  );
+  Future<({AppFileList? list, String? notChecked})> load(http.Client client) =>
+      loadAppFileList(
+        installDir: install,
+        version: '9.9.9',
+        platform: 'linux-x64',
+        client: client,
+      );
 
   /// A release that ships [list], summed as [sum] in its body.
   MockClient release(String list, {String? sum, bool withList = true}) =>
@@ -97,6 +119,39 @@ void main() {
       expect(result.list?.files, hasLength(3));
       expect(isLocalBuild(install), isFalse);
       expect(result.notChecked, isNull);
+    });
+
+    test('a compressed answer still gives the whole list', () async {
+      final list = listOf(install).encode();
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final asked = <String, String?>{};
+      server.listen((request) async {
+        asked[request.uri.path] = request.headers.value('range');
+        final body = request.uri.path == '/list'
+            ? list
+            : jsonEncode({
+                'body': '${sha256.convert(utf8.encode(list))}  $_listName\n',
+                'assets': [
+                  {
+                    'name': _listName,
+                    'browser_download_url': 'https://dl/list',
+                  },
+                ],
+              });
+        request.response.headers
+          ..set('content-type', 'application/json; charset=utf-8')
+          ..set('content-encoding', 'gzip');
+        request.response.add(gzip.encode(utf8.encode(body)));
+        await request.response.close();
+      });
+
+      final result = await load(_Rerouted(server.port));
+
+      expect(result.notChecked, isNull);
+      expect(result.list?.files, hasLength(3));
+      expect(asked, hasLength(2));
+      expect(asked.values.nonNulls, isEmpty, reason: 'no ranged request');
     });
 
     test('a list that cannot be trusted is not used', () async {

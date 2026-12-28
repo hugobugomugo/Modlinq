@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants.dart';
+import '../integrity/library_hashes.dart';
 import '../utils/path_helper.dart';
 import 'app_log.dart';
 
@@ -47,13 +48,17 @@ class ConfigService {
   final SharedPreferences _prefs;
   File? _configFile;
 
+  /// The file records of the mod libraries, which everything that changes a
+  /// library keeps up to date. Null where nobody checks them, as in tests.
+  final LibraryHashStore? libraryHashes;
+
   /// Creates a config store.
   ///
   /// [configDirectory] overrides where `config.json` lives. Tests MUST pass a
   /// temporary directory: without it the settings land in the real user
   /// profile, and a single `set...Paths` call in a test is enough to wipe the
   /// developer's own mod paths, active mods and favourites.
-  ConfigService(this._prefs, {String? configDirectory}) {
+  ConfigService(this._prefs, {String? configDirectory, this.libraryHashes}) {
     _initConfigFile(configDirectory);
   }
 
@@ -842,12 +847,18 @@ class ConfigService {
   Future<bool> setWwPaths(String modsPath, String saveModsPath) =>
       setXxmiPaths('ww', modsPath, saveModsPath);
 
-  Future<bool> addActiveMod(String modId) async {
+  Future<bool> addActiveMod(String modId) => _addActiveMod(_activeModsKey, modId);
+
+  /// Records [modId] as on for [gameKey], whichever game is selected.
+  Future<bool> addXxmiActiveMod(String gameKey, String modId) =>
+      _addActiveMod(_xxmiKey(_keyActiveMods, gameKey), modId);
+
+  Future<bool> _addActiveMod(String key, String modId) async {
     try {
-      final mods = activeMods;
+      final mods = _prefs.getStringList(key) ?? [];
       if (!mods.contains(modId)) {
         mods.add(modId);
-        await _prefs.setStringList(_activeModsKey, mods);
+        await _prefs.setStringList(key, mods);
         await _saveToFile();
       }
       return true;
@@ -939,6 +950,11 @@ class ConfigService {
     installs.removeWhere((_, name) => names.contains(name));
     if (installs.length != before) {
       saved = await _writeMarketplaceInstalls(gameKey, installs) && saved;
+    }
+
+    final hashes = libraryHashes?.forGame(gameKey);
+    for (final name in names) {
+      hashes?.forgetMod(name);
     }
     await _saveToFile();
     return saved;

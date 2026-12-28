@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/character_info.dart';
 import '../models/keybind_info.dart';
 import '../core/constants.dart';
+import '../integrity/library_hashes.dart';
 import '../utils/state_providers.dart';
 import '../utils/cancellation_token.dart';
 import '../utils/path_helper.dart';
@@ -27,6 +28,18 @@ class ModManagerService {
 
   String? get modsPath => _configService.modsPath;
   String? get saveModsPath => _configService.saveModsPath;
+
+  /// File records of the selected game's library.
+  LibraryHashes? get _hashes =>
+      _configService.libraryHashes?.forGame(_configService.currentGame);
+
+  /// Tells the file check that an ini of [modName] was changed by Modlinq.
+  void recordIniWrite(String modName, String iniPath) {
+    final library = modsPath;
+    if (library == null || modName.isEmpty) return;
+    final modDir = path.join(library, modName);
+    if (path.isWithin(modDir, iniPath)) _hashes?.rehashFile(modDir, iniPath);
+  }
 
   Future<(bool, String)> validatePaths() => _validatePaths(modsPath, saveModsPath);
 
@@ -268,6 +281,7 @@ class ModManagerService {
       });
 
   Future<bool> renameMod(String oldName, String newName) async {
+    final hashes = _hashes;
     try {
       if (modsPath == null) return false;
 
@@ -293,6 +307,7 @@ class ModManagerService {
       }
 
       await oldDir.rename(newModPath);
+      hashes?.renameMod(oldName, trimmed);
 
       // Restore symlink under new name
       if (wasActive && saveModsPath != null) {
@@ -323,6 +338,7 @@ class ModManagerService {
   }
 
   Future<bool> deleteMod(String modId) async {
+    final hashes = _hashes;
     try {
       if (modsPath == null) return false;
 
@@ -337,6 +353,7 @@ class ModManagerService {
         await modDir.delete(recursive: true);
       }
       await _configService.removeModCharacterTag(modId);
+      hashes?.forgetMod(modId);
 
       return true;
     } catch (e) {
@@ -420,6 +437,7 @@ class ModManagerService {
 
         if (modified) {
           await iniFile.writeAsString(lines.join('\n'));
+          recordIniWrite(modName, iniFile.path);
           AppLog.debug('ModManagerService: updated defaults in ${iniFile.path}');
         }
       }
@@ -491,6 +509,7 @@ class ModManagerService {
             }
             if (modified) {
               await entity.writeAsString(lines.join('\n'));
+              recordIniWrite(modName, entity.path);
               AppLog.debug('ModManagerService: reset persist defaults in ${entity.path}');
             }
           }
@@ -561,6 +580,7 @@ class ModManagerService {
     // send the rest of the folders into the other game's library.
     final library = modsPath;
     final links = saveModsPath;
+    final hashes = _hashes;
     if (folderPaths.isEmpty) return (<String>[], <String, String>{});
 
     try {
@@ -593,6 +613,7 @@ class ModManagerService {
           if (await targetDir.exists()) await targetDir.delete(recursive: true);
           continue;
         }
+        hashes?.recordMod(targetPath);
         importedMods.add(modName);
 
         final detectedChar = await _detectCharacterFromName(modName);

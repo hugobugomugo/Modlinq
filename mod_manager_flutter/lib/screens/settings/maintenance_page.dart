@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_version.dart';
+import '../../integrity/integrity_provider.dart';
 import '../../packs/packs_provider.dart';
 import '../../services/app_log.dart';
 import '../../services/broken_mod_repair.dart';
@@ -18,6 +19,7 @@ import '../../services/platform_service_factory.dart';
 import '../../utils/path_helper.dart';
 import '../../utils/state_providers.dart';
 import 'defender_exclusions_button.dart';
+import 'integrity_panel.dart';
 import 'settings_widgets.dart';
 import 'uninstall_card.dart';
 
@@ -30,7 +32,6 @@ class MaintenanceSettingsPage extends ConsumerStatefulWidget {
 }
 
 class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPage> {
-  bool _repairBusy = false;
   bool _reinstallBusy = false;
   bool _exportBusy = false;
 
@@ -47,6 +48,9 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
     // Without unwrapPrevious a game switch would show, and repair, the
     // previous game's list while the new one loads.
     final broken = ref.watch(brokenModsProvider).unwrapPrevious().value;
+    final (checking, repairing) = ref.watch(
+      integrityProvider.select((s) => (s.running, s.repairing.isNotEmpty)),
+    );
     if (!mounted) throw StateError('maintenance page built while unmounted');
 
     return Column(
@@ -59,8 +63,8 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
           children: [
             OutlinedButton.icon(
               key: const ValueKey('setting-check_files'),
-              onPressed: _repairBusy ? null : () => unawaited(_checkFiles()),
-              icon: _repairBusy ? _buttonSpinner : const Icon(Icons.healing_rounded, size: 16),
+              onPressed: checking || repairing ? null : () => unawaited(_checkFiles()),
+              icon: checking ? _buttonSpinner : const Icon(Icons.healing_rounded, size: 16),
               label: const Text('Check files'),
             ),
             OutlinedButton.icon(
@@ -74,6 +78,7 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
           ],
         ),
         if (broken != null) ..._brokenStatus(broken),
+        const IntegrityPanel(),
         const SizedBox(height: 24),
         const SettingsSectionTitle('Diagnostics'),
         const SizedBox(height: 16),
@@ -90,11 +95,10 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
     );
   }
 
-  /// Today's pack check and repair, then the Games state again.
+  /// Checks everything, then the Games state again so both show the same.
   Future<void> _checkFiles() async {
-    if (_repairBusy) return;
     if (!mounted) return;
-    await _checkAndRepairInstall();
+    await ref.read(integrityProvider.notifier).start();
     if (!mounted) return;
     unawaited(ref.read(packsProvider.notifier).refresh());
   }
@@ -325,34 +329,6 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
         ),
       ],
     );
-  }
-
-  /// Checks every installed game pack and repairs the damaged ones through
-  /// the Games panel's downloads, so antivirus damage is fixed without a
-  /// full reinstall and each repair can be cancelled there.
-  Future<void> _checkAndRepairInstall() async {
-    if (!mounted) return;
-    if (_repairBusy) throw StateError('check files is already running');
-    setState(() => _repairBusy = true);
-    try {
-      final lines = await ref.read(packsProvider.notifier).checkFiles();
-      var failed = false;
-      for (final line in lines) {
-        failed = failed || line.contains('failed');
-      }
-
-      AppLog.info('Pack check', details: lines.join('\n'));
-      if (!mounted) return;
-      _showSnack(
-        lines.isEmpty ? 'No game files installed' : lines.join('   '),
-        isError: failed,
-      );
-    } catch (e, stack) {
-      AppLog.error('Pack check or repair failed', error: e, stack: stack);
-      if (mounted) _showSnack('$e', isError: true);
-    } finally {
-      if (mounted) setState(() => _repairBusy = false);
-    }
   }
 
   /// Writes one file that answers what this install looks like.

@@ -66,6 +66,7 @@ class SilverPalaceModManager implements FileModManager {
       library: NteModLibrary(
         resolveLibraryPath(config),
         payloadExtensions: _importable,
+        hashes: config.libraryHashes?.forGame(_key),
       ),
       installer: NteModInstaller.forPaths(
         gameRoot: install.path,

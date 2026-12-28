@@ -3,7 +3,43 @@ import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 
+import '../integrity/file_scan.dart';
 import '../models/nte_mod.dart';
+import '../packs/pack_manifest.dart';
+
+/// Where a mod's files are below `~mods`.
+class PakPlacement {
+  /// The folder the mod counts as installed in.
+  final String home;
+
+  /// Every file that belongs into [home], to its library file.
+  final Map<String, String> copies;
+
+  /// Whether all of [copies] are there.
+  final bool complete;
+
+  /// The mod's files that were found, by mod folder.
+  final Map<String, List<String>> _found;
+
+  const PakPlacement._(this.home, this.copies, this.complete, this._found);
+
+  /// What the game has too much of the mod, by folder: a second copy, a
+  /// broken one, and for a mod that is off whatever is there of it.
+  Map<String, List<String>> leftovers({required bool enabled}) {
+    final keepsHome = enabled || complete;
+    final leftovers = {
+      for (final MapEntry(key: folder, value: files) in _found.entries)
+        folder: folder == home && keepsHome
+            ? [for (final file in files) if (_isBroken(file)) file]
+            : files,
+    };
+    return leftovers..removeWhere((_, files) => files.isEmpty);
+  }
+
+  /// Old versions took a zip's `Skin\a.pak` for one file name, which the game
+  /// loads and nothing removes.
+  static bool _isBroken(String path) => p.basename(path).contains(r'\');
+}
 
 /// Installs and removes Unreal pak mods in a game folder.
 ///
@@ -114,6 +150,70 @@ class NteModInstaller {
     });
   }
 
+  /// Finds [mod]'s files below `~mods`, in its own folder and in others.
+  PakPlacement placementOf(NteMod mod) {
+    if (mod.files.isEmpty) throw ArgumentError.value(mod.files, 'mod.files');
+    final expected = _pakDirFor(mod);
+    final found = <String, List<String>>{};
+    final seen = <String>{};
+    for (final place in [expected, ..._pakPlaces(mod.name)]) {
+      // Unlike existsSync no error below a category that cannot be read.
+      if (!FileSystemEntity.isDirectorySync(place)) continue;
+      // One folder can go by two names: other case, or a linked category.
+      if (!seen.add(Directory(place).resolveSymbolicLinksSync())) continue;
+      if (place != expected && _isPartOfAnotherMod(mod, place)) continue;
+      found[place] = _ownFilesIn(mod, place);
+    }
+
+    final complete = found.keys.where((dir) => _hasAllFiles(mod, dir));
+    final started = found.keys.where(
+      (dir) => !found[dir]!.every(PakPlacement._isBroken),
+    );
+    final home = complete.firstOrNull ?? started.firstOrNull ?? expected;
+    return PakPlacement._(
+      home,
+      _copiesBelow(home, mod),
+      complete.isNotEmpty,
+      found,
+    );
+  }
+
+  /// Where [mod]'s files go next to the game binary, to its library files.
+  /// Empty for a mod without a plugin.
+  Map<String, String> pluginCopiesOf(NteMod mod) =>
+      mod.isAsi ? _copiesBelow(asiTarget, mod) : const {};
+
+  static Map<String, String> _copiesBelow(String dir, NteMod mod) {
+    if (dir.isEmpty) throw ArgumentError.value(dir, 'dir', 'must not be empty');
+    return {
+      for (final file in mod.files)
+        p.join(dir, p.relative(file, from: mod.dirPath)): file,
+    };
+  }
+
+  /// Whether [place] only looks like a category holding [mod], and is really
+  /// a subfolder of the mod next to it.
+  static bool _isPartOfAnotherMod(NteMod mod, String place) {
+    if (mod.name.isEmpty) throw ArgumentError.value(mod.name, 'mod.name');
+    final parent = p.basename(p.dirname(place));
+    final library = p.dirname(mod.dirPath);
+    return Directory(p.join(library, parent, mod.name)).existsSync();
+  }
+
+  /// The files below [dir] that the library folder of [mod] has as well, by
+  /// their path or by the one a broken name stands for.
+  static List<String> _ownFilesIn(NteMod mod, String dir) {
+    if (dir.isEmpty) throw ArgumentError.value(dir, 'dir', 'must not be empty');
+    final own = <String>[];
+    for (final entity in walkBoundedSync(dir, maxFilesPerMod).entries) {
+      if (entity is! File) continue;
+      final path = relativePosix(dir, entity.path).replaceAll(r'\', '/');
+      if (!isSafePackPath(path)) continue;
+      if (File(pathBelow(mod.dirPath, path)).existsSync()) own.add(entity.path);
+    }
+    return own..sort();
+  }
+
   /// The category a mod is currently installed under, if any.
   String? installedCategoryOf(String modName) {
     final dir = _findInstalledPakDir(modName);
@@ -213,14 +313,16 @@ class NteModInstaller {
     }
   }
 
-  /// Deletes [mod]'s files below [installedDir], then every folder that this
-  /// left empty, deepest first, up to and including [installedDir].
-  void _removeOwnFiles(NteMod mod, String installedDir) {
+  /// Deletes [mod]'s files below [installedDir].
+  void _removeOwnFiles(NteMod mod, String installedDir) =>
+      removeFiles(installedDir, _copiesBelow(installedDir, mod).keys);
+
+  /// Deletes [files] below [installedDir], then every folder that this left
+  /// empty, deepest first, up to and including [installedDir].
+  static void removeFiles(String installedDir, Iterable<String> files) {
     final folders = <String>{installedDir};
-    for (final file in mod.files) {
-      final installed = File(
-        p.join(installedDir, p.relative(file, from: mod.dirPath)),
-      );
+    for (final file in files) {
+      final installed = File(file);
       if (!p.isWithin(installedDir, installed.path)) {
         throw StateError('${installed.path} is outside $installedDir');
       }

@@ -55,16 +55,9 @@ Source: "..\assets\icon.png"; DestDir: "{app}\data\flutter_assets\assets"; Flags
 Source: "uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
-; versions before game packs bundled every game's files here; they now live
-; in %APPDATA%\modlinq\packs, and the old copies (NTE DLLs included) must go
-Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\characters"
-Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\characters_ww"
-Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\characters_nte"
-Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\characters_deadlock"
-Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\characters_sp"
-Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\nte_loader"
-Type: filesandordirs; Name: "{app}\data\flutter_assets\assets\nte_bundled"
-Type: files; Name: "{app}\data\flutter_assets\assets\integrity.json"
+; the installer always brings the complete folder, so anything an older
+; version left in it (bundled game files, NTE DLLs included) goes first
+Type: filesandordirs; Name: "{app}\data\flutter_assets"
 
 [UninstallDelete]
 ; flutter writes next to the exe at runtime, so the folder is never empty

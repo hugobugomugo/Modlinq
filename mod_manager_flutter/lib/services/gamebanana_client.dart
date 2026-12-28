@@ -77,6 +77,20 @@ class GameBananaMod {
     this.isAdult = false,
   });
 
+  /// Stands in for a mod that is only known by its id and its [name] in the
+  /// library, to download it again.
+  factory GameBananaMod.installed(int id, String name) {
+    if (id <= 0) throw ArgumentError.value(id, 'id');
+    if (name.isEmpty) throw ArgumentError.value(name, 'name');
+    return GameBananaMod(
+      id: id,
+      name: name,
+      author: '',
+      profileUrl: 'https://gamebanana.com/mods/$id',
+      hasFiles: true,
+    );
+  }
+
   static GameBananaMod fromJson(Map<String, dynamic> json) {
     final images = (json['_aPreviewMedia']?['_aImages'] as List?) ?? const [];
     final first = images.isEmpty ? null : images.first as Map<String, dynamic>;

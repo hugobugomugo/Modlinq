@@ -369,6 +369,10 @@
     "verifying": "Verifying checksum...",
     "applying": "Applying update, the app will restart...",
     "later": "Later",
-    "install": "Update now"
+    "install": "Update now",
+    "reinstall_title": "Reinstall Modlinq {version}",
+    "reinstall_body": "Downloads version {version} again, checks its sha256 and restarts Modlinq. Settings, game files and mods stay as they are.",
+    "reinstall": "Reinstall",
+    "cancel": "Cancel"
   }
 }

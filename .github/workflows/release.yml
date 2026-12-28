@@ -98,6 +98,11 @@ jobs:
       - run: flutter build linux --release
         working-directory: mod_manager_flutter
 
+      # what "Check files" in the app compares an install against
+      - name: list app files
+        run: dart run tool/build_file_list.dart --bundle build/linux/x64/release/bundle --out "$GITHUB_WORKSPACE"
+        working-directory: mod_manager_flutter
+
       # zip the bundle contents, not the wrapper dir, so the updater can swap in place
       - name: package
         run: |
@@ -110,6 +115,7 @@ jobs:
           path: |
             modlinq-*-linux-x64.zip
             modlinq-*-pack-*.zip
+            modlinq-*-files.json
 
   windows:
     needs: version
@@ -135,6 +141,12 @@ jobs:
       - run: flutter pub get
         working-directory: mod_manager_flutter
 
+      # the zip and the installer put the root icon over the built one, so a
+      # different one would show up as a changed file in every install
+      - name: compare icons
+        shell: bash
+        run: cmp assets/icon.png mod_manager_flutter/assets/icon.png
+
       # inappwebview_windows still includes <experimental/coroutine>, which
       # newer msvc rejects unless the deprecation assert is silenced
       - name: package
@@ -142,6 +154,11 @@ jobs:
         shell: pwsh
         env:
           CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+
+      # the build output itself: the zip adds a readme and a start script
+      - name: list app files
+        run: dart run tool/build_file_list.dart --bundle build/windows/x64/runner/Release --out ../windows_installer/output
+        working-directory: mod_manager_flutter
 
       # the portable zip is what the in-app updater swaps; the installer is for
       # people who want Modlinq in Program Files with a desktop entry
@@ -164,6 +181,7 @@ jobs:
           path: |
             windows_installer/output/modlinq-*-windows-x64.zip
             windows_installer/output/modlinq-setup-*.exe
+            windows_installer/output/modlinq-*-files.json
 
   publish:
     needs: [version, linux, windows]
@@ -180,7 +198,7 @@ jobs:
       - name: checksums
         run: |
           cd dist
-          sha256sum *.zip *.exe > SHA256SUMS.txt
+          sha256sum *.zip *.exe *.json > SHA256SUMS.txt
           cat SHA256SUMS.txt
           {
             echo 'RELEASE_BODY<<GHEOF'
@@ -202,4 +220,5 @@ jobs:
           files: |
             dist/*.zip
             dist/*.exe
+            dist/*.json
             dist/SHA256SUMS.txt

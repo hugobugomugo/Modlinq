@@ -47,6 +47,8 @@ build() {
     dart_bin="$FLUTTER_BIN/dart"
     [ -x "$dart_bin" ] || dart_bin=dart
     "$dart_bin" run tool/build_packs.dart --out build/packs
+    # this build's bytes differ from the released ones, so it brings its own list
+    "$dart_bin" run tool/build_file_list.dart --bundle build/linux/x64/release/bundle --out build/packs
 }
 
 package() {

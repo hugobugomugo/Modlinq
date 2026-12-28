@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -454,6 +455,79 @@ void main() {
         );
       }
     });
+  });
+
+  group('the release this build came from', () {
+    test('is asked for by its exact tag', () async {
+      final asked = <Uri>[];
+      final info = await UpdateService(
+        client: MockClient((request) async {
+          asked.add(request.url);
+          return http.Response(
+            jsonEncode({
+              'tag_name': 'v2.1.0-dev.3',
+              'assets': [
+                {
+                  'name': 'modlinq-2.1.0-dev.3-${UpdateService.platformAssetSuffix()}',
+                  'browser_download_url': 'https://dl/app',
+                  'size': 5,
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      ).releaseForVersion('2.1.0-dev.3');
+
+      expect(info?.version, '2.1.0-dev.3');
+      expect(info?.assetUrl, 'https://dl/app');
+      expect(asked.single.path, endsWith('/releases/tags/v2.1.0-dev.3'));
+    });
+
+    test('may be missing, which is not the same as no answer', () async {
+      UpdateService answering(int status) => UpdateService(
+        client: MockClient((_) async => http.Response('{}', status)),
+      );
+      expect(await answering(404).releaseForVersion('9.9.9'), isNull);
+      await expectLater(
+        answering(500).releaseForVersion('9.9.9'),
+        throwsA(isA<HttpException>()),
+      );
+    });
+  });
+
+  test('a download arrives whole and is held against its sum', () async {
+    final body = List.generate(300000, (i) => i * 7 % 251);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      request.response
+        ..contentLength = body.length
+        ..add(body);
+      await request.response.close();
+    });
+
+    final service = UpdateService();
+    final progress = <(int, int)>[];
+    final file = await service.downloadAsset(
+      UpdateInfo(
+        version: '9.9.9',
+        tag: 'v9.9.9',
+        notes: '',
+        assetName: 'app.zip',
+        assetUrl: 'http://${server.address.host}:${server.port}/app.zip',
+        assetSize: body.length,
+      ),
+      onProgress: (received, total) => progress.add((received, total)),
+    );
+    addTearDown(() => file.parent.deleteSync(recursive: true));
+
+    expect(p.basename(file.path), 'app.zip');
+    expect(file.readAsBytesSync(), body);
+    expect(progress.last, (1000, 1000));
+    final sum = '${sha256.convert(body)}';
+    expect(await service.verifyChecksum(file, sum.toUpperCase()), isTrue);
+    expect(await service.verifyChecksum(file, 'f' * 64), isFalse);
   });
 
   group('app version', () {

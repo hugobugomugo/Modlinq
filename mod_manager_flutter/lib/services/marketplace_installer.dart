@@ -101,6 +101,9 @@ class MarketplaceInstaller {
       true,
       name: installedName,
     );
+    config.libraryHashes
+        ?.forGame(job.gameKey)
+        .setArchive(installedName, job.file.name);
 
     // An update keeps the category and preview the user already has.
     if (replaces == null) {
@@ -207,7 +210,7 @@ class MarketplaceInstaller {
     ConfigService config,
   ) async {
     if (!game.usesPakMods) throw ArgumentError.value(game, 'game');
-    final manager = _fileManagerFor(game, config);
+    final manager = fileManagerFor(game, config);
     if (manager == null) {
       throw StateError('Set the game folder in settings first');
     }
@@ -328,6 +331,7 @@ class MarketplaceInstaller {
       ),
       cancel: cancel,
     );
+    config.libraryHashes?.forGame(game.key).recordMod(p.join(library, name));
     return name;
   }
 
@@ -597,7 +601,7 @@ class MarketplaceInstaller {
       if (game.usesPakMods) {
         // These take free-form categories, so a hero the roster has not caught
         // up with still groups the mod under its own name.
-        await _fileManagerFor(game, config)?.setCategory(
+        await fileManagerFor(game, config)?.setCategory(
           installedName,
           id ?? label.replaceAll(RegExp(r'[/\\]+'), ' '),
         );
@@ -637,7 +641,7 @@ class MarketplaceInstaller {
       if (response.statusCode != 200) return;
 
       if (game.usesPakMods) {
-        _fileManagerFor(game, config)?.setPreviewImage(
+        fileManagerFor(game, config)?.setPreviewImage(
           installedName,
           response.bodyBytes,
           extension: p.extension(url).replaceFirst('.', '').toLowerCase(),
@@ -657,7 +661,8 @@ class MarketplaceInstaller {
     }
   }
 
-  static FileModManager? _fileManagerFor(GameType game, ConfigService config) =>
+  /// Null for the linked games, and while the game's folder is not set.
+  static FileModManager? fileManagerFor(GameType game, ConfigService config) =>
       switch (game) {
         GameType.deadlock => DeadlockModManager.fromConfig(config),
         GameType.nte => NteModManager.fromConfig(config),

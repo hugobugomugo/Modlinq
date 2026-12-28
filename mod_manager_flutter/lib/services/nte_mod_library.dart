@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../integrity/library_hashes.dart';
 import '../models/nte_mod.dart';
 import 'archive_formats.dart';
 import 'archive_service.dart';
@@ -20,9 +21,13 @@ class NteModLibrary {
   /// renaming — is identical, so the difference lives in this one set.
   final Set<String> payloadExtensions;
 
+  /// Follows what happens to the mods here, for the file check.
+  final LibraryHashes? hashes;
+
   NteModLibrary(
     this.rootPath, {
     this.payloadExtensions = defaultPayloadExtensions,
+    this.hashes,
   });
 
   static const Set<String> defaultPayloadExtensions = {'pak', 'asi'};
@@ -134,6 +139,7 @@ class NteModLibrary {
 
     ensureExists();
     _copyDirectory(source, target);
+    hashes?.recordMod(target.path);
 
     return _readMod(target.path);
   }
@@ -176,6 +182,7 @@ class NteModLibrary {
 
       ensureExists();
       _copyDirectory(Directory(contentRoot), target);
+      hashes?.recordMod(target.path);
 
       return _readMod(target.path);
     } finally {
@@ -233,6 +240,9 @@ class NteModLibrary {
       parked.renameSync(target);
       rethrow;
     }
+    hashes
+      ?..forgetMod(replacement)
+      ..recordMod(target);
     parked.deleteSync(recursive: true);
   }
 
@@ -240,6 +250,7 @@ class NteModLibrary {
   void deleteMod(String name) {
     final dir = Directory(p.join(rootPath, name));
     if (dir.existsSync()) dir.deleteSync(recursive: true);
+    hashes?.forgetMod(name);
   }
 
   /// Renames a mod's folder, which is also its id.
@@ -270,6 +281,7 @@ class NteModLibrary {
     }
 
     source.renameSync(target.path);
+    hashes?.renameMod(oldName, trimmed);
     return _readMod(target.path);
   }
 

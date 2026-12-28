@@ -19,6 +19,40 @@ class PackFile {
   final String sha256;
 
   const PackFile({required this.path, required this.bytes, required this.sha256});
+
+  Map<String, Object> toJson() => {'path': path, 'bytes': bytes, 'sha256': sha256};
+
+  /// Reads a `files` list, throwing [FormatException] on anything malformed,
+  /// a path listed twice or more than [maxFiles] entries.
+  static List<PackFile> decodeList(Object? files, int maxFiles) {
+    if (files is! List) throw const FormatException('files missing');
+    if (files.length > maxFiles) throw FormatException('more than $maxFiles files');
+
+    final seen = <String>{};
+    final decoded = <PackFile>[];
+    for (final Object? entry in files) {
+      final file = _decode(entry);
+      if (!seen.add(file.path)) throw FormatException('duplicate ${file.path}');
+      decoded.add(file);
+    }
+    return decoded;
+  }
+
+  static PackFile _decode(Object? entry) {
+    if (entry is! Map<String, dynamic>) throw const FormatException('file entry is not an object');
+
+    final path = entry['path'];
+    final bytes = entry['bytes'];
+    final sha = entry['sha256'];
+    if (path is! String || !isSafePackPath(path)) {
+      throw FormatException('unsafe path $path');
+    }
+    if (bytes is! int || bytes < 0) throw FormatException('bad size for $path');
+    if (sha is! String || !_shaPattern.hasMatch(sha)) {
+      throw FormatException('bad sha256 for $path');
+    }
+    return PackFile(path: path, bytes: bytes, sha256: sha);
+  }
 }
 
 /// The list of files a pack carries, written into the pack as
@@ -36,10 +70,7 @@ class PackManifest {
     return const JsonEncoder.withIndent('  ').convert({
       'key': key,
       'version': version,
-      'files': [
-        for (final file in files)
-          {'path': file.path, 'bytes': file.bytes, 'sha256': file.sha256},
-      ],
+      'files': files,
     });
   }
 
@@ -51,41 +82,17 @@ class PackManifest {
 
     final key = root['key'];
     final version = root['version'];
-    final files = root['files'];
     if (key is! String || !_keyPattern.hasMatch(key)) {
       throw const FormatException('manifest key missing or invalid');
     }
     if (version is! String || version.isEmpty || version.length > 64) {
       throw const FormatException('manifest version missing or invalid');
     }
-    if (files is! List || files.length > maxPackFiles) {
-      throw const FormatException('manifest files missing or too many');
-    }
-
-    final seen = <String>{};
-    final decoded = <PackFile>[];
-    for (final Object? entry in files) {
-      final file = _decodeFile(entry);
-      if (!seen.add(file.path)) throw FormatException('duplicate ${file.path}');
-      decoded.add(file);
-    }
-    return PackManifest(key: key, version: version, files: decoded);
-  }
-
-  static PackFile _decodeFile(Object? entry) {
-    if (entry is! Map<String, dynamic>) throw const FormatException('file entry is not an object');
-
-    final path = entry['path'];
-    final bytes = entry['bytes'];
-    final sha = entry['sha256'];
-    if (path is! String || !isSafePackPath(path)) {
-      throw FormatException('unsafe path $path');
-    }
-    if (bytes is! int || bytes < 0) throw FormatException('bad size for $path');
-    if (sha is! String || !_shaPattern.hasMatch(sha)) {
-      throw FormatException('bad sha256 for $path');
-    }
-    return PackFile(path: path, bytes: bytes, sha256: sha);
+    return PackManifest(
+      key: key,
+      version: version,
+      files: PackFile.decodeList(root['files'], maxPackFiles),
+    );
   }
 }
 
@@ -109,11 +116,11 @@ PackManifest buildManifestSync(String dir, String key, String version) {
   if (version.isEmpty) throw ArgumentError.value(version, 'version', 'must not be empty');
 
   final files = <PackFile>[];
-  for (final entity in _listBounded(dir)) {
+  for (final entity in listBoundedSync(dir, _maxPackEntries)) {
     if (entity is Link) throw StateError('link in pack: ${entity.path}');
     if (entity is! File) continue;
 
-    final path = _relativePosix(dir, entity.path);
+    final path = relativePosix(dir, entity.path);
     if (path == packManifestName) continue;
     if (!isSafePackPath(path)) throw StateError('unsafe path in pack: $path');
     if (files.length >= maxPackFiles) throw StateError('more than $maxPackFiles files in $dir');
@@ -217,7 +224,7 @@ String? _fileProblem(String dir, PackFile file) {
 
   final List<FileSystemEntity> entries;
   try {
-    entries = _listBounded(dir);
+    entries = listBoundedSync(dir, _maxPackEntries);
   } on StateError catch (e) {
     // Past the cap at most half the entries can be listed files, so the
     // rest are extra: count the cap, never a full bar.
@@ -227,7 +234,7 @@ String? _fileProblem(String dir, PackFile file) {
   String? problem;
   for (final entity in entries) {
     if (entity is Directory) continue;
-    final path = _relativePosix(dir, entity.path);
+    final path = relativePosix(dir, entity.path);
     if (path == packManifestName && entity is File) continue;
     if (entity is Link || !listed.contains(path)) {
       unexpected++;
@@ -237,27 +244,35 @@ String? _fileProblem(String dir, PackFile file) {
   return (unexpected: unexpected, problem: problem);
 }
 
-/// Every entry under [dir], links not followed, one folder at a time:
-/// throws a [StateError] as soon as there are more than [_maxPackEntries].
-List<FileSystemEntity> _listBounded(String dir) {
+/// Every entry under [dir], links not followed: throws a [StateError] when
+/// there are more than [maxEntries].
+List<FileSystemEntity> listBoundedSync(String dir, int maxEntries) {
+  final walk = walkBoundedSync(dir, maxEntries);
+  if (walk.truncated) throw StateError('more than $maxEntries entries in $dir');
+  return walk.entries;
+}
+
+/// Every entry under [dir], links not followed, one folder at a time. Stops
+/// after [maxEntries] and says so.
+({List<FileSystemEntity> entries, bool truncated}) walkBoundedSync(String dir, int maxEntries) {
   final root = Directory(dir);
   if (!root.existsSync()) throw StateError('no folder $dir');
+  if (maxEntries < 1) throw ArgumentError.value(maxEntries, 'maxEntries');
 
   final entries = <FileSystemEntity>[];
   final folders = <Directory>[root];
-  for (var next = 0; next < folders.length && next <= _maxPackEntries; next++) {
+  for (var next = 0; next < folders.length && next <= maxEntries; next++) {
     for (final entity in folders[next].listSync(followLinks: false)) {
-      if (entries.length >= _maxPackEntries) {
-        throw StateError('more than $_maxPackEntries entries in $dir');
-      }
+      if (entries.length >= maxEntries) return (entries: entries, truncated: true);
       entries.add(entity);
       if (entity is Directory) folders.add(entity);
     }
   }
-  return entries;
+  return (entries: entries, truncated: false);
 }
 
-String _relativePosix(String dir, String path) {
+/// [path] below [dir], with forward slashes on every platform.
+String relativePosix(String dir, String path) {
   final relative = p.relative(path, from: dir);
   if (relative.startsWith('..')) throw StateError('$path is outside $dir');
   return p.split(relative).join('/');

@@ -36,7 +36,10 @@ class DeadlockModInstaller {
 
   static const int maxSlot = 99;
 
-  String get addonsDir => p.join(gameRoot, 'game', 'citadel', 'addons');
+  String get addonsDir => addonsDirOf(gameRoot);
+
+  static String addonsDirOf(String gameRoot) =>
+      p.join(gameRoot, 'game', 'citadel', 'addons');
 
   int? slotOf(String modName) => slots.slots[modName];
 
@@ -135,6 +138,32 @@ class DeadlockModInstaller {
     }
 
     await slots.save(Map.of(slots.slots)..[modName] = slot);
+  }
+
+  /// The files [slot] should hold for the mod in [modDir], to its archives.
+  Map<String, String> gameCopiesOf(int slot, String modDir) {
+    if (slot < 1 || slot > maxSlot) throw RangeError.range(slot, 1, maxSlot);
+    return {
+      for (final archive in _archivesIn(modDir))
+        p.join(addonsDir, '${_prefix(slot)}${_suffixOf(archive)}'): archive,
+    };
+  }
+
+  /// Archives in the game that load in a slot no mod holds, or were left by
+  /// an interrupted swap. Looks at the first [maxEntries] files.
+  List<String> foreignFiles(Set<int> takenSlots, int maxEntries) {
+    if (maxEntries < 1) throw ArgumentError.value(maxEntries, 'maxEntries');
+    final dir = Directory(addonsDir);
+    if (!dir.existsSync()) return const [];
+
+    final foreign = <String>[];
+    for (final file in dir.listSync().whereType<File>().take(maxEntries)) {
+      final name = p.basename(file.path);
+      final slot = RegExp(r'^pak(\d\d)_.*\.vpk$').firstMatch(name)?.group(1);
+      final isFree = slot != null && !takenSlots.contains(int.parse(slot));
+      if (isFree || name.startsWith('${_swapPrefix}_')) foreign.add(name);
+    }
+    return foreign..sort();
   }
 
   /// `.vpk` files of a mod folder, index first so it is copied first.

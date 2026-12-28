@@ -57,7 +57,10 @@ class NteModManager implements FileModManager {
     if (gamePath == null || gamePath.isEmpty) return null;
 
     return NteModManager(
-      library: NteModLibrary(resolveLibraryPath(config)),
+      library: NteModLibrary(
+        resolveLibraryPath(config),
+        hashes: config.libraryHashes?.forGame('nte'),
+      ),
       installer: NteModInstaller(gamePath),
       config: config,
       loader: NteLoaderService.fromConfig(config),

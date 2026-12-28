@@ -41,6 +41,7 @@ import '../services/switchable_mods.dart';
 import '../games/deadlock/deadlock_manager.dart';
 import '../games/game_module.dart';
 import '../games/game_registry.dart';
+import '../integrity/integrity_provider.dart';
 import '../games/silver_palace/silver_palace_manager.dart';
 import '../games/silver_palace/silver_palace_module.dart';
 import '../services/nte_mod_manager.dart';
@@ -288,6 +289,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
     // Reapply intent so a mod the game had locked earlier is retried.
     final sync = await adapter.manager.syncWithIntent();
+    unawaited(_noticeDifferingMods());
 
     await _loadHiddenMods();
     final mods = _withoutHidden(adapter.listMods());
@@ -366,6 +368,19 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         'for them to load',
       );
     }
+  }
+
+  /// Says once per game and app run that game files are not what the library
+  /// has, and where the full check is.
+  Future<void> _noticeDifferingMods() async {
+    final module = GameRegistry.of(ref.read(selectedGameProvider));
+    final n = await ref.read(integrityProvider.notifier).quickCheck(module);
+    if (n == 0) return;
+    _showSnack(
+      '$n installed mod${n == 1 ? '' : 's'} of ${module.displayName} '
+      '${n == 1 ? 'differs' : 'differ'} from your library. '
+      'Settings > Maintenance > Check files',
+    );
   }
 
   /// XXMI games the broken mod notice already ran for in this app run.

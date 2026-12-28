@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/app_version.dart';
+import '../games/game_module.dart';
 import '../games/game_registry.dart';
 import '../packs/pack_installer.dart';
 import '../packs/pack_store.dart';
@@ -17,10 +18,13 @@ import '../services/gamebanana_client.dart';
 import '../services/platform_service_factory.dart';
 import '../services/update_service.dart';
 import '../utils/state_providers.dart';
+import 'file_scan.dart';
+import 'installed_mods_check.dart';
 import 'integrity_check.dart';
 import 'integrity_finding.dart';
 import 'integrity_repair.dart';
 import 'library_hashes.dart';
+import 'mod_check_input.dart';
 
 class IntegrityState {
   final bool running;
@@ -110,6 +114,43 @@ class IntegrityNotifier extends Notifier<IntegrityState> {
 
   /// Stops the running check, which then shows what it found so far.
   void cancel() => _cancel?.cancel();
+
+  /// Games the size pass already ran for in this app run.
+  final Set<String> _sizePassed = {};
+
+  /// How many installed mods of [module] have files in the game that are not
+  /// the size they are in the library. Only for games that get copies, and
+  /// only once per game and app run: after that it answers 0.
+  Future<int> quickCheck(GameModule module) async {
+    if (_sizePassed.length > GameType.values.length) {
+      throw StateError('size pass ran for unknown games');
+    }
+    if (modLayoutOf(module.type) == ModLayout.links) return 0;
+    if (!_sizePassed.add(module.key)) return 0;
+    try {
+      final config = await ref.read(configServiceProvider.future);
+      final input = ModCheckInput.read(module.type, config);
+      if (input == null) return 0;
+      final found = await _sizesInIsolate(input);
+      return found.where((finding) => _differs.contains(finding.kind)).length;
+    } catch (e, stack) {
+      AppLog.error(
+        'Comparing installed mods of ${module.key} failed',
+        error: e,
+        stack: stack,
+      );
+      return 0;
+    }
+  }
+
+  static const Set<FindingKind> _differs = {
+    FindingKind.gameFilesDiffer,
+    FindingKind.partialCopy,
+  };
+
+  // Static: an isolate cannot take along what a notifier holds on to.
+  static Future<List<IntegrityFinding>> _sizesInIsolate(ModCheckInput input) =>
+      Isolate.run(() => checkInstalledMods(input, deep: false));
 
   /// Runs the safe repairs of [scope], one finding after the other, and
   /// answers how many worked. Whatever overwrites or deletes is left alone.

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:modlinq/games/game_registry.dart';
 import 'package:modlinq/games/silver_palace/silver_palace_detection.dart';
 import 'package:modlinq/integrity/file_scan.dart';
 import 'package:modlinq/integrity/installed_mods_check.dart';
@@ -12,12 +13,12 @@ import 'package:modlinq/integrity/integrity_repair.dart';
 import 'package:modlinq/integrity/library_check.dart';
 import 'package:modlinq/integrity/library_hashes.dart';
 import 'package:modlinq/integrity/mod_check_input.dart';
-import 'package:modlinq/models/game_type.dart';
 import 'package:modlinq/services/config_service.dart';
 import 'package:modlinq/services/gamebanana_client.dart';
 import 'package:modlinq/services/marketplace_queue.dart';
 import 'package:modlinq/services/mod_manager_service.dart';
 import 'package:modlinq/services/platform_service_factory.dart';
+import 'package:modlinq/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -352,6 +353,23 @@ void main() {
       expect((await check(GameType.silverPalace)).map((f) => f.kind), [
         FindingKind.gameFilesDiffer,
       ]);
+    });
+
+    test('the size pass counts mods that differ, once per run', () async {
+      install('Skin', {'b.pak'});
+      final _ = write(p.join(spLibrary, 'Tail', 'tail.pak'), 'library');
+      final _ = write(game('Tail', 'tail.pak').path, 'edited');
+      expect(await config.setEnabledModsOf('sp', ['Skin', 'Tail']), isTrue);
+
+      final scope = ProviderContainer(
+        overrides: [configServiceProvider.overrideWith((ref) async => config)],
+      );
+      addTearDown(scope.dispose);
+      final notifier = scope.read(integrityProvider.notifier);
+      final sp = GameRegistry.of(GameType.silverPalace);
+      expect(await notifier.quickCheck(sp), 1);
+      expect(await notifier.quickCheck(sp), 0);
+      expect(await notifier.quickCheck(GameRegistry.of(GameType.zzz)), 0);
     });
 
     test('no folders are made where the game is gone', () async {

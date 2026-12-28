@@ -35,7 +35,10 @@ Future<bool> askUser(
       void yes() => Navigator.of(context).pop(true);
       return AlertDialog(
         title: Text(title),
-        content: SizedBox(width: 420, child: Text(text)),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(child: Text(text)),
+        ),
         actions: [
           if (cancel != null)
             TextButton(
@@ -374,12 +377,16 @@ class _RenameModDialogState extends State<RenameModDialog> {
 
 /// Picks the character a mod belongs to. Pops the character's id.
 class EditTagDialog extends StatefulWidget {
+  final String title;
+
+  /// The mod, or how many of them there are.
   final String modName;
   final String characterId;
   final GameRoster roster;
 
   const EditTagDialog({
     super.key,
+    required this.title,
     required this.modName,
     required this.characterId,
     required this.roster,
@@ -399,7 +406,7 @@ class _EditTagDialogState extends State<EditTagDialog> {
     final options = widget.roster.assignableIds;
     if (options.isEmpty) throw StateError('nothing to assign a mod to');
     return AlertDialog(
-      title: Text(loc.t('mods.dialog.edit_title')),
+      title: Text(widget.title),
       content: SizedBox(
         width: 360,
         child: Column(

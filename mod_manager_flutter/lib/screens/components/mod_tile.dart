@@ -14,7 +14,8 @@ import '../../theme/pixel_border.dart';
 import 'mod_cover_image.dart';
 
 /// One mod. A click switches it on or off, holding it drags it onto a
-/// character, a right click or the menu key opens its menu.
+/// character, a right click or the menu key opens its menu. The box in the
+/// corner marks it for an action on several mods.
 class ModTile extends StatelessWidget {
   final ModInfo mod;
 
@@ -23,7 +24,9 @@ class ModTile extends StatelessWidget {
 
   /// GameBanana id, null for a mod that was added by hand.
   final int? marketplaceId;
+  final bool ticked;
   final VoidCallback onToggle;
+  final VoidCallback onTick;
   final VoidCallback onFavorite;
   final ValueChanged<Offset> onMenu;
 
@@ -32,7 +35,9 @@ class ModTile extends StatelessWidget {
     required this.mod,
     this.group,
     this.marketplaceId,
+    this.ticked = false,
     required this.onToggle,
+    required this.onTick,
     required this.onFavorite,
     required this.onMenu,
   });
@@ -52,6 +57,8 @@ class ModTile extends StatelessWidget {
       mod: mod,
       group: group,
       marketplaceId: marketplaceId,
+      ticked: ticked,
+      onTick: onTick,
       onFavorite: onFavorite,
     );
     return LongPressDraggable<ModInfo>(
@@ -112,7 +119,12 @@ class ModTile extends StatelessWidget {
 
   Widget _button(HudColors colors, Widget face) => Semantics(
     toggled: mod.isActive,
-    child: HudTile(on: mod.isActive, onPressed: onToggle, child: face),
+    child: HudTile(
+      on: mod.isActive,
+      edge: ticked ? colors.text : null,
+      onPressed: onToggle,
+      child: face,
+    ),
   );
 }
 
@@ -121,12 +133,16 @@ class _TileFace extends StatelessWidget {
   final ModInfo mod;
   final String? group;
   final int? marketplaceId;
+  final bool ticked;
+  final VoidCallback onTick;
   final VoidCallback onFavorite;
 
   const _TileFace({
     required this.mod,
     required this.group,
     required this.marketplaceId,
+    required this.ticked,
+    required this.onTick,
     required this.onFavorite,
   });
 
@@ -141,6 +157,19 @@ class _TileFace extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               ColoredBox(color: colors.control, child: _cover(colors)),
+              Positioned(
+                top: 6,
+                right: 6,
+                child: HudTickBox(
+                  value: ticked,
+                  onChanged: (_) => onTick(),
+                  label: context.loc.t(
+                    'mods.tile.select',
+                    params: {'name': mod.name},
+                  ),
+                  edge: mod.isActive ? colors.accent : null,
+                ),
+              ),
               Positioned(
                 left: 6,
                 right: 6,

@@ -212,11 +212,13 @@ void main() {
     late TextEditingController controller;
     late List<String> typed;
     late int escapes;
+    late bool escapeUsed;
 
     setUp(() {
       controller = TextEditingController();
       typed = [];
       escapes = 0;
+      escapeUsed = false;
     });
     tearDown(() => controller.dispose());
 
@@ -226,7 +228,10 @@ void main() {
         controller: controller,
         hint: 'Search characters',
         onChanged: typed.add,
-        onEscape: () => escapes++,
+        onEscape: () {
+          escapes++;
+          return escapeUsed;
+        },
       ),
     );
 
@@ -246,18 +251,23 @@ void main() {
       expect(controller.selection.textInside(controller.text), 'ellen');
     });
 
-    testWidgets('Esc empties the field, the next one goes on', (tester) async {
+    testWidgets('Esc empties the field once the screen has no use for it', (
+      tester,
+    ) async {
       await showSearch(tester);
       await tester.enterText(find.byType(TextField), 'ellen');
 
+      escapeUsed = true;
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(controller.text, 'ellen');
+
+      escapeUsed = false;
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(controller.text, isEmpty);
       expect(typed, ['ellen', '']);
-      expect(escapes, 0);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      expect(escapes, 1);
+      expect(escapes, 2);
     });
 
     testWidgets('a dialog on top keeps both keys', (tester) async {

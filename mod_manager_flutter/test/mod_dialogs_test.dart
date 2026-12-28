@@ -28,7 +28,7 @@ final _dialogs = <String, Widget>{
   ),
   'hide': const HideModDialog(modName: 'A mod with a rather long name'),
   'rename': const RenameModDialog(modName: 'Old name'),
-  'tag': EditTagDialog(modName: 'Mod', characterId: 'ellen', roster: _zzz),
+  'tag': EditTagDialog(title: 'Edit mod', modName: 'Mod', characterId: 'ellen', roster: _zzz),
   'keybinds': KeybindsDialog(
     modName: 'Mod',
     keybinds: [for (var i = 0; i < 30; i++) _keybind],

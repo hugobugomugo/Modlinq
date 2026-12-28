@@ -11,7 +11,10 @@ import '../../utils/state_providers.dart';
 class ModFilterBar extends ConsumerWidget {
   final TextEditingController search;
 
-  const ModFilterBar({super.key, required this.search});
+  /// Gets Esc before the search does, see [HudSearchField.onEscape].
+  final bool Function() onEscape;
+
+  const ModFilterBar({super.key, required this.search, required this.onEscape});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -32,6 +35,7 @@ class ModFilterBar extends ConsumerWidget {
             controller: search,
             hint: loc.t('mods.filter.search'),
             onChanged: ref.read(searchQueryProvider.notifier).setValue,
+            onEscape: onEscape,
           ),
           for (final filter in ModFilter.values)
             HudChip(

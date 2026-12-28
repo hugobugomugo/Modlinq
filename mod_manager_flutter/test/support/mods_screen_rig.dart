@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -166,29 +167,47 @@ class ModsScreenRig {
     await settle();
   }
 
+  Future<void> _tick() async {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+
   /// Lets files and isolates finish: goes on while something is busy or
   /// still changes on screen.
   Future<void> settle() async {
     var before = '';
-    for (var i = 0; i < 30; i++) {
-      await settleHud(tester);
+    var quiet = 0;
+    for (var i = 0; i < 300; i++) {
+      await _tick();
       final now = [
         for (final text in tester.widgetList<Text>(find.byType(Text)))
           text.data ?? text.textSpan?.toPlainText(),
       ].join('\n');
       final busy = find.byType(LinearProgressIndicator).evaluate().isNotEmpty;
-      if (i > 0 && !busy && now == before) return;
+      quiet = !busy && now == before ? quiet + 1 : 0;
+      if (quiet == 10) return;
       before = now;
     }
   }
 
-  /// Waits for [finder] to find something.
-  Future<void> waitFor(Finder finder) async {
-    for (var i = 0; i < 40; i++) {
-      if (finder.evaluate().isNotEmpty) return;
-      await settleHud(tester);
+  /// Waits until the tiles are the ones of [names].
+  Future<void> shows(Iterable<String> names) async {
+    final wanted = names.toSet();
+    for (var i = 0; i < 300 && !setEquals(shown.toSet(), wanted); i++) {
+      await _tick();
     }
-    throw StateError('$finder never showed up');
+    expect(shown.toSet(), wanted);
+  }
+
+  /// Waits until [text] is somewhere on the screen.
+  Future<void> sees(String text) async {
+    final finder = find.textContaining(text);
+    for (var i = 0; i < 300 && finder.evaluate().isEmpty; i++) {
+      await _tick();
+    }
+    expect(finder, findsWidgets);
   }
 
   Finder tile(String name) => find.byKey(ValueKey(name));

@@ -49,6 +49,7 @@ Widget _tile(
   group: 'A character with a long name',
   marketplaceId: mod.isFavorite ? 581204 : null,
   onToggle: onToggle ?? () {},
+  onTick: () {},
   onFavorite: onFavorite ?? () {},
   onMenu: onMenu ?? (_) {},
 );

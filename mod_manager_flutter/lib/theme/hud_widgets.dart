@@ -364,12 +364,16 @@ enum HudTone { plain, accent, warning }
 /// A tile that can be pressed, with the accent as its outline while [on].
 class HudTile extends StatelessWidget {
   final bool on;
+
+  /// Outline instead of the one that says on or off.
+  final Color? edge;
   final VoidCallback onPressed;
   final Widget child;
 
   const HudTile({
     super.key,
     this.on = false,
+    this.edge,
     required this.onPressed,
     required this.child,
   });
@@ -383,9 +387,9 @@ class HudTile extends StatelessWidget {
         fill: colors.surface,
         hoverFill: colors.raised,
         ink: on ? colors.strong : colors.text,
-        edge: on ? colors.accent : colors.line,
-        hoverEdge: on ? colors.accent : colors.muted,
-        focusEdge: on ? colors.accent : colors.line,
+        edge: edge ?? (on ? colors.accent : colors.line),
+        hoverEdge: edge ?? (on ? colors.accent : colors.muted),
+        focusEdge: edge ?? (on ? colors.accent : colors.line),
         padding: const EdgeInsets.all(PixelBorder.width),
       ).copyWith(foregroundBuilder: _withFocusRing),
       onPressed: onPressed,
@@ -738,15 +742,15 @@ class HudField extends StatelessWidget {
 }
 
 /// The search of a screen. Ctrl+F jumps into it from anywhere on that screen,
-/// Esc empties it and then goes to [onEscape].
+/// Esc empties it.
 class HudSearchField extends StatefulWidget {
   final TextEditingController controller;
   final String hint;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
-  /// Called for Esc while there is nothing to empty.
-  final VoidCallback? onEscape;
+  /// Gets Esc first. True when it had something to do: the search stays then.
+  final bool Function()? onEscape;
 
   const HudSearchField({
     super.key,
@@ -795,13 +799,9 @@ class _HudSearchFieldState extends State<HudSearchField> {
       return true;
     }
     if (event.logicalKey != LogicalKeyboardKey.escape) return false;
-    if (widget.controller.text.isNotEmpty) {
-      _clear();
-      return true;
-    }
-    final escape = widget.onEscape;
-    if (escape == null) return false;
-    escape();
+    if (widget.onEscape?.call() ?? false) return true;
+    if (widget.controller.text.isEmpty) return false;
+    _clear();
     return true;
   }
 

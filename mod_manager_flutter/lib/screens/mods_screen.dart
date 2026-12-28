@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +22,7 @@ import '../services/archive_formats.dart';
 import '../services/archive_service.dart';
 import '../services/broken_mods.dart';
 import '../utils/state_providers.dart';
+import '../utils/bulk_mods_provider.dart';
 import '../utils/cancellation_token.dart';
 import '../utils/cover_ratios.dart';
 import '../utils/path_helper.dart';
@@ -29,7 +31,9 @@ import '../l10n/app_localizations.dart';
 import 'components/mode_toggle_widget.dart';
 import 'components/nte_setup_panel.dart';
 import '../utils/mod_categories.dart';
+import '../utils/mod_conflicts.dart';
 import '../utils/mod_filter.dart';
+import '../utils/name_list.dart';
 import '../utils/shown_mods_provider.dart';
 import '../utils/game_roster.dart';
 import '../services/config_service.dart';
@@ -46,6 +50,7 @@ import '../services/nte_mod_manager.dart';
 import '../services/nte_mods_adapter.dart';
 import '../theme/hud_widgets.dart';
 import 'components/add_mod_tile.dart';
+import 'components/bulk_bar.dart';
 import 'components/character_strip.dart';
 import 'components/mod_dialogs.dart';
 import 'components/mod_filter_bar.dart';
@@ -94,10 +99,14 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   /// The search outlives a visit to another tab, so the field takes it over.
   late final TextEditingController _search;
 
+  /// Library names of the ticked mods, the one ticked last at the end.
+  final Set<String> _ticked = {};
+
   @override
   void initState() {
     super.initState();
     _search = TextEditingController(text: ref.read(searchQueryProvider));
+    HardwareKeyboard.instance.addHandler(_onSelectAll);
     unawaited(_loadTagsThenNotice());
     unawaited(_probeExternalTool());
     unawaited(loadMods());
@@ -120,6 +129,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onSelectAll);
     _focusNode.dispose();
     _search.dispose();
     super.dispose();
@@ -845,18 +855,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     final mods = await _switchableMods(game, config);
     if (mods == null || !mounted || _isOperationInProgress) return null;
 
-    // Covers the whole window, so neither a mod nor the game can be changed
-    // before the switch is through.
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final progress = DialogRoute<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => BusyDialog(
-        title: loc.t('mods.profiles.switching', params: {'name': name}),
-      ),
+    final busy = _startBusy(
+      loc.t('mods.profiles.switching', params: {'name': name}),
     );
-    setState(() => _isOperationInProgress = true);
-    unawaited(navigator.push(progress));
     try {
       final paused = ref.read(savedActiveModsProvider);
       final result = await ModProfileSwitcher(
@@ -872,10 +873,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       _showGenericError(e);
       return null;
     } finally {
-      if (progress.isActive) navigator.removeRoute(progress);
-      _isOperationInProgress = false;
-      if (mounted) await loadMods(showLoading: false);
-      if (mounted) setState(() {});
+      await _endBusy(busy);
     }
   }
 
@@ -1497,6 +1495,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     final characterId = await showDialog<String>(
       context: context,
       builder: (_) => EditTagDialog(
+        title: loc.t('mods.dialog.edit_title'),
         modName: mod.name,
         characterId: mod.characterId,
         roster: GameRoster.of(ref.read(selectedGameProvider)),
@@ -1703,10 +1702,18 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     ref.listen<GameType>(selectedGameProvider, (previous, next) async {
       if (previous != next) {
         _search.clear();
+        _ticked.clear();
         await ApiService.setCurrentGame(next);
         await _loadTags();
         unawaited(loadMods());
         await _showLoaderNotice(next);
+      }
+    });
+
+    ref.listen(loadedModsProvider, (_, mods) {
+      final left = {for (final mod in mods) mod.id};
+      if (!left.containsAll(_ticked)) {
+        setState(() => _ticked.retainAll(left));
       }
     });
 
@@ -1757,7 +1764,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           actions: _buildActions(game),
         ),
         if (!isEmpty) ...[
-          ModFilterBar(search: _search),
+          ModFilterBar(search: _search, onEscape: _clearTicked),
           CharacterStrip(
             characters: characters,
             selectedIndex: selectedIndex,
@@ -1767,6 +1774,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
             onAssign: (mod, character) =>
                 unawaited(_assignCharacter(mod, character)),
           ),
+          if (_ticked.isNotEmpty) _buildBulkBar(shown.mods),
         ],
         Expanded(
           child: DropTarget(
@@ -1784,6 +1792,259 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         ),
       ],
     );
+  }
+
+  Widget _buildBulkBar(List<ModInfo> shown) {
+    final onScreen = shown.where((mod) => _ticked.contains(mod.id)).length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: BulkBar(
+        selected: _ticked.length,
+        hidden: _ticked.length - onScreen,
+        onAction: _isOperationInProgress
+            ? null
+            : (action) => unawaited(_changeTicked(action)),
+        onClear: _clearTicked,
+      ),
+    );
+  }
+
+  /// False when nothing was ticked, so that Esc can do something else.
+  bool _clearTicked() {
+    if (_ticked.isEmpty) return false;
+    setState(_ticked.clear);
+    return true;
+  }
+
+  void _onTileClick(ModInfo mod) {
+    final keys = HardwareKeyboard.instance;
+    if (keys.isControlPressed || keys.isShiftPressed) {
+      _tick(mod);
+    } else {
+      unawaited(toggleMod(mod));
+    }
+  }
+
+  /// Ticks or unticks [mod]. With Shift held down it ticks everything from
+  /// the mod ticked last up to [mod].
+  void _tick(ModInfo mod) {
+    final shown = [for (final mod in ref.read(shownModsProvider).mods) mod.id];
+    final from = _ticked.isEmpty ? -1 : shown.indexOf(_ticked.last);
+    final to = shown.indexOf(mod.id);
+    setState(() {
+      final wasTicked = _ticked.remove(mod.id);
+      if (!HardwareKeyboard.instance.isShiftPressed) {
+        if (!wasTicked) final _ = _ticked.add(mod.id);
+        return;
+      }
+      if (from >= 0 && to >= 0) {
+        _ticked.addAll(shown.sublist(min(from, to), max(from, to) + 1));
+      }
+      // Once more at the end: the next range starts here.
+      final _ = _ticked.remove(mod.id);
+      final _ = _ticked.add(mod.id);
+    });
+  }
+
+  /// Ctrl+A ticks every mod on the screen. A dialog or menu on top and a text
+  /// field keep the keys for themselves.
+  bool _onSelectAll(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted || isLoading || _isTyping) {
+      return false;
+    }
+    if (event.logicalKey != LogicalKeyboardKey.keyA ||
+        !HardwareKeyboard.instance.isControlPressed ||
+        !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return false;
+    }
+    setState(() {
+      _ticked.addAll([
+        for (final mod in ref.read(shownModsProvider).mods) mod.id,
+      ]);
+    });
+    return true;
+  }
+
+  Future<void> _changeTicked(BulkAction action) async {
+    final names = _ticked.toList();
+    final game = ref.read(selectedGameProvider);
+    var characterId = '';
+    switch (action) {
+      case BulkAction.enable:
+        if (!await _acceptAntiCheatRisk(game, true)) return;
+      case BulkAction.assign:
+        final picked = await _askForCharacter(names);
+        if (picked == null) return;
+        characterId = picked;
+      case BulkAction.delete:
+        if (!await _confirmDelete(names)) return;
+      case BulkAction.disable:
+        break;
+    }
+    final _ = await _changeMods(action, names, characterId: characterId);
+  }
+
+  Future<String?> _askForCharacter(List<String> names) {
+    final characters = {
+      for (final mod in ref.read(loadedModsProvider))
+        if (names.contains(mod.id)) mod.characterId,
+    };
+    return showDialog<String>(
+      context: context,
+      builder: (_) => EditTagDialog(
+        title: loc.t('mods.bulk.assign'),
+        modName: _modCount(names.length),
+        characterId: characters.length == 1
+            ? characters.single
+            : ModCategories.unknown,
+        roster: GameRoster.of(ref.read(selectedGameProvider)),
+      ),
+    );
+  }
+
+  static const int _mostNamesToDelete = 8;
+
+  Future<bool> _confirmDelete(List<String> names) {
+    final rest = names.length - _mostNamesToDelete;
+    return askUser(
+      context,
+      title: loc.t(
+        'mods.bulk.delete_title',
+        params: {'mods': _modCount(names.length)},
+      ),
+      text: [
+        ...names.take(_mostNamesToDelete),
+        if (rest > 0) loc.t('mods.bulk.more', params: {'count': '$rest'}),
+        '',
+        loc.t('mods.bulk.delete_text'),
+      ].join('\n'),
+      cancel: loc.t('mods.dialog.cancel'),
+      action: loc.t('mods.bulk.delete'),
+      danger: true,
+    );
+  }
+
+  String _modCount(int count) => count == 1
+      ? loc.t('mods.bulk.one')
+      : loc.t('mods.bulk.many', params: {'count': '$count'});
+
+  /// Runs [action] on the mods called [names] and says what came of it. Null
+  /// when it did not start or broke off.
+  Future<BulkResult?> _changeMods(
+    BulkAction action,
+    List<String> names, {
+    String characterId = '',
+  }) async {
+    if (names.isEmpty || !mounted || _isOperationInProgress) return null;
+    final game = ref.read(selectedGameProvider);
+    final bulk = ref.read(bulkModsProvider);
+    final wereOn = ref
+        .read(loadedModsProvider)
+        .any((mod) => mod.isActive && names.contains(mod.id));
+    final busy = _startBusy(
+      loc.t('mods.bulk.busy', params: {'mods': _modCount(names.length)}),
+    );
+    try {
+      final result = await switch (action) {
+        BulkAction.enable => bulk.setActive(names, true),
+        BulkAction.disable => bulk.setActive(names, false),
+        BulkAction.assign => bulk.assign(names, characterId),
+        BulkAction.delete => bulk.delete(names),
+      };
+      final needsReload = switch (action) {
+        BulkAction.enable => true,
+        BulkAction.disable || BulkAction.delete => wereOn,
+        BulkAction.assign => false,
+      };
+      _reportChange(
+        game,
+        result,
+        done: loc.t(
+          'mods.bulk.done_${action.name}',
+          params: {
+            'mods': _modCount(result.done.length),
+            'character': _characterLabel(game, characterId),
+          },
+        ),
+        needsReload: needsReload,
+      );
+      return result;
+    } catch (e, stack) {
+      AppLog.error('Could not ${action.name} mods', error: e, stack: stack);
+      _showGenericError(e);
+      return null;
+    } finally {
+      await _endBusy(busy);
+    }
+  }
+
+  String _characterLabel(GameType game, String id) => id.isEmpty
+      ? ''
+      : GameRoster.of(game).labelFor(
+          id,
+          miscLabel: loc.t('mods.categories.misc'),
+          unknownLabel: loc.t('mods.categories.unknown'),
+        );
+
+  static const int _mostReasons = 5;
+
+  /// Says how a change to several mods went: [done], what failed and why, and
+  /// in single mode which mods are in each other's way.
+  void _reportChange(
+    GameType game,
+    BulkResult result, {
+    required String done,
+    required bool needsReload,
+  }) {
+    final reasons = _refusalLines(game, result.refused);
+    if (reasons.isEmpty) {
+      reasons.addAll([
+        for (final MapEntry(key: name, value: reason) in result.failed.entries)
+          '$name: $reason',
+      ]);
+    }
+    final rest = reasons.length - _mostReasons;
+    _showSnack(
+      [
+        if (result.done.isNotEmpty) done,
+        ...reasons.take(_mostReasons),
+        if (rest > 0) loc.t('mods.bulk.more', params: {'count': '$rest'}),
+        if (needsReload &&
+            result.done.isNotEmpty &&
+            !game.usesPakMods &&
+            !result.reloaded)
+          loc.t('mods.profiles.press_f10'),
+      ].join('\n'),
+      isError: reasons.isNotEmpty,
+      duration: Duration(seconds: reasons.isEmpty ? 4 : 10),
+    );
+  }
+
+  /// The characters that would wear several mods in single mode, a line each.
+  List<String> _refusalLines(GameType game, List<ModConflict> refused) => [
+    if (refused.isNotEmpty) loc.t('mods.bulk.refused'),
+    for (final conflict in refused)
+      '${_characterLabel(game, conflict.key)}: ${inWords(conflict.names)}',
+  ];
+
+  /// Covers the whole window, so neither a mod nor the game can be changed
+  /// until [_endBusy].
+  DialogRoute<void> _startBusy(String title) {
+    final busy = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => BusyDialog(title: title),
+    );
+    setState(() => _isOperationInProgress = true);
+    unawaited(Navigator.of(context, rootNavigator: true).push(busy));
+    return busy;
+  }
+
+  Future<void> _endBusy(DialogRoute<void> busy) async {
+    if (busy.isActive) busy.navigator?.removeRoute(busy);
+    _isOperationInProgress = false;
+    if (mounted) await loadMods(showLoading: false);
+    if (mounted) setState(() {});
   }
 
   Future<void> _assignCharacter(ModInfo mod, CharacterInfo character) async {
@@ -1916,7 +2177,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       mod: mod,
       group: groupId == null ? null : _getCharacterName(groupId),
       marketplaceId: marketplaceId,
-      onToggle: () => unawaited(toggleMod(mod)),
+      ticked: _ticked.contains(mod.id),
+      onToggle: () => _onTileClick(mod),
+      onTick: () => _tick(mod),
       onFavorite: () => unawaited(_toggleFavorite(mod)),
       onMenu: (position) => unawaited(_runContextMenu(mod, position)),
     );

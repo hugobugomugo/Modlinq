@@ -50,7 +50,7 @@
       "refresh": "Refresh mod list",
       "disable_all": "Disable all mods temporarily",
       "enable_all": "Re-enable all mods",
-      "card": "Click to switch on or off, hold to drag"
+      "card": "Click to switch on or off, Ctrl+click to select, hold to drag"
     },
     "actions": {
       "refresh": "Refresh",
@@ -67,6 +67,7 @@
       "on": "On",
       "off": "Off",
       "local": "Local",
+      "select": "Select {name}",
       "keybinds": "Keybinds: {count}, right click to see them",
       "notes": "Keys and notes, right click to read them"
     },
@@ -86,6 +87,26 @@
       "by_filter": "Filter: {name}",
       "by_character": "Character: {name}",
       "reset": "Show all mods"
+    },
+    "bulk": {
+      "selected": "{count} selected",
+      "selected_hidden": "{count} selected, {hidden} not shown",
+      "enable": "Enable",
+      "disable": "Disable",
+      "assign": "Assign character",
+      "delete": "Delete",
+      "clear": "Clear",
+      "one": "1 mod",
+      "many": "{count} mods",
+      "more": "and {count} more",
+      "busy": "Working on {mods}",
+      "done_enable": "{mods} on",
+      "done_disable": "{mods} off",
+      "done_assign": "{mods} assigned to {character}",
+      "done_delete": "{mods} deleted",
+      "refused": "Nothing was changed. In single mode a character has room for one mod:",
+      "delete_title": "Delete {mods}?",
+      "delete_text": "Their folders are removed from disk for good."
     },
     "empty": {
       "title": "No mods yet",

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/update_info.dart';
 import '../../services/update_service.dart';
+import '../../theme/hud_colors.dart';
+import '../../theme/hud_text.dart';
 
 enum _Stage { prompt, downloading, verifying, applying, failed }
 
@@ -31,8 +33,8 @@ class UpdateDialog extends StatefulWidget {
 
   /// Checks in the background and only shows a dialog when something is there.
   ///
-  /// Returns the result so the caller can keep it around — the sidebar badge
-  /// and the settings page show the same state without checking again.
+  /// Returns the result so the caller can keep it around: the sidebar and
+  /// the settings page show the same state without checking again.
   static Future<UpdateCheckResult> maybeShow(
     BuildContext context, {
     UpdateService? service,
@@ -181,7 +183,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
       Text(
         '${widget.info.assetName}  '
         '(${(widget.info.assetSize / 1048576).toStringAsFixed(1)} MB)',
-        style: Theme.of(context).textTheme.bodySmall,
+        style: HudText.mono.copyWith(color: HudColors.of(context).muted),
       ),
     ];
   }

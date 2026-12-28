@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import '../games/game_icon_store.dart';
 import '../models/character_info.dart';
 import '../models/game_type.dart';
 import '../services/api_service.dart';
@@ -11,6 +13,7 @@ import '../services/marketplace_installer.dart';
 import '../services/marketplace_queue.dart';
 import '../services/marketplace_queue_store.dart';
 import '../services/update_service.dart';
+import 'path_helper.dart';
 
 export '../models/game_type.dart';
 
@@ -22,6 +25,11 @@ final modManagerServiceProvider = FutureProvider<ModManagerService>((ref) async 
 /// The config store settings widgets read and write. Tests override it with
 /// one on a temp folder, so a widget test never touches the real profile.
 final configServiceProvider = FutureProvider<ConfigService>((ref) => ApiService.getConfigService());
+
+/// The icons the user set for games. Tests override it with a temp folder too.
+final gameIconStoreProvider = Provider<GameIconStore>(
+  (ref) => GameIconStore(p.join(PathHelper.getAppDataPath(), 'game_icons')),
+);
 
 /// The General "persist settings across skin swaps" switch, shared so a
 /// change there reaches every game page that is already open.
@@ -49,15 +57,6 @@ class PersistModSettingsNotifier extends AsyncNotifier<bool> {
 final persistModSettingsProvider = AsyncNotifierProvider<PersistModSettingsNotifier, bool>(
   PersistModSettingsNotifier.new,
 );
-
-class _DoubleNotifier extends Notifier<double> {
-  final double _initial;
-  _DoubleNotifier(this._initial);
-  @override
-  double build() => _initial;
-
-  void setValue(double value) => state = value;
-}
 
 class _IntNotifier extends Notifier<int> {
   final int _initial;
@@ -116,11 +115,6 @@ class _ActivationModeNotifier extends Notifier<ActivationMode> {
   void setValue(ActivationMode value) => state = value;
 }
 
-// Zoom scale provider
-final zoomScaleProvider = NotifierProvider<_DoubleNotifier, double>(
-  () => _DoubleNotifier(1.0),
-);
-
 // Tab index provider
 final tabIndexProvider = NotifierProvider<_IntNotifier, int>(
   () => _IntNotifier(0),
@@ -146,22 +140,6 @@ final searchQueryProvider = NotifierProvider<_StringNotifier, String>(
   () => _StringNotifier(''),
 );
 
-// Filtered characters based on search - optimized with select
-final filteredCharactersProvider = Provider<List<CharacterInfo>>((ref) {
-  final characters = ref.watch(charactersProvider);
-  final query = ref.watch(searchQueryProvider);
-
-  if (query.isEmpty) {
-    return characters;
-  }
-
-  final lowerQuery = query.toLowerCase();
-  return characters.where((character) {
-    return character.name.toLowerCase().contains(lowerQuery) ||
-        character.id.toLowerCase().contains(lowerQuery);
-  }).toList();
-});
-
 // Skins for selected character - optimized
 final currentCharacterSkinsProvider = Provider<List<ModInfo>>((ref) {
   final characters = ref.watch(charactersProvider);
@@ -176,19 +154,6 @@ final currentCharacterSkinsProvider = Provider<List<ModInfo>>((ref) {
 
 // Theme mode provider (dark/light)
 final isDarkModeProvider = NotifierProvider<_BoolNotifier, bool>(
-  () => _BoolNotifier(true),
-);
-
-// Settings providers
-final modsPathProvider = NotifierProvider<_StringNotifier, String>(
-  () => _StringNotifier(''),
-);
-final autoRefreshProvider = NotifierProvider<_BoolNotifier, bool>(
-  () => _BoolNotifier(false),
-);
-
-// View mode: grid or carousel
-final isGridViewProvider = NotifierProvider<_BoolNotifier, bool>(
   () => _BoolNotifier(true),
 );
 

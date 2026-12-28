@@ -22,6 +22,9 @@ class WuwaModule extends GameModule {
   String get displayName => 'Wuthering Waves';
 
   @override
+  String get sidebarName => 'Wuthering';
+
+  @override
   int get marketplaceGameId => 20357;
 
   @override

@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../games/game_module.dart';
 import '../../services/app_log.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/state_providers.dart';
+import 'settings_widgets.dart';
 
 /// Most hidden mods listed for one game.
 const int _maxHidden = 5000;
@@ -51,7 +53,7 @@ class _HiddenModsListState extends ConsumerState<HiddenModsList> {
     if (!mounted) return;
     if (!saved) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not show $name again')),
+        hudSnackBar(context, 'Could not show $name again', failed: true),
       );
     }
     await _load();
@@ -62,16 +64,11 @@ class _HiddenModsListState extends ConsumerState<HiddenModsList> {
     final hidden = _hidden;
     if (hidden == null) return const SizedBox.shrink();
     if (hidden.length > _maxHidden) throw StateError('too many hidden mods listed');
-    final note = TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4);
 
     if (hidden.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Text(
-          'Nothing is hidden for ${widget.game.displayName}. Right-click a mod card '
-          'and pick Hide to take it out of the grid without deleting it.',
-          style: note,
-        ),
+      return SettingNote(
+        'Nothing is hidden for ${widget.game.displayName}. Right-click a mod card '
+        'and pick Hide to take it out of the grid without deleting it.',
       );
     }
 
@@ -83,22 +80,13 @@ class _HiddenModsListState extends ConsumerState<HiddenModsList> {
           runSpacing: 8,
           children: [
             for (final name in hidden)
-              InputChip(
-                label: Text(name, style: const TextStyle(fontSize: 12)),
-                deleteIcon: const Icon(Icons.visibility_rounded, size: 16),
-                onDeleted: () => unawaited(_unhide(name)),
-                onPressed: () => unawaited(_unhide(name)),
-              ),
+              HudChip(label: name, onPressed: () => unawaited(_unhide(name))),
           ],
         ),
         const SizedBox(height: 8),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            'Click to show it again. A mod you also uninstalled comes back '
-            'disabled - the copy in your library was never touched.',
-            style: note,
-          ),
+        const SettingNote(
+          'Click one to show it again. A mod you also uninstalled comes back '
+          'switched off, the copy in your library was never touched.',
         ),
       ],
     );

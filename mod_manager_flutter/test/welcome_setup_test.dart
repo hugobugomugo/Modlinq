@@ -92,8 +92,11 @@ void main() {
 
     await tester.tap(find.text(GameType.endfield.shortLabel));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Arknights: Endfield —'), findsNWidgets(2),
-        reason: 'endfield asks for its library and its EFMI Mods folder');
+    expect(find.text('Arknights: Endfield'), findsOneWidget);
+    for (final folder in ['Mods folder', 'Links folder']) {
+      expect(find.text(folder), findsOneWidget,
+          reason: 'endfield asks for its library and its EFMI Mods folder');
+    }
 
     await tester.tap(find.text(GameType.nte.shortLabel));
     await tester.pumpAndSettle();

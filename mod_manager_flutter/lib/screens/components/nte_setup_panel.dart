@@ -9,6 +9,7 @@ import '../../games/silver_palace/silver_palace_detection.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/api_service.dart';
 import '../../services/nte_game_detection.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/state_providers.dart';
 
 /// Entry point for a copy-based game's tab (NTE, Deadlock, Silver Palace).
@@ -76,14 +77,13 @@ class _NteSetupPanelState extends ConsumerState<NteSetupPanel> {
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            context.loc.t(
-              'nte.setup.invalid_folder',
-              params: {'game': widget.game.displayName},
-            ),
+        hudSnackBar(
+          context,
+          context.loc.t(
+            'nte.setup.invalid_folder',
+            params: {'game': widget.game.displayName},
           ),
-          backgroundColor: const Color(0xFFDC2626),
+          failed: true,
         ),
       );
     }
@@ -117,7 +117,7 @@ class _NteSetupPanelState extends ConsumerState<NteSetupPanel> {
     final saved = await config.setGamePathOf(widget.game.key, gamePath);
     if (!saved && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save the game folder')),
+        hudSnackBar(context, 'Could not save the game folder', failed: true),
       );
     }
     return saved;
@@ -126,62 +126,21 @@ class _NteSetupPanelState extends ConsumerState<NteSetupPanel> {
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                widget.game.displayName,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 24),
-              if (_isDetecting)
-                const Center(child: CircularProgressIndicator())
-              else
-                _buildNotFound(loc),
-            ],
-          ),
+    final game = {'game': widget.game.displayName};
+    if (_isDetecting) {
+      return HudLoading(loc.t('nte.setup.detecting', params: game));
+    }
+    return HudNotice(
+      title: widget.game.displayName,
+      text: loc.t('nte.setup.not_found', params: game),
+      actions: [
+        FilledButton(
+          onPressed: _pickFolder,
+          child: Text(loc.t('nte.setup.select_folder')),
         ),
-      ),
-    );
-  }
-
-  Widget _buildNotFound(AppLocalizations loc) {
-    return Column(
-      children: [
-        const Icon(Icons.search_off, size: 40, color: Colors.grey),
-        const SizedBox(height: 12),
-        Text(
-          loc.t(
-            'nte.setup.not_found',
-            params: {'game': widget.game.displayName},
-          ),
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            OutlinedButton.icon(
-              onPressed: _detect,
-              icon: const Icon(Icons.refresh, size: 16),
-              label: Text(loc.t('nte.setup.detect_again')),
-            ),
-            const SizedBox(width: 12),
-            ElevatedButton.icon(
-              onPressed: _pickFolder,
-              icon: const Icon(Icons.folder_open, size: 16),
-              label: Text(loc.t('nte.setup.select_folder')),
-            ),
-          ],
+        OutlinedButton(
+          onPressed: _detect,
+          child: Text(loc.t('nte.setup.detect_again')),
         ),
       ],
     );

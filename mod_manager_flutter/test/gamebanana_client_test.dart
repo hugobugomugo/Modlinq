@@ -284,43 +284,6 @@ void main() {
       expect(categories.map((c) => c.name), ['Character Skins', 'UI']);
       expect(categories.first.id, 30305);
     });
-
-    test('prefers the game icon over the promo banner', () async {
-      final client = GameBananaClient(
-        client: MockClient(
-          (_) async => http.Response(jsonEncode(profile()), 200),
-        ),
-      );
-
-      expect(await client.gameArtworkUrl(19567), 'https://img/icon.png');
-    });
-
-    test('falls back to the banner when a game has no icon', () async {
-      final client = GameBananaClient(
-        client: MockClient(
-          (_) async => http.Response(
-            jsonEncode({
-              '_aPreviewMedia': {
-                '_aImages': [
-                  {'_sType': 'banner', '_sUrl': 'https://img/banner.jpg'},
-                ],
-              },
-            }),
-            200,
-          ),
-        ),
-      );
-
-      expect(await client.gameArtworkUrl(19567), 'https://img/banner.jpg');
-    });
-
-    test('a game without artwork returns null', () async {
-      final client = GameBananaClient(
-        client: MockClient((_) async => http.Response('{}', 200)),
-      );
-
-      expect(await client.gameArtworkUrl(19567), isNull);
-    });
   });
 
   group('search', () {

@@ -25,6 +25,9 @@ class NteModule extends GameModule {
   String get displayName => 'Neverness to Everness';
 
   @override
+  String get sidebarName => 'Neverness';
+
+  @override
   int get marketplaceGameId => 23012;
 
   @override

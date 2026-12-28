@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/hud_widgets.dart';
+
 /// A row of square segments for a share between 0 and 1: pack health, or
 /// download progress while a pack is fetched. No animation.
 class PackHealthBar extends StatelessWidget {
@@ -7,7 +9,7 @@ class PackHealthBar extends StatelessWidget {
   final String label;
   final int segments;
 
-  const PackHealthBar({super.key, required this.value, required this.label, this.segments = 10});
+  const PackHealthBar({super.key, required this.value, required this.label, this.segments = 5});
 
   /// Segments to fill for [value]. Rounded down, so the bar is full only
   /// when every file matches.
@@ -25,26 +27,12 @@ class PackHealthBar extends StatelessWidget {
   Widget build(BuildContext context) {
     if (label.isEmpty) throw StateError('a pack bar needs a label');
     final filled = filledFor(value, segments);
-    final scheme = Theme.of(context).colorScheme;
 
     return Semantics(
       label: label,
       value: '${(value * 100).round()}%',
       child: ExcludeSemantics(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < segments; i++)
-              Padding(
-                padding: EdgeInsets.only(left: i == 0 ? 0 : 2),
-                child: SizedBox(
-                  width: 8,
-                  height: 10,
-                  child: ColoredBox(color: i < filled ? scheme.primary : scheme.outlineVariant),
-                ),
-              ),
-          ],
-        ),
+        child: SegmentBar(filled: filled, segments: segments, segment: const Size(6, 10)),
       ),
     );
   }

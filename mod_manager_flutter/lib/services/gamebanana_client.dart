@@ -315,25 +315,6 @@ class GameBananaClient {
         .toList();
   }
 
-  /// The game's own icon, for the rail.
-  ///
-  /// GameBanana serves these at 32x32 and offers no larger variant, so the
-  /// rail draws them at their native size instead of stretching them over the
-  /// tile. The banner is deliberately not used: it is promo art, not the icon
-  /// the user recognises.
-  Future<String?> gameArtworkUrl(int gameId) async {
-    final json = await _get(Uri.parse('$base/Game/$gameId/ProfilePage'));
-    final images = (json['_aPreviewMedia']?['_aImages'] as List?) ?? const [];
-
-    String? bannerUrl;
-    for (final image in images.cast<Map<String, dynamic>>()) {
-      if (image['_sType'] == 'icon') return image['_sUrl'] as String?;
-      if (image['_sType'] == 'banner') bannerUrl ??= image['_sUrl'] as String?;
-    }
-
-    return bannerUrl;
-  }
-
   /// Newest or most popular submissions of a game.
   Future<List<GameBananaMod>> feed({
     required int gameId,

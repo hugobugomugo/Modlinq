@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/constants.dart';
 import '../../games/game_registry.dart';
 import '../../l10n/app_localizations.dart';
 import '../../packs/packs_provider.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/state_providers.dart';
 import 'games_page.dart';
 import 'general_page.dart';
 import 'maintenance_page.dart';
 import 'settings_pages.dart';
+import 'settings_widgets.dart';
 
 /// One settings screen: a left column of pages and the open page beside it.
 ///
@@ -28,45 +29,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final loc = context.loc;
-    final isDarkMode = ref.watch(isDarkModeProvider);
     final packs = ref.watch(packsProvider);
-    if (loc.t('settings.title').isEmpty) throw StateError('settings title missing');
-
-    return Column(
-      children: [
-        _header(loc, isDarkMode),
-        Expanded(
-          child: packs.ready ? _body(packs) : const Center(child: CircularProgressIndicator()),
-        ),
-      ],
-    );
-  }
-
-  Widget _header(AppLocalizations loc, bool isDarkMode) {
-    if (!mounted) throw StateError('header built while unmounted');
-    if (AppConstants.defaultPadding <= 0) throw StateError('no default padding');
-    return Container(
-      padding: EdgeInsets.all(AppConstants.defaultPadding * 1.5),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        border: Border(
-          bottom: BorderSide(
-            color: isDarkMode
-                ? Colors.white.withValues(alpha: 0.1)
-                : Colors.black.withValues(alpha: 0.05),
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          Text(
-            loc.t('settings.title'),
-            style: TextStyle(fontSize: AppConstants.headerTextSize + 4, fontWeight: FontWeight.w600),
-          ),
-        ],
-      ),
-    );
+    return packs.ready ? _body(packs) : HudLoading(context.loc.t('settings.loading'));
   }
 
   Widget _body(PacksState packs) {
@@ -82,8 +46,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(width: 200, child: _nav(packs, ids, selected)),
-        const VerticalDivider(width: 1),
+        SizedBox(width: 180, child: _nav(packs, ids, selected)),
+        const VerticalDivider(),
         Expanded(
           child: IndexedStack(
             index: index,
@@ -99,44 +63,35 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final total = GameRegistry.modules.length;
     if (packs.statuses.length > total) throw StateError('unknown games installed');
 
-    return Material(
-      type: MaterialType.transparency,
-      child: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        children: [
-          _group('App'),
-          _entry(generalPage, 'General', null, selected),
-          _entry(gamesPage, 'Games ${packs.statuses.length}/$total', null, selected),
-          _entry(maintenancePage, 'Maintenance', null, selected),
-          if (ids.length > 3) ...[const SizedBox(height: 12), _group('Game settings')],
-          for (final id in ids.skip(3)) _entry(id, _titleOf(id), _progressOf(packs, id), selected),
-        ],
-      ),
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(6, 6, 6, 12),
+      children: [
+        _group('App'),
+        _entry(generalPage, selected),
+        _entry(gamesPage, selected, state: '${packs.statuses.length}/$total'),
+        _entry(maintenancePage, selected),
+        if (ids.length > 3) _group('Game settings'),
+        for (final id in ids.skip(3))
+          _entry(id, selected, state: _progressOf(packs, id), dimmed: _progressOf(packs, id) != null),
+      ],
     );
   }
 
   static Widget _group(String label) {
     if (label.isEmpty) throw ArgumentError.value(label, 'label');
-    if (label.contains('·')) throw ArgumentError.value(label, 'label', 'no middle dots');
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.grey[600]),
-      ),
-    );
+    return Padding(padding: const EdgeInsets.fromLTRB(10, 14, 10, 6), child: HudLabel(label));
   }
 
-  Widget _entry(String id, String label, String? trailing, String selected) {
-    if (id.isEmpty || label.isEmpty) throw ArgumentError('nav entry needs an id and a label');
+  Widget _entry(String id, String selected, {String? state, bool dimmed = false}) {
+    if (id.isEmpty) throw ArgumentError('nav entry needs an id');
     if (!mounted) throw StateError('nav built while unmounted');
-    return ListTile(
+    return HudNavEntry(
       key: ValueKey('settings-nav-$id'),
-      dense: true,
+      label: _titleOf(id),
+      state: state == null ? null : Text(state),
       selected: id == selected,
-      title: Text(label, overflow: TextOverflow.ellipsis),
-      trailing: trailing == null ? null : Text(trailing, style: const TextStyle(fontSize: 12)),
-      onTap: () => setState(() => _wanted = id),
+      dimmed: dimmed,
+      onPressed: () => setState(() => _wanted = id),
     );
   }
 
@@ -173,17 +128,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       key: ValueKey('settings-page-$id'),
       child: ExcludeFocus(
         excluding: !visible,
-        child: SingleChildScrollView(
-          primary: false,
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 16),
-              _pageOf(id),
-            ],
-          ),
+        child: SettingsPageFrame(
+          title: title,
+          lead: id == gamesPage ? GamesSettingsPage.lead : null,
+          child: _pageOf(id),
         ),
       ),
     );

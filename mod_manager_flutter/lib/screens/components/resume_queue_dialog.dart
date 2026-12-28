@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../services/marketplace_queue.dart';
 import '../../services/marketplace_queue_store.dart';
+import '../../theme/hud_text.dart';
+import '../settings/settings_widgets.dart';
 
 /// Offers the downloads that were still running when the app was closed.
 ///
@@ -48,39 +50,37 @@ class ResumeQueueDialog extends StatelessWidget {
             ? 'Resume the interrupted download?'
             : 'Resume ${jobs.length} interrupted downloads?',
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'These were still downloading when Modlinq closed. '
-            'They start over from the beginning.',
-            style: TextStyle(fontSize: 12),
-          ),
-          const SizedBox(height: 12),
-          for (final job in shown)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                '• ${job.mod.name}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12),
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'These were still downloading when Modlinq closed. '
+              'They start over from the beginning.',
+            ),
+            const SizedBox(height: 12),
+            for (final job in shown)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  job.mod.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: HudText.title,
+                ),
               ),
-            ),
-          if (rest > 0)
-            Text(
-              'and $rest more',
-              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-            ),
-        ],
+            if (rest > 0) SettingNote('and $rest more'),
+          ],
+        ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('Discard'),
         ),
-        ElevatedButton(
+        FilledButton(
           onPressed: () => Navigator.of(context).pop(true),
           child: const Text('Resume'),
         ),

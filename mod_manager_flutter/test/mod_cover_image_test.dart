@@ -36,10 +36,25 @@ void main() {
   testWidgets('decodes at the card size in device pixels', (tester) async {
     final image = await pumpCover(tester, size: const Size(220, 124));
 
-    final resized = image.image as ResizeImage;
+    final resized = image.image as CoverSizedImage;
     expect(resized.width, 440);
-    expect(resized.height, isNull);
+    expect(resized.height, 248);
     expect(resized.allowUpscaling, isFalse);
+  });
+
+  test('decodes just large enough to fill the card in both directions', () {
+    final cover = CoverSizedImage(
+      FileImage(File('cover.png')),
+      width: 200,
+      height: 150,
+    );
+
+    final landscape = cover.sizeFor(1600, 900);
+    expect((landscape.width, landscape.height), (267, 150));
+    final upright = cover.sizeFor(900, 1600);
+    expect((upright.width, upright.height), (200, 356));
+    final small = cover.sizeFor(100, 120);
+    expect((small.width, small.height), (100, 120));
   });
 
   testWidgets('a cover smaller than the card is never upscaled on decode', (

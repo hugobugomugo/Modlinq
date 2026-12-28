@@ -8,6 +8,9 @@ import '../../games/game_registry.dart';
 import '../../packs/pack_contents.dart';
 import '../../packs/pack_store.dart';
 import '../../packs/packs_provider.dart';
+import '../../theme/hud_colors.dart';
+import '../../theme/hud_text.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/format_bytes.dart';
 import 'pack_health_bar.dart';
 import 'remove_game_dialog.dart';
@@ -18,17 +21,16 @@ import 'remove_game_dialog.dart';
 /// Shown in Settings, from the rail's `+`, and as the main screen when no
 /// game is installed.
 class GamesPanel extends ConsumerWidget {
+  /// From this width on, size and health get a column each. Below it the
+  /// size stands over the bar.
+  static const double _columnsFrom = 640;
+
   const GamesPanel({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final packs = ref.watch(packsProvider);
-    if (!packs.ready) {
-      return const Padding(
-        padding: EdgeInsets.all(24),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
+    if (!packs.ready) return const HudLoading('Loading games');
     if (GameRegistry.modules.length > packKeys.length) throw StateError('a game has no pack');
 
     final installed = <GameModule>[];
@@ -38,21 +40,23 @@ class GamesPanel extends ConsumerWidget {
       (packs.statuses.containsKey(module.key) || running ? installed : rest).add(module);
     }
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final module in installed) _GameRow(module: module, packs: packs),
-        if (rest.isNotEmpty)
-          Padding(
-            padding: EdgeInsets.only(top: installed.isEmpty ? 0 : 16, bottom: 4),
-            child: Text(
-              'Not installed',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey[600]),
-            ),
-          ),
-        for (final module in rest) _GameRow(module: module, packs: packs),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= _columnsFrom;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final module in installed) _GameRow(module: module, packs: packs, wide: wide),
+            if (rest.isNotEmpty)
+              Padding(
+                padding: EdgeInsets.only(top: installed.isEmpty ? 0 : 8, bottom: 8),
+                child: const HudLabel('Not installed'),
+              ),
+            for (final module in rest) _GameRow(module: module, packs: packs, wide: wide),
+          ],
+        );
+      },
     );
   }
 }
@@ -62,20 +66,23 @@ class _RowText {
   final String? state;
   final String? detail;
 
-  const _RowText(this.state, [this.detail]);
+  /// Something broke, so the text stands out.
+  final bool bad;
+
+  const _RowText(this.state, {this.detail, this.bad = false});
 
   static _RowText of(PackStatus? status, PackJob? job) {
     if (job != null && job.running) {
       if (job.progress < 0 || job.progress > 1) throw StateError('progress out of range');
       return _RowText('Downloading ${(job.progress * 100).round()}%');
     }
-    if (job?.error != null) return _RowText('Failed: ${job!.error}');
+    if (job?.error != null) return _RowText('Failed: ${job!.error}', bad: true);
     return switch (status?.state) {
       null => const _RowText(null),
       PackState.ok => const _RowText('Installed'),
       PackState.outdated => const _RowText('Update pending'),
       PackState.missing => const _RowText('Not downloaded'),
-      PackState.damaged => _RowText('Damaged', status?.detail),
+      PackState.damaged => _RowText('Damaged', detail: status?.detail, bad: true),
     };
   }
 }
@@ -83,69 +90,94 @@ class _RowText {
 class _GameRow extends ConsumerWidget {
   final GameModule module;
   final PacksState packs;
+  final bool wide;
 
-  const _GameRow({required this.module, required this.packs});
+  const _GameRow({required this.module, required this.packs, required this.wide});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!packKeys.contains(module.key)) throw StateError('no pack for ${module.key}');
     final status = packs.statuses[module.key];
     final job = packs.jobs[module.key];
-    final text = _RowText.of(status, job);
-    final muted = TextStyle(fontSize: 12, color: Colors.grey[600]);
-    final size = status?.bytes;
-    final bar = _bar(status, job);
+    final running = job?.running ?? false;
+    final present = status != null || running;
+    final colors = HudColors.of(context);
+    final bytes = status?.bytes;
+    final size = bytes == null
+        ? null
+        : Text(formatBytes(bytes), style: HudText.mono.copyWith(color: colors.muted));
 
     return Padding(
       key: ValueKey('game-row-${module.key}'),
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 40,
-            child: Text(module.shortLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
-          ),
-          Expanded(child: _texts(text, muted)),
-          if (size != null || bar != null) ...[
+      padding: const EdgeInsets.only(bottom: 8),
+      child: HudBox(
+        padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
+        fill: present ? null : Colors.transparent,
+        edge: present ? null : colors.faint,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 56,
+              child: Text(
+                module.shortLabel,
+                style: HudText.label.copyWith(color: present ? colors.accent : colors.muted),
+              ),
+            ),
+            Expanded(child: _texts(colors, _RowText.of(status, job), present: present)),
             const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (size != null) Text(formatBytes(size), style: muted),
-                if (size != null && bar != null) const SizedBox(height: 4),
-                ?bar,
-              ],
+            ..._numbers(size, _bar(status, job)),
+            ConstrainedBox(
+              // Room for two buttons, so the columns line up across the rows.
+              constraints: BoxConstraints(minWidth: wide ? 176 : 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: _actions(context, ref, status, job),
+              ),
             ),
           ],
-          const SizedBox(width: 12),
-          ..._actions(context, ref, status, job),
-        ],
+        ),
       ),
     );
   }
 
+  /// Pack size and its bar, side by side or stacked.
+  List<Widget> _numbers(Widget? size, Widget? bar) {
+    if (wide) return [SizedBox(width: 90, child: size), SizedBox(width: 60, child: bar)];
+    if (size == null && bar == null) return const [];
+    return [
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        spacing: 4,
+        children: [?size, ?bar],
+      ),
+      const SizedBox(width: 12),
+    ];
+  }
+
   /// The game's name over its state and damage detail.
-  Widget _texts(_RowText text, TextStyle muted) {
+  Widget _texts(HudColors colors, _RowText text, {required bool present}) {
     if (module.displayName.isEmpty) throw StateError('${module.key} has no name');
     if (text.state == null && text.detail != null) throw StateError('detail without a state');
     final state = text.state;
     final detail = text.detail;
+    final note = HudText.note.copyWith(color: text.bad ? colors.danger : colors.muted);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           module.displayName,
-          style: const TextStyle(fontWeight: FontWeight.w600),
+          style: HudText.title.copyWith(color: present ? colors.text : colors.muted),
           overflow: TextOverflow.ellipsis,
         ),
         if (state != null)
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Flexible(child: _stateText(state, muted)),
+              Flexible(child: _stateText(state, note)),
               if (detail != null) ...[
                 const SizedBox(width: 12),
-                Flexible(child: _stateText(detail, muted)),
+                Flexible(child: _stateText(detail, note)),
               ],
             ],
           ),
@@ -178,7 +210,7 @@ class _GameRow extends ConsumerWidget {
     final game = module.displayName;
     if (job != null && job.running) return [_button('Cancel', game, () => _cancel(ref))];
     final installed = status != null;
-    if (!installed) return [_button('Install', game, () => _install(ref))];
+    if (!installed) return [_button('Install', game, () => _install(ref), primary: true)];
 
     final fix = job?.error != null
         ? 'Retry'
@@ -203,12 +235,16 @@ class _GameRow extends ConsumerWidget {
 
   /// [game] goes into what a screen reader says, so five Install buttons
   /// are told apart.
-  static Widget _button(String label, String game, VoidCallback onPressed) {
+  static Widget _button(
+    String label,
+    String game,
+    VoidCallback onPressed, {
+    bool primary = false,
+  }) {
     if (label.isEmpty) throw ArgumentError.value(label, 'label');
     if (game.isEmpty) throw ArgumentError.value(game, 'game');
-    return OutlinedButton(
-      onPressed: onPressed,
-      child: Text(label, semanticsLabel: '$label $game'),
-    );
+    final text = Text(label, semanticsLabel: '$label $game');
+    if (primary) return FilledButton(onPressed: onPressed, child: text);
+    return OutlinedButton(onPressed: onPressed, child: text);
   }
 }

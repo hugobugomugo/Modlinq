@@ -56,9 +56,10 @@ void main() {
   test(
     'a new profile takes every link away and coming back restores them',
     () async {
-      for (final name in ['RabbitFX', 'Perlica', 'Rossi']) {
-        expect(await mods.setActive(name, true), isTrue);
-      }
+      expect(
+        await mods.setActive(['RabbitFX', 'Perlica', 'Rossi'], true),
+        isEmpty,
+      );
       final switcher = ModProfileSwitcher(
         config: config,
         gameKey: 'endfield',
@@ -72,8 +73,7 @@ void main() {
       expect(linked(), isEmpty);
       expect(config.activeMods, isEmpty);
 
-      expect(await mods.setActive('RabbitFX', true), isTrue);
-      expect(await mods.setActive('Perlica', true), isTrue);
+      expect(await mods.setActive(['RabbitFX', 'Perlica'], true), isEmpty);
       final back = await switcher.switchTo(test.profiles, 'Default');
 
       expect(linked(), {'RabbitFX', 'Perlica', 'Rossi'});
@@ -94,7 +94,7 @@ void main() {
 
     await expectLater(mods.active(), throwsStateError);
     await expectLater(mods.installed(), throwsStateError);
-    expect(() => mods.setActive('Rossi', true), throwsStateError);
+    expect(() => mods.setActive(['Rossi'], true), throwsStateError);
     expect(linked(), isEmpty);
   });
 }

@@ -83,3 +83,13 @@ final RegExp _priority = RegExp(r'_(\d+)_p$');
 
 int? _priorityOf(String pak) =>
     int.tryParse(_priority.firstMatch(pak)?.group(1) ?? '');
+
+/// The characters that two or more of [mods] belong to, whether they are on or
+/// not: what single mode cannot have on together.
+List<ModConflict> sharedCharacters(List<ModInfo> mods) {
+  final all = [for (final mod in mods) mod.copyWith(isActive: true)];
+  return [
+    for (final conflict in findModConflicts(all, multi: true))
+      if (conflict.reason == ModConflictReason.character) conflict,
+  ];
+}

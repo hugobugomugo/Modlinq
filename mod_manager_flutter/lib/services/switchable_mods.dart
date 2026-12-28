@@ -1,3 +1,4 @@
+import '../models/nte_mod.dart';
 import 'app_log.dart';
 import 'config_service.dart';
 import 'mod_manager_service.dart';
@@ -40,19 +41,17 @@ class XxmiSwitchableMods implements SwitchableMods {
   }
 
   @override
-  Future<bool> setActive(String modName, bool active) {
-    if (modName.isEmpty) throw ArgumentError.value(modName, 'modName');
+  Future<Map<String, String>> setActive(List<String> modNames, bool active) {
+    if (modNames.contains('')) throw ArgumentError.value(modNames, 'modNames');
     _checkSelected();
-    return active
-        ? manager.activateMod(modName, reload: false)
-        : manager.deactivateMod(modName, reload: false);
+    return manager.setModsActive(modNames, active, reload: false);
   }
 
   /// The manager works on the selected game. After a game switch it would
   /// link this game's mods into the other one.
   void _checkSelected() {
     if (config.currentGame != gameKey) {
-      throw StateError('The game was changed, the profile is not finished');
+      throw StateError('Another game was selected in the meantime');
     }
   }
 }
@@ -75,14 +74,24 @@ class PakSwitchableMods implements SwitchableMods {
   };
 
   @override
-  Future<bool> setActive(String modName, bool active) async {
-    if (modName.isEmpty) throw ArgumentError.value(modName, 'modName');
+  Future<Map<String, String>> setActive(
+    List<String> modNames,
+    bool active,
+  ) async {
+    if (modNames.contains('')) throw ArgumentError.value(modNames, 'modNames');
+    if (modNames.isEmpty) return const {};
     try {
-      final result = await manager.setEnabled(modName, active);
-      return result.locked.isEmpty && result.errors.isEmpty;
+      return reasonsOf(await manager.setAllEnabled(modNames, active));
     } catch (e, stack) {
-      AppLog.error('Could not switch "$modName"', error: e, stack: stack);
-      return false;
+      AppLog.error('Could not switch $modNames', error: e, stack: stack);
+      return {for (final name in modNames) name: '$e'};
     }
   }
+
+  /// Why mods were not changed, by name.
+  static Map<String, String> reasonsOf(NteApplyResult result) => {
+    ...result.errors,
+    for (final name in result.locked)
+      name: 'Its files are in use, close the game first',
+  };
 }

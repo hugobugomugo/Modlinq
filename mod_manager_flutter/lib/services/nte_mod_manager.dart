@@ -102,22 +102,34 @@ class NteModManager implements FileModManager {
 
   /// Turns a single mod on or off, applying the change immediately.
   @override
-  Future<NteApplyResult> setEnabled(String modName, bool enabled) async {
-    final mod = _resolve(modName);
-    if (mod == null) {
-      return NteApplyResult(errors: {modName: 'Mod is no longer in the library'});
-    }
+  Future<NteApplyResult> setEnabled(String modName, bool enabled) =>
+      setAllEnabled([modName], enabled);
 
+  @override
+  Future<NteApplyResult> setAllEnabled(List<String> modNames, bool enabled) async {
+    final errors = <String, String>{};
+    final mods = <NteMod>[];
+    for (final name in modNames) {
+      final mod = _resolve(name);
+      if (mod == null) {
+        errors[name] = 'Mod is no longer in the library';
+      } else {
+        mods.add(mod);
+      }
+    }
+    if (mods.isEmpty) return NteApplyResult(errors: errors);
+
+    final names = {for (final mod in mods) mod.name};
     final intent = config.nteEnabledMods.toSet();
-    enabled ? intent.add(modName) : intent.remove(modName);
+    enabled ? intent.addAll(names) : intent.removeAll(names);
     await config.setNteEnabledMods(intent.toList());
 
     final loaderError = enabled ? await _ensureLoader() : null;
-
-    return _withLoaderError(
-      installer.apply([mod], enabled ? {modName} : const {}),
-      loaderError,
+    final result = await installer.applyInBackground(
+      mods,
+      enabled ? names : const {},
     );
+    return result.withErrors({...errors, loaderResultKey: ?loaderError});
   }
 
   /// Installs mods that should be enabled but are not, such as one the game
@@ -306,20 +318,26 @@ class NteModManager implements FileModManager {
   /// Moves a mod into [category], or to the root when null. The mod is
   /// reinstalled so the game folder matches its new grouping.
   @override
-  Future<NteApplyResult> setCategory(String modName, String? category) async {
-    await config.setNteModCategory(modName, category);
+  Future<NteApplyResult> setCategory(String modName, String? category) =>
+      setAllCategories([modName], category);
 
-    final mod = _resolve(modName);
-    if (mod == null || !installer.isEnabled(mod)) return const NteApplyResult();
-
-    try {
-      installer.enable(mod);
-      return NteApplyResult(applied: [modName]);
-    } catch (e) {
-      return NteModInstaller.isLockedError(e)
-          ? NteApplyResult(locked: [modName])
-          : NteApplyResult(errors: {modName: e.toString()});
+  @override
+  Future<NteApplyResult> setAllCategories(
+    List<String> modNames,
+    String? category,
+  ) async {
+    if (!await config.setModGroups(gameType.key, modNames, category)) {
+      return NteApplyResult(
+        errors: {for (final name in modNames) name: 'Could not save the change'},
+      );
     }
+    final installed = [
+      for (final name in modNames)
+        if (_resolve(name) case final mod? when installer.isEnabled(mod)) mod,
+    ];
+    return installer.applyInBackground(installed, {
+      for (final mod in installed) mod.name,
+    }, reinstall: true);
   }
 
   /// Renames a mod, carrying its category, enabled state and favourite flag

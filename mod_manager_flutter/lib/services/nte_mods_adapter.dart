@@ -45,7 +45,17 @@ abstract class FileModManager {
 
   Future<NteApplyResult> setEnabled(String modName, bool enabled);
 
+  /// [setEnabled] for several mods with one config write. One that fails does
+  /// not stop the others.
+  Future<NteApplyResult> setAllEnabled(List<String> modNames, bool enabled);
+
   Future<NteApplyResult> setCategory(String modName, String? category);
+
+  /// [setCategory] for several mods with one config write.
+  Future<NteApplyResult> setAllCategories(
+    List<String> modNames,
+    String? category,
+  );
 
   Future<void> delete(String modName);
 

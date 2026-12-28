@@ -46,9 +46,7 @@ class XxmiUpdate {
       throw StateError('"$name" is no longer in the library');
     }
 
-    final stamp = DateTime.now().microsecondsSinceEpoch;
-    final staging = Directory(p.join(library, '$_stagingPrefix$stamp'))
-      ..createSync();
+    final staging = stagingIn(library)..createSync();
     try {
       final folders = await MarketplaceInstaller.unpackFolders(
         archive,
@@ -78,7 +76,7 @@ class XxmiUpdate {
   /// unsendable into the isolate; the same goes for [_swap].
   static Future<(String, int)> _prepare(String current, List<String> folders) =>
       Isolate.run(() {
-        _sweep(p.dirname(current));
+        sweep(p.dirname(current));
         final fresh = pickFolder(current, folders);
         final carried = carrySettings(current, fresh);
         _keepCover(current, fresh);
@@ -95,8 +93,16 @@ class XxmiUpdate {
         MarketplaceInstaller.replaceXxmiFolder(library, name, fresh, backupDir),
   );
 
-  /// Deletes what updates that crashed left in [library].
-  static void _sweep(String library) {
+  /// A folder in [library] for work that is not done yet. The library does
+  /// not show it, and [sweep] deletes it when a crash left it behind.
+  static Directory stagingIn(String library) {
+    if (library.isEmpty) throw ArgumentError.value(library, 'library');
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    return Directory(p.join(library, '$_stagingPrefix$stamp'));
+  }
+
+  /// Deletes what crashes left in [library].
+  static void sweep(String library) {
     final limit = DateTime.now().subtract(_staleAfter).microsecondsSinceEpoch;
     for (final entity in Directory(library).listSync(followLinks: false)) {
       final name = p.basename(entity.path);

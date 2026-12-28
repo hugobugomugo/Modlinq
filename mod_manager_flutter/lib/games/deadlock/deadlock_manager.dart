@@ -1,11 +1,13 @@
 import 'package:path/path.dart' as p;
 
 import 'dart:io';
+import 'dart:isolate';
 
 import '../../models/game_type.dart';
 import '../../models/nte_mod.dart';
 import '../../services/app_log.dart';
 import '../../services/config_service.dart';
+import '../../services/nte_mod_installer.dart';
 import '../../services/nte_mod_library.dart';
 import '../../services/nte_mods_adapter.dart';
 import '../../utils/path_helper.dart';
@@ -22,7 +24,11 @@ class ConfigSlotStore implements DeadlockSlotStore {
   Map<String, int> get slots => config.deadlockSlots;
 
   @override
-  Future<void> save(Map<String, int> value) => config.setDeadlockSlots(value);
+  Future<void> save(Map<String, int> value) async {
+    if (!await config.setDeadlockSlots(value)) {
+      throw StateError('Could not save the change');
+    }
+  }
 }
 
 /// Ties the Deadlock library, the game folder and the config together.
@@ -189,30 +195,95 @@ class DeadlockModManager implements FileModManager {
   /// reads the addons folder, so the copy would look successful and change
   /// nothing in game.
   @override
-  Future<NteApplyResult> setEnabled(String modName, bool enabled) async {
-    if (!enabled) {
-      await installer.disable(modName);
-      return NteApplyResult(applied: [modName]);
-    }
+  Future<NteApplyResult> setEnabled(String modName, bool enabled) =>
+      setAllEnabled([modName], enabled);
 
-    final mod = library.findMod(modName);
-    if (mod == null) {
-      return NteApplyResult(
-        errors: {modName: 'Mod is no longer in the library'},
-      );
+  @override
+  Future<NteApplyResult> setAllEnabled(List<String> modNames, bool enabled) async {
+    final errors = <String, String>{};
+    final folders = <String, String>{};
+    for (final name in modNames) {
+      final mod = enabled ? library.findMod(name) : null;
+      if (enabled && mod == null) {
+        errors[name] = 'Mod is no longer in the library';
+      } else {
+        folders[name] = mod?.dirPath ?? '';
+      }
     }
+    if (folders.isEmpty) return NteApplyResult(errors: errors);
 
     try {
-      // Without the addons search path the copy succeeds and the game still
-      // loads nothing, so the patch comes first.
-      gameinfo.ensurePatched();
-      await installer.enable(modName, mod.dirPath);
-
-      return NteApplyResult(applied: [modName]);
+      if (enabled) {
+        // Without the addons search path the copy succeeds and the game still
+        // loads nothing, so the patch comes first.
+        gameinfo.ensurePatched();
+        await installer.reserve(folders.keys);
+      }
+      final (result, freed) = await _switchFiles(
+        installer.gameRoot,
+        installer.slots.slots,
+        folders,
+        enabled,
+      );
+      if (freed.isNotEmpty) {
+        await installer.slots.save(
+          Map.of(installer.slots.slots)
+            ..removeWhere((name, _) => freed.contains(name)),
+        );
+      }
+      return result.withErrors(errors);
     } catch (e) {
-      return NteApplyResult(errors: {modName: '$e'});
+      final reason = e is StateError ? e.message : '$e';
+      return NteApplyResult(
+        errors: {...errors, for (final name in folders.keys) name: reason},
+      );
     }
   }
+
+  /// Copies [folders], mod name to library folder, into their [slots] or takes
+  /// them out of the game. Returns with the result the mods that have no files
+  /// there any more, whose slots are free again. Static and fed only plain
+  /// data, so the closure cannot drag anything unsendable into the isolate.
+  static Future<(NteApplyResult, Set<String>)> _switchFiles(
+    String gameRoot,
+    Map<String, int> slots,
+    Map<String, String> folders,
+    bool enabled,
+  ) => Isolate.run(() async {
+    final store = MemorySlotStore();
+    await store.save(slots);
+    final installer = DeadlockModInstaller(gameRoot: gameRoot, slots: store);
+    final applied = <String>[];
+    final locked = <String>[];
+    final errors = <String, String>{};
+    for (final MapEntry(key: name, value: folder) in folders.entries) {
+      try {
+        if (enabled) {
+          final _ = await installer.enable(name, folder);
+        } else {
+          await installer.disable(name);
+        }
+        applied.add(name);
+      } catch (e) {
+        if (NteModInstaller.isLockedError(e)) {
+          locked.add(name);
+        } else {
+          errors[name] = e is StateError ? e.message : '$e';
+        }
+        if (!enabled) continue;
+        try {
+          await installer.disable(name);
+        } on FileSystemException {
+          // Half a mod that cannot be removed keeps its slot, so switching
+          // it off later still finds the files.
+        }
+      }
+    }
+    return (
+      NteApplyResult(applied: applied, locked: locked, errors: errors),
+      folders.keys.toSet().difference(store.slots.keys.toSet()),
+    );
+  });
 
   /// Puts the addons entry back after a game update dropped it.
   ///
@@ -238,10 +309,20 @@ class DeadlockModManager implements FileModManager {
       installer.setSlot(modName, slot);
 
   @override
-  Future<NteApplyResult> setCategory(String modName, String? category) async {
-    await config.setDeadlockModCategory(modName, category);
-    return const NteApplyResult();
-  }
+  Future<NteApplyResult> setCategory(String modName, String? category) =>
+      setAllCategories([modName], category);
+
+  @override
+  Future<NteApplyResult> setAllCategories(
+    List<String> modNames,
+    String? category,
+  ) async => await config.setModGroups(gameType.key, modNames, category)
+      ? const NteApplyResult()
+      : NteApplyResult(
+          errors: {
+            for (final name in modNames) name: 'Could not save the change',
+          },
+        );
 
   @override
   String? previewImageFor(String modName) => library.previewImageFor(modName);

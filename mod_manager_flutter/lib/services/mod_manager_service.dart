@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'package:path/path.dart' as path;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/character_info.dart';
@@ -161,49 +162,110 @@ class ModManagerService {
   }
 
   /// [reload] false leaves out the F10 key, for callers that switch many mods.
-  Future<bool> activateMod(String modName, {bool reload = true}) async {
-    try {
-      final (valid, _) = await validatePaths();
-      if (!valid) return false;
+  Future<bool> activateMod(String modName, {bool reload = true}) async =>
+      (await setModsActive([modName], true, reload: reload)).isEmpty;
 
-      final srcPath = path.join(modsPath!, modName);
-      final dstPath = path.join(saveModsPath!, modName);
+  Future<bool> deactivateMod(String modName, {bool reload = true}) async =>
+      (await setModsActive([modName], false, reload: reload)).isEmpty;
 
-      final srcDir = Directory(srcPath);
-      if (!await srcDir.exists()) return false;
+  /// Switches [names] on or off with one config write and, unless [reload] is
+  /// false, one F10. Returns why the ones that failed did, by name. A mod that
+  /// is off already counts as switched off.
+  Future<Map<String, String>> setModsActive(
+    List<String> names,
+    bool active, {
+    bool reload = true,
+  }) async {
+    if (names.isEmpty) return const {};
+    // Read before the first await: a game switch meanwhile must not link this
+    // game's mods into the other one.
+    final game = _configService.currentGame;
+    final library = modsPath;
+    final links = saveModsPath;
+    final (valid, problem) = await validatePaths();
+    if (active && !valid) return {for (final name in names) name: problem};
+    if (links == null || links.isEmpty) return const {};
 
-      final saveModsDir = Directory(saveModsPath!);
-      if (!await saveModsDir.exists()) {
-        await saveModsDir.create(recursive: true);
-      }
+    final (:switched, :failed, :log) = await _switchLinks(
+      library ?? '',
+      links,
+      names,
+      active,
+    );
+    for (final entry in log) {
+      AppLog.write(entry.level, entry.message, details: entry.details);
+    }
+    if (failed.length == names.length) return failed;
 
-      final success = await _platformService.createModLink(srcPath, dstPath);
-      if (!success) {
-        AppLog.error('ModManagerService: failed to create link for $modName');
-        return false;
-      }
+    final done = names.where((name) => !failed.containsKey(name));
+    if (!await _configService.setModsActive(game, done, active)) {
+      AppLog.warn('Could not save the active mods of $game');
+    }
+    // The ini files below belong to the game that is selected now.
+    if (switched.isEmpty || _configService.currentGame != game) return failed;
 
-      await _configService.addActiveMod(modName);
+    await _carryPersistStates(switched, active);
+    if (reload) final _ = await reloadGameIfWanted();
+    return failed;
+  }
 
-      if (_configService.effectivePersistModSettings(_configService.currentGame)) {
-        await _restoreModPersistState(modName);
+  /// Keeps or resets the ini values of [names], which were just switched.
+  Future<void> _carryPersistStates(List<String> names, bool active) async {
+    final keep = _configService.effectivePersistModSettings(_configService.currentGame);
+    if (keep && !active) return _snapshotModPersistStates(names);
+    for (final name in names) {
+      if (!active) {
+        await _resetModPersistDefaults(name);
+      } else if (keep) {
+        await _restoreModPersistState(name);
       } else {
-        await _clearD3dxUserIniEntries(modName);
+        await _clearD3dxUserIniEntries(name);
       }
-
-      // F10 reload only reaches 3DMigoto in ZZZ.
-      if (reload &&
-          _container.read(autoF10ReloadProvider) &&
-          _container.read(selectedGameProvider) == GameType.zzz) {
-        await _platformService.sendF10ToGame();
-      }
-
-      return true;
-    } catch (e) {
-      AppLog.error('ModManagerService: activateMod error: $e');
-      return false;
     }
   }
+
+  /// Presses F10 in the game when the user has that switched on, and returns
+  /// whether it did. It only reaches 3DMigoto in ZZZ.
+  Future<bool> reloadGameIfWanted() async =>
+      _container.read(autoF10ReloadProvider) &&
+      _container.read(selectedGameProvider) == GameType.zzz &&
+      await _platformService.sendF10ToGame();
+
+  /// Links [names] from [library] into [links], or takes their links out.
+  /// Static and fed only strings, so the closure cannot drag anything
+  /// unsendable into the isolate.
+  static Future<
+    ({List<String> switched, Map<String, String> failed, List<LogEntry> log})
+  >
+  _switchLinks(String library, String links, List<String> names, bool active) =>
+      Isolate.run(() async {
+        final platform = PlatformServiceFactory.getInstance();
+        final switched = <String>[];
+        final failed = <String, String>{};
+        if (active) {
+          try {
+            Directory(links).createSync(recursive: true);
+          } on FileSystemException catch (e) {
+            AppLog.error('Could not create $links', error: e);
+          }
+        }
+
+        for (final name in names) {
+          final link = path.join(links, name);
+          final source = path.join(library, name);
+          if (!active && !await platform.isModLink(link)) continue;
+          if (active && !Directory(source).existsSync()) {
+            failed[name] = 'Mod is no longer in the library';
+          } else if (active && !await platform.createModLink(source, link)) {
+            failed[name] = 'Could not create its link in the game';
+          } else if (!active && !await platform.removeModLink(link)) {
+            failed[name] = 'Could not remove its link from the game';
+          } else {
+            switched.add(name);
+          }
+        }
+        return (switched: switched, failed: failed, log: AppLog.recent());
+      });
 
   Future<bool> renameMod(String oldName, String newName) async {
     try {
@@ -282,67 +344,32 @@ class ModManagerService {
     }
   }
 
-  Future<bool> deactivateMod(String modName, {bool reload = true}) async {
-    try {
-      if (saveModsPath == null) return false;
-
-      final linkPath = path.join(saveModsPath!, modName);
-      final exists = await FileSystemEntity.type(linkPath) != FileSystemEntityType.notFound;
-      if (!exists) return false;
-
-      final success = await _platformService.removeModLink(linkPath);
-      if (!success) {
-        AppLog.error('ModManagerService: failed to remove link for $modName');
-        return false;
-      }
-
-      await _configService.removeActiveMod(modName);
-
-      if (_configService.effectivePersistModSettings(_configService.currentGame)) {
-        await _snapshotModPersistState(modName);
-      } else {
-        await _resetModPersistDefaults(modName);
-      }
-
-      // F10 reload only reaches 3DMigoto in ZZZ.
-      if (reload &&
-          _container.read(autoF10ReloadProvider) &&
-          _container.read(selectedGameProvider) == GameType.zzz) {
-        await _platformService.sendF10ToGame();
-      }
-
-      return true;
-    } catch (e) {
-      AppLog.error('ModManagerService: deactivateMod error: $e');
-      return false;
-    }
-  }
-
   File? _d3dxUserIni() {
     if (saveModsPath == null) return null;
     return File(path.join(path.dirname(path.normalize(saveModsPath!)), 'd3dx_user.ini'));
   }
 
-  Future<void> _snapshotModPersistState(String modName) async {
+  Future<void> _snapshotModPersistStates(List<String> modNames) async {
     try {
       final file = _d3dxUserIni();
       if (file == null || !await file.exists()) return;
 
-      final prefix = r'$\mods\' + modName.toLowerCase() + r'\';
-      final state = <String, String>{};
+      const mods = r'$\mods\';
+      final wanted = {for (final name in modNames) name.toLowerCase()};
+      final states = <String, Map<String, String>>{};
       for (final line in await file.readAsLines()) {
         final t = line.trim();
-        if (t.startsWith(prefix) && t.contains(' = ')) {
-          final eq = t.indexOf(' = ');
-          state[t.substring(0, eq)] = t.substring(eq + 3);
-        }
+        final eq = t.indexOf(' = ');
+        final end = t.startsWith(mods) ? t.indexOf(r'\', mods.length) : -1;
+        if (end < 0 || eq < end) continue;
+        final name = t.substring(mods.length, end);
+        if (!wanted.contains(name)) continue;
+        (states[name] ??= {})[t.substring(0, eq)] = t.substring(eq + 3);
       }
-      AppLog.debug('ModManagerService: snapshot for "$modName" captured ${state.length} entries (prefix: $prefix)');
-      if (state.isNotEmpty) {
-        await _configService.saveModPersistState(modName, state);
-      }
+      AppLog.debug('ModManagerService: snapshot of ${modNames.length} mods, ${states.length} with values');
+      if (states.isNotEmpty) await _configService.saveModPersistStates(states);
     } catch (e) {
-      AppLog.error('ModManagerService: _snapshotModPersistState error: $e');
+      AppLog.error('ModManagerService: _snapshotModPersistStates error: $e');
     }
   }
 

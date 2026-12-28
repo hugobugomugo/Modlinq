@@ -48,6 +48,20 @@ class DeadlockModInstaller {
     return File(p.join(addonsDir, '${_prefix(slot)}_dir.vpk')).existsSync();
   }
 
+  /// Gives each of [modNames] a slot, as long as there are free ones.
+  ///
+  /// Comes before copying several mods: files whose slot was never stored
+  /// belong to no mod, and nothing would take them out of the game again.
+  Future<void> reserve(Iterable<String> modNames) async {
+    final next = Map.of(slots.slots);
+    for (final name in modNames) {
+      final slot = next[name] ?? _freeSlot(next.values.toSet());
+      if (slot == null) break;
+      next[name] = slot;
+    }
+    await slots.save(next);
+  }
+
   /// Copies [modDir]'s archives into the game under the next free slot.
   Future<int> enable(String modName, String modDir) async {
     final existing = slotOf(modName);
@@ -180,15 +194,16 @@ class DeadlockModInstaller {
     }
   }
 
-  int _nextFreeSlot() {
-    final taken = slots.slots.values.toSet();
+  int _nextFreeSlot() =>
+      _freeSlot(slots.slots.values.toSet()) ??
+      (throw StateError(
+        'Deadlock only loads $maxSlot mods at once, disable one first',
+      ));
 
+  static int? _freeSlot(Set<int> taken) {
     for (var slot = 1; slot <= maxSlot; slot++) {
       if (!taken.contains(slot)) return slot;
     }
-
-    throw StateError(
-      'Deadlock only loads $maxSlot mods at once, disable one first',
-    );
+    return null;
   }
 }

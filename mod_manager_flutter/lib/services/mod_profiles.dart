@@ -143,8 +143,9 @@ abstract class SwitchableMods {
 
   Future<Set<String>> active();
 
-  /// False when the mod could not be switched.
-  Future<bool> setActive(String modName, bool active);
+  /// Switches [modNames] in one go. Returns why the ones that failed did, by
+  /// name.
+  Future<Map<String, String>> setActive(List<String> modNames, bool active);
 }
 
 /// What a switch did. [failed] mods kept the state they had, [missing] ones
@@ -218,17 +219,17 @@ class ModProfileSwitcher {
     if (before.length > maxMods || wanted.length > maxMods) {
       throw StateError('too many mods to switch');
     }
-    final failed = <String>[];
-    for (final mod in before.difference(wanted)) {
-      if (!await mods.setActive(mod, false)) failed.add(mod);
-    }
-    for (final mod in wanted.difference(before)) {
-      if (!await mods.setActive(mod, true)) failed.add(mod);
-    }
+    final failed = {
+      ...await mods.setActive(before.difference(wanted).toList(), false),
+      ...await mods.setActive(wanted.difference(before).toList(), true),
+    };
     if (failed.isNotEmpty) {
-      AppLog.warn('Could not switch ${failed.length} mods for $gameKey');
+      AppLog.warn(
+        'Could not switch ${failed.length} mods for $gameKey',
+        details: failed,
+      );
     }
-    return failed;
+    return failed.keys.toList();
   }
 
   Future<void> _store(ModProfiles profiles) async {

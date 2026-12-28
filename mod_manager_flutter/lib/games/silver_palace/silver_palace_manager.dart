@@ -109,23 +109,44 @@ class SilverPalaceModManager implements FileModManager {
   }
 
   @override
-  Future<NteApplyResult> setEnabled(String modName, bool enabled) async {
-    _checkName(modName);
-    final mod = _resolve(modName);
-    if (mod == null) {
-      return NteApplyResult(errors: {modName: 'Mod is no longer in the library'});
+  Future<NteApplyResult> setEnabled(String modName, bool enabled) =>
+      setAllEnabled([modName], enabled);
+
+  @override
+  Future<NteApplyResult> setAllEnabled(List<String> modNames, bool enabled) async {
+    final errors = <String, String>{};
+    final mods = <NteMod>[];
+    for (final name in modNames) {
+      _checkName(name);
+      final mod = _resolve(name);
+      final refusal = enabled && mod != null ? refusalOf(mod) : null;
+      if (mod == null) {
+        errors[name] = 'Mod is no longer in the library';
+      } else if (refusal != null) {
+        errors[name] = refusal;
+      } else {
+        mods.add(mod);
+      }
     }
+    if (mods.isEmpty) return NteApplyResult(errors: errors);
 
-    final refusal = enabled ? refusalOf(mod) : null;
-    if (refusal != null) return NteApplyResult(errors: {modName: refusal});
-
+    final names = {for (final mod in mods) mod.name};
     final intent = config.enabledModsOf(_key).toSet();
-    final _ = enabled ? intent.add(modName) : intent.remove(modName);
+    enabled ? intent.addAll(names) : intent.removeAll(names);
     if (!await config.setEnabledModsOf(_key, intent.toList())) {
-      return NteApplyResult(errors: {modName: 'Could not save the change'});
+      return NteApplyResult(
+        errors: {
+          ...errors,
+          for (final name in names) name: 'Could not save the change',
+        },
+      );
     }
 
-    return installer.apply([mod], enabled ? {modName} : const {});
+    final result = await installer.applyInBackground(
+      mods,
+      enabled ? names : const {},
+    );
+    return result.withErrors(errors);
   }
 
   /// Puts back every mod that should be on but is not, such as after a game
@@ -160,26 +181,33 @@ class SilverPalaceModManager implements FileModManager {
   /// Files a mod under [category], which is also its subfolder in `~mods`,
   /// and moves an installed copy there.
   @override
-  Future<NteApplyResult> setCategory(String modName, String? category) async {
-    _checkName(modName);
+  Future<NteApplyResult> setCategory(String modName, String? category) =>
+      setAllCategories([modName], category);
+
+  @override
+  Future<NteApplyResult> setAllCategories(
+    List<String> modNames,
+    String? category,
+  ) async {
+    for (final name in modNames) {
+      _checkName(name);
+    }
     // The category is a folder below ~mods: a separator would nest it
     // deeper than the installer looks, and the copy could never be removed.
     if (category != null && category.isNotEmpty) _checkName(category);
-    if (!await config.setModCategoryOf(_key, modName, category)) {
-      return NteApplyResult(errors: {modName: 'Could not save the change'});
+    if (!await config.setModGroups(_key, modNames, category)) {
+      return NteApplyResult(
+        errors: {for (final name in modNames) name: 'Could not save the change'},
+      );
     }
 
-    final mod = _resolve(modName);
-    if (mod == null || !installer.isEnabled(mod)) return const NteApplyResult();
-
-    try {
-      installer.enable(mod);
-      return NteApplyResult(applied: [modName]);
-    } catch (e) {
-      return NteModInstaller.isLockedError(e)
-          ? NteApplyResult(locked: [modName])
-          : NteApplyResult(errors: {modName: e.toString()});
-    }
+    final installed = [
+      for (final name in modNames)
+        if (_resolve(name) case final mod? when installer.isEnabled(mod)) mod,
+    ];
+    return installer.applyInBackground(installed, {
+      for (final mod in installed) mod.name,
+    }, reinstall: true);
   }
 
   /// Renames a mod and carries its category, enabled state and favourite

@@ -23,11 +23,18 @@ class _FakeMods implements SwitchableMods {
   Future<Set<String>> active() async => {...on};
 
   @override
-  Future<bool> setActive(String modName, bool active) async {
-    if (modName == crashOn) throw StateError('killed');
-    calls.add('${active ? '+' : '-'}$modName');
-    if (stuck.contains(modName)) return false;
-    return active ? on.add(modName) : on.remove(modName);
+  Future<Map<String, String>> setActive(List<String> modNames, bool active) async {
+    final failed = <String, String>{};
+    for (final name in modNames) {
+      if (name == crashOn) throw StateError('killed');
+      calls.add('${active ? '+' : '-'}$name');
+      if (stuck.contains(name)) {
+        failed[name] = 'stuck';
+      } else {
+        final _ = active ? on.add(name) : on.remove(name);
+      }
+    }
+    return failed;
   }
 }
 

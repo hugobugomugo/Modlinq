@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 
@@ -124,7 +125,14 @@ class NteModInstaller {
 
   /// Applies the desired enabled state for [mods], collecting per-mod failures
   /// instead of aborting, so one locked mod cannot block the rest.
-  NteApplyResult apply(Iterable<NteMod> mods, Set<String> enabledNames) {
+  ///
+  /// [reinstall] copies mods that are on already once more, which moves them
+  /// to their category.
+  NteApplyResult apply(
+    Iterable<NteMod> mods,
+    Set<String> enabledNames, {
+    bool reinstall = false,
+  }) {
     final applied = <String>[];
     final locked = <String>[];
     final errors = <String, String>{};
@@ -133,7 +141,11 @@ class NteModInstaller {
       if (!mod.isInstallable) continue;
 
       final shouldEnable = enabledNames.contains(mod.name);
-      if (isEnabled(mod) == shouldEnable) continue;
+      // Half a mod counts as off, but the game still loads what is there.
+      final isThere =
+          isEnabled(mod) ||
+          (!shouldEnable && mod.isPak && _findInstalledPakDir(mod.name) != null);
+      if (!reinstall && isThere == shouldEnable) continue;
 
       try {
         shouldEnable ? enable(mod) : disable(mod);
@@ -148,6 +160,16 @@ class NteModInstaller {
     }
 
     return NteApplyResult(applied: applied, locked: locked, errors: errors);
+  }
+
+  /// [apply] without holding up the window: mods can be gigabytes.
+  Future<NteApplyResult> applyInBackground(
+    List<NteMod> mods,
+    Set<String> enabledNames, {
+    bool reinstall = false,
+  }) async {
+    if (mods.isEmpty) return const NteApplyResult();
+    return Isolate.run(() => apply(mods, enabledNames, reinstall: reinstall));
   }
 
   String _pakDirFor(NteMod mod) {

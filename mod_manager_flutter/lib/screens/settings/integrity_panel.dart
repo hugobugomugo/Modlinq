@@ -21,6 +21,9 @@ import 'settings_widgets.dart';
 /// Rows shown per scope. The diagnostics report has them all.
 const int _maxRows = 100;
 
+/// Below this width the buttons of a row go under its text.
+const double _sideBySide = 520;
+
 /// What the user is asked before [action] overwrites or deletes something.
 ({String title, String body, String verb}) questionFor(
   IntegrityFinding finding,
@@ -152,15 +155,13 @@ class _ScopeResults extends ConsumerWidget {
         if (finding.scope == scope) finding,
     ];
     final hidden = max(0, findings.length - _maxRows);
+    final safe = findings.where(_isSafe).map((finding) => finding.id).toSet();
     final selected = ref.watch(selectedGameProvider).key;
     final waits = {
       for (final finding in findings)
         for (final action in _actionsOf(finding))
           ?waitsForSelection(finding, action, selected),
     };
-    final repairable = findings.any(
-      (finding) => !state.repaired.contains(finding.id) && _isSafe(finding),
-    );
     return Padding(
       padding: const EdgeInsets.only(top: 16),
       child: Column(
@@ -169,17 +170,19 @@ class _ScopeResults extends ConsumerWidget {
           Row(
             children: [
               Expanded(child: SettingsSectionTitle(scope.title)),
-              if (repairable)
-                OutlinedButton(
-                  key: ValueKey('integrity-repair-${scope.name}'),
-                  onPressed: state.repairing.isNotEmpty
-                      ? null
-                      : () => unawaited(
-                          ref
-                              .read(integrityProvider.notifier)
-                              .repairScope(scope),
-                        ),
-                  child: const Text('Repair'),
+              if (safe.isNotEmpty)
+                _KeepsPlace(
+                  visible: !state.repaired.containsAll(safe),
+                  child: OutlinedButton(
+                    onPressed: state.repairing.isNotEmpty
+                        ? null
+                        : () => unawaited(
+                            ref
+                                .read(integrityProvider.notifier)
+                                .repairScope(scope),
+                          ),
+                    child: const Text('Repair'),
+                  ),
                 ),
             ],
           ),
@@ -232,44 +235,80 @@ class _FindingRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(integrityProvider);
-    final selected = ref.watch(selectedGameProvider).key;
-    final error = state.repairErrors[finding.id];
-    final isRepaired = state.repaired.contains(finding.id);
-    final actions = isRepaired
-        ? const <FindingAction>[]
-        : actionsFor(finding, appRepairable: report.appRepairable);
+    final error = ref.watch(
+      integrityProvider.select((state) => state.repairErrors[finding.id]),
+    );
+    final label = SizedBox(
+      width: 44,
+      child: Text(
+        _label,
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+      ),
+    );
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(finding.text, style: const TextStyle(fontSize: 13)),
+        if (error != null) _ErrorText(error),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
+      child: LayoutBuilder(
+        builder: (context, box) => box.maxWidth < _sideBySide
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      label,
+                      Expanded(child: text),
+                    ],
+                  ),
+                  _outcome(context, ref, box.maxWidth),
+                ],
+              )
+            : Row(
+                children: [
+                  label,
+                  Expanded(child: text),
+                  const SizedBox(width: 8),
+                  _outcome(context, ref, box.maxWidth / 2),
+                ],
+              ),
+      ),
+    );
+  }
+
+  /// The buttons, or what became of the one that was pressed.
+  Widget _outcome(BuildContext context, WidgetRef ref, double maxWidth) {
+    final actions = actionsFor(finding, appRepairable: report.appRepairable);
+    if (actions.isEmpty) return const SizedBox.shrink();
+    final state = ref.watch(integrityProvider);
+    final Widget? status;
+    if (state.repairing.contains(finding.id)) {
+      status = const SizedBox(
+        width: 16,
+        height: 16,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
+    } else if (state.repaired.contains(finding.id)) {
+      status = const Text('Repaired', style: TextStyle(fontSize: 13));
+    } else {
+      status = null;
+    }
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Stack(
+        alignment: Alignment.centerRight,
         children: [
-          SizedBox(
-            width: 44,
-            child: Text(
-              _label,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
+          _KeepsPlace(
+            visible: status == null,
+            child: _buttons(context, ref, actions),
           ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(finding.text, style: const TextStyle(fontSize: 13)),
-                if (error != null) _ErrorText(error),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          if (state.repairing.contains(finding.id))
-            const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          else if (isRepaired)
-            const Text('Repaired', style: TextStyle(fontSize: 13))
-          else
-            _buttons(context, ref, actions, selected),
+          if (status != null)
+            Padding(padding: const EdgeInsets.only(right: 12), child: status),
         ],
       ),
     );
@@ -285,24 +324,20 @@ class _FindingRow extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     List<FindingAction> actions,
-    String selected,
   ) {
-    if (actions.length > 3) throw StateError('no room for the actions');
-    // Three actions take two lines, so the text keeps room in a small window.
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 260),
-      child: Wrap(
-        alignment: WrapAlignment.end,
-        children: [
-          for (final action in actions)
-            TextButton(
-              onPressed: waitsForSelection(finding, action, selected) != null
-                  ? null
-                  : () => unawaited(_start(context, ref, action)),
-              child: Text(action.label),
-            ),
-        ],
-      ),
+    if (actions.isEmpty) throw ArgumentError.value(actions, 'actions', 'empty');
+    final selected = ref.watch(selectedGameProvider).key;
+    return Wrap(
+      alignment: WrapAlignment.end,
+      children: [
+        for (final action in actions)
+          TextButton(
+            onPressed: waitsForSelection(finding, action, selected) != null
+                ? null
+                : () => unawaited(_start(context, ref, action)),
+            child: Text(action.label),
+          ),
+      ],
     );
   }
 
@@ -370,6 +405,24 @@ class _FindingRow extends ConsumerWidget {
     if (problem == null) return;
     final _ = messenger.showSnackBar(SnackBar(content: Text(problem)));
   }
+}
+
+/// Hides a button without giving its place away: whatever is below would move
+/// up, and a second click would hit something else.
+class _KeepsPlace extends StatelessWidget {
+  final bool visible;
+  final Widget child;
+
+  const _KeepsPlace({required this.visible, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Visibility(
+    visible: visible,
+    maintainState: true,
+    maintainAnimation: true,
+    maintainSize: true,
+    child: child,
+  );
 }
 
 class _ErrorText extends StatelessWidget {

@@ -122,8 +122,9 @@ void main() {
     Widget child = const IntegrityPanel(),
     _FakePacks? packs,
     bool withTexts = false,
+    double width = 1000,
   }) async {
-    await tester.binding.setSurfaceSize(const Size(1000, 1200));
+    await tester.binding.setSurfaceSize(Size(width, 1200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final fake = _FakeIntegrity(state);
     await tester.pumpWidget(
@@ -258,10 +259,56 @@ void main() {
       ),
     );
     expect(find.text('Repaired'), findsOneWidget);
-    expect(find.text('Put files back'), findsNothing);
+    expect(find.text('Put files back').hitTestable(), findsNothing);
     expect(find.text('disk full'), findsOneWidget);
-    expect(find.text('Copy from library'), findsOneWidget);
-    expect(find.text('Repair'), findsNothing);
+    expect(find.text('Copy from library').hitTestable(), findsOneWidget);
+    expect(find.text('Repair').hitTestable(), findsNothing);
+  });
+
+  testWidgets('a repair moves nothing below it', (tester) async {
+    final gone = _mod(
+      FindingKind.libraryModGone,
+      'Hat',
+      scope: IntegrityScope.library,
+    );
+    final report = _report([_missing, _changed, gone]);
+    final tops = <List<double>>[];
+    for (final repaired in <Set<String>>[
+      {},
+      {_missing.id, _changed.id, gone.id},
+    ]) {
+      final _ = await pump(
+        tester,
+        IntegrityState(report: report, repaired: repaired),
+      );
+      tops.add([
+        for (final finding in report.findings) topOf(tester, finding.text),
+      ]);
+      await tester.pumpWidget(const SizedBox());
+    }
+    expect(tops[1], tops[0]);
+  });
+
+  testWidgets('the buttons fit into the smallest window', (tester) async {
+    final third = _mod(
+      FindingKind.libraryModChanged,
+      'A mod with quite a long name that needs more than one line',
+      scope: IntegrityScope.library,
+      detail: 'hat.pak',
+      changed: 1,
+    );
+    final fake = await pump(
+      tester,
+      IntegrityState(report: _report([_differs, _missing, third])),
+      width: 260,
+    );
+    expect(tester.takeException(), isNull);
+    expect(
+      topOf(tester, 'Delete mod…'),
+      greaterThan(tester.getBottomLeft(find.text(third.text)).dy),
+    );
+    await tester.tap(find.text('Put files back'));
+    expect(fake.calls, ['restoreMissing Skin']);
   });
 
   testWidgets('mods of another linked game cannot be deleted here', (

@@ -17,7 +17,7 @@
 - UI copy never uses middle-dot "·" separators; use a plain gap instead.
 - I/O-heavy work (sizes, hashing) runs in Isolate.run.
 - Commits are one line, lowercase, with no trailers.
-- After each task, deploy with `~/.local/bin/modlinq-channel dev /home/higa/project/Mod-manager-settings`, so the user's "Modlinq (Dev)" launcher shows the work.
+- After each task, deploy with `~/.local/bin/modlinq-channel dev ~/project/Mod-manager-settings`, so the user's "Modlinq (Dev)" launcher shows the work.
 - Final task: whole-branch `fvm flutter analyze` + `fvm flutter test`. A real run uses the dev channel only. The dev channel already has an isolated profile at ~/.local/share/modlinq-profiles/dev; never use the real profile.
 - Close "Modlinq (Dev)" before every deploy; the release build can crash a running copy.
 - Config keys do not change. Paths: `mods_path`, `save_mods_path`, `mods_path_ww`, `save_mods_path_ww`, `game_path_nte`, `library_path_nte`, `game_path_deadlock`, `library_path_deadlock`, `game_path_sp`. Switches: `persist_mod_settings`, `test_channel`, `anticensor_nte`, `hide_uid_nte`, `hidden_mods_<key>`. Written through the same `ConfigService` setters as today, every `Future<bool>` checked. New, and the only new keys: `persist_mod_settings_zzz` and `persist_mod_settings_ww` (the `<name>_<gameKey>` scheme with `persist_mod_settings` as name), read as on when absent.
@@ -356,7 +356,7 @@
 ### Task 7: Whole-branch check and dev-channel run
 
 - [ ] **Step 1:** `fvm flutter analyze` → `No issues found!`; `fvm flutter test` → all pass.
-- [ ] **Step 2:** Close "Modlinq (Dev)", run `~/.local/bin/modlinq-channel dev /home/higa/project/Mod-manager-settings`, then start the launcher (`env XDG_DATA_HOME=/home/higa/.local/share/modlinq-profiles/dev /home/higa/.local/opt/modlinq-dev/modlinq`). Never start it against the real profile.
+- [ ] **Step 2:** Close "Modlinq (Dev)", run `~/.local/bin/modlinq-channel dev ~/project/Mod-manager-settings`, then start the launcher (`env XDG_DATA_HOME=~/.local/share/modlinq-profiles/dev ~/.local/opt/modlinq-dev/modlinq`). Never start it against the real profile.
 - [ ] **Step 3, walk:**
   1. Every nav entry opens its page, and the game entries match the installed games.
   2. Games shows sizes and full bars.

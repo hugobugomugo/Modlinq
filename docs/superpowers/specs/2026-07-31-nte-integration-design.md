@@ -1,7 +1,7 @@
 # NTE Integration Design — Merge NTEMM into ZZZ/WUWA Mod Manager
 
 Date: 2026-07-31
-Status: approved by Hugo (sections 1-3)
+Status: approved (sections 1-3)
 
 ## Goal
 
@@ -53,7 +53,7 @@ abstract class GameModBackend {
 
 ### Apply model: instant with locked-file fallback
 
-Per Hugo's preference, apply is **instant**: file operations execute immediately on toggle. If an operation fails because the file is locked (NTE running on Windows), the operation is appended to a **persisted retry queue** (stored via existing config mechanism). UI shows a "pending — game running" banner for queued items. The queue auto-flushes on app start and on manual refresh. The NTEMM-style batch "pending changes" workflow is NOT ported as the primary model; the queue exists only as the failure fallback.
+Apply is **instant**: file operations execute immediately on toggle. If an operation fails because the file is locked (NTE running on Windows), the operation is appended to a **persisted retry queue** (stored via existing config mechanism). UI shows a "pending — game running" banner for queued items. The queue auto-flushes on app start and on manual refresh. The NTEMM-style batch "pending changes" workflow is NOT ported as the primary model; the queue exists only as the failure fallback.
 
 ### Game detection
 
@@ -92,5 +92,5 @@ One-shot migration, offered on first switch to NTE if NTEMM data is found:
 ## Migration / Sunset plan
 
 1. Merged app ships NTE support.
-2. Hugo validates against his real NTEMM library (importer run).
+2. Validation against a real NTEMM library (importer run).
 3. NTEMM repo archived; vault note `02 Projects/NTE Mod Manager.md` moved to archive per vault rules (on instruction).

@@ -440,18 +440,13 @@ class NteModManager implements FileModManager {
     return imported;
   }
 
-  /// Removes a mod from the game folder and then from the library.
+  /// Removes a mod from the game folder and then from the library. Throws
+  /// with the library copy still there when the game keeps a file: without
+  /// it nothing could take that file out later.
   @override
   Future<void> delete(String modName) async {
     final mod = _resolve(modName);
-    if (mod != null) {
-      try {
-        installer.disable(mod);
-      } catch (_) {
-        // The library copy is removed regardless; a locked game file is
-        // cleaned up by the next sync.
-      }
-    }
+    if (mod != null) installer.disable(mod);
 
     library.deleteMod(modName);
     await config.setNteModCategory(modName, null);

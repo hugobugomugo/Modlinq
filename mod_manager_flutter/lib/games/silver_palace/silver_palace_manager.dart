@@ -486,19 +486,13 @@ class SilverPalaceModManager implements FileModManager {
   }
 
   /// Removes a mod from the game folder, the library and the settings.
+  /// Throws with the library copy still there when the game keeps a file:
+  /// without it nothing could take that file out later.
   @override
   Future<void> delete(String modName) async {
     _checkName(modName);
     final mod = _resolve(modName);
-    if (mod != null) {
-      try {
-        installer.disable(mod);
-      } catch (e) {
-        // The library copy goes regardless; a locked game file is cleaned
-        // up by the next sync once the game lets go of it.
-        AppLog.warn('Could not remove installed copy of $modName', details: '$e');
-      }
-    }
+    if (mod != null) installer.disable(mod);
 
     library.deleteMod(modName);
     _logIfUnsaved(await config.setModCategoryOf(_key, modName, null), modName);

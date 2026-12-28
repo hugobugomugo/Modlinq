@@ -199,6 +199,24 @@ void main() {
     expect(config.modCategoriesOf('sp'), isEmpty);
   });
 
+  test('a mod the game still holds is not deleted from the library', () async {
+    await importOne('Held', ['h_P.pak']);
+    await manager.setEnabled('Held', true);
+    final installed = p.join(modsDir(), 'Held');
+    void chmod(String mode) =>
+        expect(Process.runSync('chmod', [mode, installed]).exitCode, 0);
+    chmod('555');
+    addTearDown(() => chmod('755'));
+
+    await expectLater(
+      manager.delete('Held'),
+      throwsA(isA<FileSystemException>()),
+    );
+
+    expect(Directory(p.join(libraryRoot, 'Held')).existsSync(), isTrue);
+    expect(config.enabledModsOf('sp'), ['Held']);
+  }, skip: Platform.isWindows);
+
   test('a hand-installed ~mods folder of the same name keeps its files', () async {
     final mine = File(p.join(modsDir(), 'Skin', 'mine_P.pak'))
       ..parent.createSync(recursive: true)

@@ -578,7 +578,7 @@ class HudTickBox extends StatelessWidget {
           onPressed: change == null ? null : () => change(!value),
           child: SizedBox.square(
             dimension: 16,
-            child: value ? const Icon(Icons.check, size: 12) : null,
+            child: value ? const Icon(Icons.check_sharp, size: 12) : null,
           ),
         ),
       ),
@@ -848,7 +848,7 @@ class _HudSearchFieldState extends State<HudSearchField> {
                     child: IconButton(
                       onPressed: _clear,
                       tooltip: 'Clear search',
-                      icon: const Icon(Icons.close, size: 14),
+                      icon: const Icon(Icons.close_sharp, size: 14),
                     ),
                   ),
           ),

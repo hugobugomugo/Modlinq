@@ -103,8 +103,8 @@ class DeadlockModManager implements FileModManager {
     if (!gameinfo.exists) {
       return NteApplyResult(
         errors: {
-          'Deadlock': 'Deadlock not found at ${gameinfo.gameRoot} — moved? '
-              'Set the folder in Settings',
+          'Deadlock': 'Deadlock not found at ${gameinfo.gameRoot}. If the game moved, '
+              'set its folder in Settings',
         },
       );
     }

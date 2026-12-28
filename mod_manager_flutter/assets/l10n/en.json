@@ -15,46 +15,6 @@
     "game_broken": "{game}: files are missing or damaged, repair them under Games",
     "update": "Update to {version}"
   },
-  "marketplace": {
-    "back": "Back",
-    "forward": "Forward",
-    "reload": "Reload",
-    "home": "Home",
-    "search_hint": "Search mods on GameBanana",
-    "search": "Search",
-    "download_title": "Download mod?",
-    "download_message": "Do you want to download {filename}?",
-    "unknown_file": "Unknown file",
-    "download_cancel": "Cancel",
-    "download_only": "Download only",
-    "download_install": "Download & install",
-    "download_saved": "Archive saved to {path}",
-    "download_failed": "Download failed: {message}",
-    "downloading": "Downloading...",
-    "download_progress_unknown": "Receiving data...",
-    "install_success": "Imported mods: {mods}",
-    "install_success_default": "mod",
-    "install_missing_path": "Mods folder is not configured. Set it up in Settings.",
-    "install_unsupported": "Archive format is not supported. Please extract manually.",
-    "install_duplicate": "Nothing imported. The mod may already exist.",
-    "install_tags": "Auto-tags: {tags}",
-    "install_empty": "Archive doesn't contain any mod folders.",
-    "install_7zip_missing": "7-Zip not found. Install 7-Zip or add it to PATH to extract RAR/7z files.",
-    "install_extract_failed": "Failed to extract archive.",
-    "unsupported_title": "Marketplace isn't available on this platform yet",
-    "unsupported_body": "Open {url} in your browser to explore mods while we add support for this platform.",
-    "copy_link": "Copy link",
-    "copy_success": "Marketplace link copied to clipboard.",
-    "linux_title": "GameBanana Marketplace",
-    "linux_body": "On Linux, the marketplace opens in a separate window. Click the button below to browse and download mods.",
-    "open_marketplace": "Open Marketplace",
-    "watching_downloads": "Watching Downloads folder...",
-    "start_watching": "Start watching",
-    "stop_watching": "Stop watching",
-    "open_browser": "Open in Browser",
-    "webview_unavailable": "WebView is not available. Please install webkit2gtk-4.1.",
-    "error_opening": "Error opening marketplace"
-  },
   "mods": {
     "favorites": "Favorites",
     "all": "All",
@@ -62,7 +22,6 @@
       "title": "Loading mods..."
     },
     "errors": {
-      "load_title": "Failed to load",
       "load": "Error loading mods",
       "retry": "Try again",
       "generic": "Error: {message}"
@@ -81,7 +40,6 @@
       "import_no_folders": "Please drop mod folders",
       "import_duplicates": "Mods already exist or an error occurred",
       "import_success_title": "Import finished",
-      "import_error": "Import error: {message}",
       "tag_saved": "Tag updated",
       "paste_error": "Paste error: {message}"
     },
@@ -137,8 +95,6 @@
       "import_progress_hint": "This may take a moment",
       "import_auto_tags": "Detected tags",
       "great": "OK",
-      "favorites": "Favorites",
-      "move_to_character": "Assign to {character}",
       "mod_assigned": "Mod \"{mod}\" assigned to {character}",
       "unsupported_title": "Unsupported file type",
       "unsupported_body": "These files are not mod archives and were skipped:",
@@ -154,8 +110,6 @@
       "deactivate": "Deactivate"
     },
     "import": {
-      "tag_hint": "Automatically tags {count} characters",
-      "auto_tag_summary": "Automatically assigned {count} {plural}",
       "auto_tag_and_more": "and {count} more...",
       "single": "mod",
       "plural": "mods",
@@ -197,21 +151,16 @@
     "no_valid": "No valid mod folders found"
   },
   "settings": {
-    "title": "Settings",
     "loading": "Loading settings...",
     "save_success": "Configuration saved",
     "errors": {
       "generic": "Error: {message}"
     },
     "sections": {
-      "paths": "Mod directories",
-      "paths_zzz": "Zenless Zone Zero mod directories",
-      "paths_ww": "Wuthering Waves mod directories",
       "language": "Language",
       "auto_tag": "Automatic tagging",
       "auto_f10": "Automatic mod reload",
-      "appearance": "Appearance",
-      "general": "General"
+      "appearance": "Appearance"
     },
     "paths": {
       "mods": "Mods folder",
@@ -226,10 +175,7 @@
       "detect_pick": "Pick the XXMI Mods folder of {game}"
     },
     "language": {
-      "title": "Language",
       "label": "App language",
-      "english": "English",
-      "ukrainian": "Ukrainian",
       "changed": "Language changed to {language}",
       "error": "Failed to change language: {message}"
     },
@@ -245,7 +191,6 @@
       "real_size_tiles_note": "Each mod tile takes the proportions of its thumbnail instead of the same shape for all."
     },
     "auto_tag": {
-      "title": "Automatic tagging",
       "description": "The system detects characters from mod folder names and sets tags automatically.",
       "import_hint": "Automatically when importing new mods",
       "characters_supported": "Recognizes {count} characters",
@@ -266,7 +211,6 @@
       "error": "Auto-tagging error: {message}"
     },
     "auto_f10": {
-      "title": "Automatic mod reload",
       "description": "This app automatically sends F10 to reload mods in 3DMigoto/XXMI after activation/deactivation.",
       "enabled": "F10 is sent automatically when you switch a mod on or off.",
       "disabled": "Press F10 in the game yourself after you switch a mod on or off.",
@@ -300,7 +244,6 @@
       }
     },
     "dialogs": {
-      "dependencies_title": "F10 Setup",
       "dependencies_message": "Check the terminal for installation instructions",
       "instructions_title": "F10 instructions",
       "ok": "Got it"
@@ -332,7 +275,6 @@
       "save_mods_label": "Links folder",
       "save_mods_hint": "Path where symlinks will be created",
       "browse": "Browse",
-      "validation_error": "Please specify both directories",
       "tabs_hint": "Set up only the games you play. Anything left blank can be configured later in Settings.",
       "nte_game_label": "Game folder",
       "nte_game_hint": "Neverness to Everness install directory",
@@ -340,14 +282,11 @@
       "nte_library_hint": "Where downloaded NTE mods are kept",
       "detect": "Detect",
       "detect_found": "Found install at {path}",
-      "detect_none": "No install found, pick the folder manually",
-      "configured": "Configured",
-      "not_configured": "Not set up"
+      "detect_none": "No install found, pick the folder manually"
     },
     "complete": {
       "title": "All set",
-      "description": "You're ready to start managing your mods",
-      "start": "Start using"
+      "description": "You're ready to start managing your mods"
     },
     "actions": {
       "next": "Next",
@@ -361,24 +300,12 @@
       "detecting": "Looking for {game}",
       "not_found": "No {game} install was found automatically. Select your game folder manually.",
       "invalid_folder": "That folder is not a valid {game} install",
-      "change_folder": "Change folder",
       "select_folder": "Select folder",
       "detect_again": "Detect again"
     },
     "mods": {
-      "search": "Search mods…",
-      "count": "{enabled} of {total} enabled",
-      "import_folder": "Import folder",
-      "import_zip": "Import zip",
       "imported": "Imported {count} mod(s)",
-      "empty": "No mods yet. Drop a folder or zip here, or use the import buttons.",
-      "no_matches": "No mods match your search",
-      "not_installable": "no .pak or .asi",
-      "pending": "pending, close the game",
-      "locked": "The game is holding these files open. Close it and hit refresh.",
-      "delete_title": "Delete mod",
-      "delete_message": "Remove \"{mod}\" from your library? Files installed in the game are removed too.",
-      "delete_confirm": "Delete"
+      "locked": "The game is holding these files open. Close it and hit refresh."
     }
   },
   "update": {

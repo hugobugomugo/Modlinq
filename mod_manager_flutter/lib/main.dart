@@ -247,7 +247,7 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Downloading game files for ${names.join(', ')}')),
+            hudSnackBar(context, 'Downloading game files for ${names.join(', ')}'),
           );
         });
       }

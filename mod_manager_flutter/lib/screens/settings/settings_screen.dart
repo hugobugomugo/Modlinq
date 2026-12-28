@@ -79,7 +79,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   static Widget _group(String label) {
     if (label.isEmpty) throw ArgumentError.value(label, 'label');
-    if (label.contains('·')) throw ArgumentError.value(label, 'label', 'no middle dots');
     return Padding(padding: const EdgeInsets.fromLTRB(10, 14, 10, 6), child: HudLabel(label));
   }
 

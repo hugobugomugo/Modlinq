@@ -386,19 +386,26 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
     if (games.isEmpty) throw ArgumentError('no games to show');
     final accent = HudColors.of(context).accent;
     return TabBar(
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
+      labelPadding: EdgeInsets.zero,
       tabs: [
         for (final game in games)
           Tab(
             height: 32,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (_isConfigured(game)) ...[
-                  Icon(Icons.check_sharp, size: 12, color: accent),
-                  const SizedBox(width: 6),
+            // Whole pixels, or the codes come out blurred.
+            child: SizedBox(
+              width: 88,
+              child: Row(
+                children: [
+                  const SizedBox(width: 12),
+                  Text(game.shortLabel),
+                  if (_isConfigured(game)) ...[
+                    const SizedBox(width: 8),
+                    Icon(Icons.check_sharp, size: 12, color: accent),
+                  ],
                 ],
-                Text(game.shortLabel),
-              ],
+              ),
             ),
           ),
       ],

@@ -51,13 +51,30 @@ void main() {
       expect(SilverPalaceDetection.validate(p.join(tmp.path, 'nope')).valid, isFalse);
     });
 
-    test('mods go into Content/Paks/~mods', () {
+    test('mods go into Content/Paks/ModlinqMods', () {
       makeInstall(tmp.path);
       final install = SilverPalaceDetection.validate(tmp.path);
 
       expect(
         install.pakModsPath,
+        p.join(tmp.path, 'SilverPalace', 'Content', 'Paks', 'ModlinqMods'),
+      );
+      expect(
+        install.legacyPakModsPath,
         p.join(tmp.path, 'SilverPalace', 'Content', 'Paks', '~mods'),
+      );
+      expect(SilverPalaceInstall.modFolderName, 'ModlinqMods');
+      expect(
+        install.exePath,
+        p.join(install.binariesPath, SilverPalaceDetection.shippingExe),
+      );
+      expect(
+        install.baseDllPath,
+        p.join(install.binariesPath, 'SilverPalaceClient-Win64-ShippingBase.dll'),
+      );
+      expect(
+        install.versionFile,
+        p.join(tmp.path, 'SilverPalace', 'Saved', 'Version', 'Version.txt'),
       );
       expect(
         install.binariesPath,

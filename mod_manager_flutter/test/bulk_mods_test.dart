@@ -614,7 +614,7 @@ void main() {
 
     setUp(() async {
       game = p.join(tmp.path, 'Silver Palace');
-      pakMods = p.join(game, 'SilverPalace', 'Content', 'Paks', '~mods');
+      pakMods = p.join(game, 'SilverPalace', 'Content', 'Paks', SilverPalaceDetection.modFolderName);
       Directory(p.dirname(pakMods)).createSync(recursive: true);
       File(
           p.join(

@@ -51,4 +51,16 @@ void main() {
     expect(loaderNoticeText, contains('1.0.1.9'));
     expect(loaderNoticeText, contains('AntiCheatExpert'));
   });
+
+  test('loader notice points to the everlight install', () {
+    expect(loaderNoticeText, contains('1.0.1.9'));
+    expect(loaderNoticeText, contains('Settings → Silver Palace'));
+    expect(loaderNoticeText, contains('AntiCheatExpert'));
+    expect(loaderNoticeText, isNot(contains('·')));
+    expect(loaderNoticeId, isNot('sp_loader_1019'));
+    expect(
+      const SilverPalaceModule().settingsKeys,
+      containsAll(['notice_shown_sp_loader_1019', 'notice_shown_$loaderNoticeId']),
+    );
+  });
 }

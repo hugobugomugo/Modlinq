@@ -8,6 +8,7 @@ import '../../screens/settings/hidden_mods_list.dart';
 import '../../screens/settings/game_folders_form.dart';
 import '../../screens/settings/settings_widgets.dart';
 import '../../utils/state_providers.dart';
+import 'everlight_section.dart';
 import 'silver_palace_detection.dart';
 import 'silver_palace_manager.dart';
 import 'silver_palace_module.dart';
@@ -26,6 +27,7 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
   final _gamePath = TextEditingController();
   final _libraryPath = TextEditingController();
   bool _loaded = false;
+  String _savedGamePath = '';
 
   @override
   void initState() {
@@ -46,6 +48,7 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
     if (!mounted) return;
     setState(() {
       _gamePath.text = config.gamePathOf(_game.key) ?? '';
+      _savedGamePath = _gamePath.text;
       _libraryPath.text = SilverPalaceModManager.resolveLibraryPath(config);
       _loaded = true;
     });
@@ -96,7 +99,9 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
       if (!await config.setLibraryPathOf(_game.key, _libraryPath.text)) {
         throw StateError('could not save the Silver Palace mods folder');
       }
-      if (mounted) showSettingsSaved(context);
+      if (!mounted) return;
+      setState(() => _savedGamePath = config.gamePathOf(_game.key) ?? '');
+      showSettingsSaved(context);
     } catch (e) {
       if (mounted) showSettingsError(context, e);
     }
@@ -122,6 +127,11 @@ class _SilverPalaceSettingsPageState extends ConsumerState<SilverPalaceSettingsP
           onBrowseGame: () => unawaited(_browse()),
           onDetect: _detect,
           onSave: () => unawaited(_save()),
+        ),
+        const SizedBox(height: 24),
+        KeyedSubtree(
+          key: const ValueKey('setting-everlight'),
+          child: EverlightSection(key: ValueKey('everlight-$_savedGamePath')),
         ),
         const SizedBox(height: 24),
         const SettingsSectionTitle('Hidden mods'),

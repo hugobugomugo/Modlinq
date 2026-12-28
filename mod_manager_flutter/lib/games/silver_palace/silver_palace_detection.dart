@@ -13,11 +13,26 @@ class SilverPalaceInstall {
 
   const SilverPalaceInstall.notFound() : valid = false, path = '';
 
-  /// Where pak mods are copied. Unreal mounts every pak below `~mods`.
+  /// The folder the Everlight loader mounts. Silver Palace itself ignores
+  /// `~mods` since 1.0.1.9.
+  static const String modFolderName = 'ModlinqMods';
+
+  /// Where pak mods are copied.
   String get pakModsPath =>
+      p.join(path, 'SilverPalace', 'Content', 'Paks', modFolderName);
+
+  /// Where Modlinq copied pak mods before the loader.
+  String get legacyPakModsPath =>
       p.join(path, 'SilverPalace', 'Content', 'Paks', '~mods');
 
   String get binariesPath => p.join(path, 'SilverPalace', 'Binaries', 'Win64');
+
+  String get exePath => p.join(binariesPath, SilverPalaceDetection.shippingExe);
+
+  String get baseDllPath => p.join(binariesPath, SilverPalaceDetection.baseDll);
+
+  String get versionFile =>
+      p.join(path, 'SilverPalace', 'Saved', 'Version', 'Version.txt');
 }
 
 /// Locates Silver Palace. The game comes from its own launcher, not Steam, so
@@ -32,6 +47,8 @@ class SilverPalaceDetection {
       'Program Files/SilverPalaceLauncherGlobal/Silver Palace';
 
   static const String shippingExe = 'SilverPalaceClient-Win64-Shipping.exe';
+
+  static const String baseDll = 'SilverPalaceClient-Win64-ShippingBase.dll';
 
   static const int _maxCandidates = 512;
 

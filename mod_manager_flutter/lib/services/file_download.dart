@@ -27,6 +27,10 @@ const int _maxReconnects = 3;
 ///
 /// Completing [abort] ends the download at once, a stalled connection too,
 /// deletes what was written and throws a [StateError].
+///
+/// With [maxBytes] set, a size above it that the server announces ends the
+/// download with an [HttpException] before a byte is written, and a body that
+/// runs past it ends with a [StateError]. Null puts no limit on the size.
 Future<void> downloadFile(
   String url,
   String path,
@@ -34,8 +38,12 @@ Future<void> downloadFile(
   int segments = downloadSegments,
   int minSegmented = minSegmentedSize,
   Future<void>? abort,
+  int? maxBytes,
 }) async {
   if (url.isEmpty) throw ArgumentError.value(url, 'url', 'must not be empty');
+  if (maxBytes != null && maxBytes <= 0) {
+    throw ArgumentError.value(maxBytes, 'maxBytes', 'must be positive');
+  }
   if (path.isEmpty) throw ArgumentError.value(path, 'path', 'must not be empty');
   final client = HttpClient()..userAgent = 'modlinq-marketplace';
   var aborted = false;
@@ -48,7 +56,15 @@ Future<void> downloadFile(
       })
       .ignore();
   try {
-    await _download(client, url, path, onProgress, segments, minSegmented);
+    await _download(
+      client,
+      url,
+      path,
+      onProgress,
+      segments,
+      minSegmented,
+      maxBytes,
+    );
     if (aborted) throw StateError('download aborted');
   } on Object {
     if (!aborted) rethrow;
@@ -67,24 +83,30 @@ Future<void> _download(
   void Function(double progress) onProgress,
   int segments,
   int minSegmented,
+  int? maxBytes,
 ) async {
   if (segments < 1) throw ArgumentError.value(segments, 'segments');
   if (minSegmented < 0) throw ArgumentError.value(minSegmented, 'minSegmented');
-  final file = await File(path).open(mode: FileMode.write);
+  RandomAccessFile? file;
 
   // A RandomAccessFile takes one operation at a time and has one position,
   // so the connections queue their writes here.
   var writes = Future<void>.value();
   Future<void> writeAt(int position, List<int> bytes) =>
       writes = writes.then((_) async {
-        await file.setPosition(position);
-        await file.writeFrom(bytes);
+        final open = file;
+        if (open == null) throw StateError('output file is not open');
+        await open.setPosition(position);
+        await open.writeFrom(bytes);
       });
 
   var received = 0;
   var total = 0;
   void count(int bytes) {
     received += bytes;
+    if (maxBytes != null && received > maxBytes) {
+      throw StateError('download is larger than $maxBytes bytes');
+    }
     if (total > 0) onProgress(received / total);
   }
 
@@ -96,11 +118,15 @@ Future<void> _download(
     final first = await _open(client, uri, 0, null);
     if (first.statusCode == HttpStatus.ok) {
       total = first.contentLength;
+      _checkSize(total, maxBytes, uri);
+      file = await File(path).open(mode: FileMode.write);
       await _fill(client, null, first, 0, null, writeAt, count);
       return;
     }
 
     total = _totalOf(first);
+    _checkSize(total, maxBytes, uri);
+    file = await File(path).open(mode: FileMode.write);
     // The other ranges go to the cache node the redirects ended on, so every
     // part comes from the same copy of the file.
     final node = first.redirects.isEmpty
@@ -115,7 +141,19 @@ Future<void> _download(
     ]);
   } finally {
     await writes.catchError((_) {});
-    await file.close();
+    await file?.close();
+  }
+}
+
+/// Refuses a size the server announced that is above [maxBytes]. A size of
+/// zero or less means the server did not announce one.
+void _checkSize(int size, int? maxBytes, Uri uri) {
+  if (maxBytes != null && maxBytes <= 0) {
+    throw ArgumentError.value(maxBytes, 'maxBytes', 'must be positive');
+  }
+  if (uri.host.isEmpty) throw ArgumentError.value(uri, 'uri', 'needs a host');
+  if (maxBytes != null && size > maxBytes) {
+    throw HttpException('Download is larger than $maxBytes bytes', uri: uri);
   }
 }
 
@@ -176,9 +214,15 @@ Future<HttpClientResponse> _open(
   int from,
   int? to,
 ) async {
-  final request = await client.getUrl(uri);
-  request.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-${to ?? ''}');
-  final response = await request.close();
+  var response = await _requestRange(client, uri, from, to);
+  if (response.redirects.isNotEmpty &&
+      response.headers.value(HttpHeaders.contentEncodingHeader) != null) {
+    // Following a redirect, dart:io asks for gzip again. Ask the final address
+    // itself, without a redirect in between.
+    await response.listen(null).cancel();
+    final last = uri.resolveUri(response.redirects.last.location);
+    response = await _requestRange(client, last, from, to);
+  }
 
   final whole = response.statusCode == HttpStatus.ok && from == 0 && to == null;
   final ranged =
@@ -191,6 +235,22 @@ Future<HttpClientResponse> _open(
   // Cancelling closes the connection instead of reading a body nobody wants.
   await response.listen(null).cancel();
   throw HttpException('Download failed (${response.statusCode})', uri: uri);
+}
+
+/// One GET for bytes [from] to [to]. Uncompressed, because the range of a
+/// compressed answer counts compressed bytes and not the file's own.
+Future<HttpClientResponse> _requestRange(
+  HttpClient client,
+  Uri uri,
+  int from,
+  int? to,
+) async {
+  if (from < 0) throw ArgumentError.value(from, 'from');
+  if (to != null && to < from) throw ArgumentError.value(to, 'to');
+  final request = await client.getUrl(uri);
+  request.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-${to ?? ''}');
+  request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+  return request.close();
 }
 
 /// The full size from a 206's `Content-Range: bytes 0-N/TOTAL`.

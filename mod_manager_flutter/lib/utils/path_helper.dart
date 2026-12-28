@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as path;
 
 /// Helper class to get correct paths for assets depending on the environment
@@ -112,6 +113,13 @@ class PathHelper {
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
+  }
+
+  /// Keeps a test out of the real profile.
+  @visibleForTesting
+  static void useAppDataPath(String appDataPath) {
+    _modImagesPath = null;
+    _appDataPath = appDataPath;
   }
 
   /// Reset cached paths (useful for testing)

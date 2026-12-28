@@ -1,4 +1,6 @@
 import 'dart:ui';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:modlinq/utils/state_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,6 +36,14 @@ class ApiService {
     }
 
     _modManager ??= ModManagerService(_configService!, _container!);
+  }
+
+  /// Runs the screens on the services of a test instead of the real profile.
+  @visibleForTesting
+  static void useServices(ConfigService config, ModManagerService manager, ProviderContainer container) {
+    _configService = config;
+    _modManager = manager;
+    _container = container;
   }
 
   /// Loads mod info for the current game.

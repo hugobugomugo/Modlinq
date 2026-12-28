@@ -199,7 +199,6 @@ void main() {
           CharacterStrip(
             characters: _characters,
             selectedIndex: 1,
-            query: 'e',
             onSelected: (_) {},
             onAssign: (mod, to) => assigned.add('${mod.id} to ${to.id}'),
           ),
@@ -222,35 +221,19 @@ void main() {
     expect(assigned, ['mod3 to hero0']);
   });
 
-  testWidgets('the strip shows what the search matches and picks by place', (
-    tester,
-  ) async {
+  testWidgets('a click on a portrait picks its character', (tester) async {
     final picked = <int>[];
     await pumpHud(
       tester,
       CharacterStrip(
         characters: _characters,
         selectedIndex: 1,
-        query: ' ELLEN',
         onSelected: picked.add,
         onAssign: (_, _) {},
       ),
     );
 
-    expect(find.byType(OutlinedButton), findsOneWidget);
-    await tester.tap(find.byType(OutlinedButton));
-    expect(picked, [_characters.length - 1]);
-
-    await pumpHud(
-      tester,
-      CharacterStrip(
-        characters: _characters,
-        selectedIndex: 1,
-        query: 'nobody',
-        onSelected: picked.add,
-        onAssign: (_, _) {},
-      ),
-    );
-    expect(find.text('No characters found'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Hero with a long name 3'));
+    expect(picked, [5]);
   });
 }

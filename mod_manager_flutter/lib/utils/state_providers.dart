@@ -76,11 +76,13 @@ class _BoolNotifier extends Notifier<bool> {
   void setValue(bool value) => state = value;
 }
 
-class _StringNotifier extends Notifier<String> {
-  final String _initial;
-  _StringNotifier(this._initial);
+class _SearchQueryNotifier extends Notifier<String> {
+  /// Another game starts without a search.
   @override
-  String build() => _initial;
+  String build() {
+    final _ = ref.watch(selectedGameProvider);
+    return '';
+  }
 
   void setValue(String value) => state = value;
 }
@@ -136,21 +138,9 @@ final modsProvider = NotifierProvider<_ModsNotifier, List<ModInfo>>(
 );
 
 // Search query provider
-final searchQueryProvider = NotifierProvider<_StringNotifier, String>(
-  () => _StringNotifier(''),
+final searchQueryProvider = NotifierProvider<_SearchQueryNotifier, String>(
+  _SearchQueryNotifier.new,
 );
-
-// Skins for selected character - optimized
-final currentCharacterSkinsProvider = Provider<List<ModInfo>>((ref) {
-  final characters = ref.watch(charactersProvider);
-  final selectedIndex = ref.watch(selectedCharacterIndexProvider);
-
-  if (characters.isEmpty || selectedIndex < 0 || selectedIndex >= characters.length) {
-    return const [];
-  }
-
-  return characters[selectedIndex].skins;
-});
 
 // Theme mode provider (dark/light)
 final isDarkModeProvider = NotifierProvider<_BoolNotifier, bool>(

@@ -71,9 +71,21 @@
       "notes": "Keys and notes, right click to read them"
     },
     "characters": {
-      "empty": "No characters found",
-      "search": "Search characters",
       "keybinds": "Keybinds: {count}"
+    },
+    "filter": {
+      "search": "Search mods",
+      "all": "All",
+      "on": "On",
+      "off": "Off",
+      "favorites": "Favorites",
+      "updates": "Updates",
+      "unassigned": "Unassigned",
+      "nothing": "No mod matches",
+      "by_search": "Search: \"{text}\"",
+      "by_filter": "Filter: {name}",
+      "by_character": "Character: {name}",
+      "reset": "Show all mods"
     },
     "empty": {
       "title": "No mods yet",

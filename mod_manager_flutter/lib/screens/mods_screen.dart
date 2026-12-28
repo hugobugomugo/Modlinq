@@ -29,6 +29,8 @@ import '../l10n/app_localizations.dart';
 import 'components/mode_toggle_widget.dart';
 import 'components/nte_setup_panel.dart';
 import '../utils/mod_categories.dart';
+import '../utils/mod_filter.dart';
+import '../utils/shown_mods_provider.dart';
 import '../utils/game_roster.dart';
 import '../services/config_service.dart';
 import '../services/ini_parser_service.dart';
@@ -46,6 +48,7 @@ import '../theme/hud_widgets.dart';
 import 'components/add_mod_tile.dart';
 import 'components/character_strip.dart';
 import 'components/mod_dialogs.dart';
+import 'components/mod_filter_bar.dart';
 import 'components/mod_grid.dart';
 import 'components/mod_notes_dialog.dart';
 import 'components/mod_tile.dart';
@@ -87,11 +90,14 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   final CoverRatios _coverRatios = CoverRatios();
 
   final FocusNode _focusNode = FocusNode();
-  final TextEditingController _search = TextEditingController();
+
+  /// The search outlives a visit to another tab, so the field takes it over.
+  late final TextEditingController _search;
 
   @override
   void initState() {
     super.initState();
+    _search = TextEditingController(text: ref.read(searchQueryProvider));
     unawaited(_loadTagsThenNotice());
     unawaited(_probeExternalTool());
     unawaited(loadMods());
@@ -280,19 +286,16 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     // reload, so these results are already stale.
     if (_modReloads.isSuperseded) return;
 
+    final selectedId = _selectedCharacterId;
     ref.read(charactersProvider.notifier).setValue(characters);
     ref.read(modsProvider.notifier).setValue(mods);
+    _selectCharacter(selectedId, characters);
 
     AppLog.info(
       'Loaded ${mods.length} mods for ${ref.read(selectedGameProvider).key} '
       'in ${DateTime.now().difference(startedAt).inMilliseconds} ms',
       details: '${_hiddenMods.length} hidden, ${characters.length} groups',
     );
-
-    final selectedIndex = ref.read(selectedCharacterIndexProvider);
-    if (selectedIndex >= characters.length) {
-      ref.read(selectedCharacterIndexProvider.notifier).setValue(0);
-    }
 
     setState(() {
       _lastCharactersState = List.from(characters);
@@ -521,20 +524,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         AppLog.error('Failed to load keybinds: $e');
       }
 
-      // Only update state if it actually changed to prevent unnecessary rebuilds
-      final previousCharacters = ref.read(charactersProvider);
-      final selectedIndex = ref.read(selectedCharacterIndexProvider);
-      String? previousSelectedId;
-      if (previousCharacters.isNotEmpty &&
-          selectedIndex >= 0 &&
-          selectedIndex < previousCharacters.length) {
-        previousSelectedId = previousCharacters[selectedIndex].id;
-      }
+      final selectedId = _selectedCharacterId;
 
       // A switch made mid-load already queued its own reload, so publishing
       // these results now would only flash the old game's mods on screen.
       if (_modReloads.isSuperseded) return;
 
+      // Only update state if it actually changed to prevent unnecessary rebuilds
       if (_charactersActuallyChanged(characters)) {
         _lastCharactersState = List.from(characters);
         ref.read(charactersProvider.notifier).setValue(characters);
@@ -547,16 +543,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       );
       unawaited(_noticeBrokenMods(gameStr));
 
-      if (previousSelectedId != null && characters.isNotEmpty) {
-        final newIndex = characters.indexWhere(
-          (char) => char.id == previousSelectedId,
-        );
-        ref
-            .read(selectedCharacterIndexProvider.notifier)
-            .setValue(newIndex != -1 ? newIndex : 0);
-      } else if (characters.isNotEmpty) {
-        ref.read(selectedCharacterIndexProvider.notifier).setValue(0);
-      }
+      _selectCharacter(selectedId, characters);
 
       if (showLoading) {
         setState(() => isLoading = false);
@@ -569,6 +556,24 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         isLoading = false;
       });
     }
+  }
+
+  /// Id of the picked character. Null without mods: what is picked then is
+  /// only the first entry of an empty list, not the user's choice.
+  String? get _selectedCharacterId => ref.read(loadedModsProvider).isEmpty
+      ? null
+      : ref
+            .read(charactersProvider)
+            .elementAtOrNull(ref.read(selectedCharacterIndexProvider))
+            ?.id;
+
+  /// Keeps the character [id] picked in the new list [characters]: a favorite
+  /// or a first mod of somebody puts entries in front of it.
+  void _selectCharacter(String? id, List<CharacterInfo> characters) {
+    final index = characters.indexWhere((character) => character.id == id);
+    ref
+        .read(selectedCharacterIndexProvider.notifier)
+        .setValue(index < 0 ? 0 : index);
   }
 
   Future<void> toggleMod(ModInfo mod) async {
@@ -1740,40 +1745,27 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   Widget _buildLibrary(GameType game) {
     final characters = ref.watch(charactersProvider);
     final selectedIndex = ref.watch(selectedCharacterIndexProvider);
-    final skins = ref.watch(currentCharacterSkinsProvider);
-    final isEmpty = characters.every((character) => character.skins.isEmpty);
+    final shown = ref.watch(shownModsProvider);
+    final isEmpty = ref.watch(loadedModsProvider).isEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ModsHeader(
-          active: skins.where((mod) => mod.isActive).length,
-          total: skins.length,
+          active: shown.counts[ModFilter.on]!,
+          total: shown.counts[ModFilter.all]!,
           actions: _buildActions(game),
         ),
         if (!isEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: HudSearchField(
-                controller: _search,
-                hint: loc.t('mods.characters.search'),
-              ),
-            ),
-          ),
-          ValueListenableBuilder(
-            valueListenable: _search,
-            builder: (context, search, _) => CharacterStrip(
-              characters: characters,
-              selectedIndex: selectedIndex,
-              query: search.text,
-              onSelected: ref
-                  .read(selectedCharacterIndexProvider.notifier)
-                  .setValue,
-              onAssign: (mod, character) =>
-                  unawaited(_assignCharacter(mod, character)),
-            ),
+          ModFilterBar(search: _search),
+          CharacterStrip(
+            characters: characters,
+            selectedIndex: selectedIndex,
+            onSelected: ref
+                .read(selectedCharacterIndexProvider.notifier)
+                .setValue,
+            onAssign: (mod, character) =>
+                unawaited(_assignCharacter(mod, character)),
           ),
         ],
         Expanded(
@@ -1784,9 +1776,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
                 unawaited(_importModsFromFolders(details.files)),
             child: isEmpty
                 ? _buildEmptyLibrary()
-                : _buildModGrid(
-                    characters.elementAtOrNull(selectedIndex)?.id ?? '',
-                    skins,
+                : _buildShownMods(
+                    characters.elementAtOrNull(selectedIndex),
+                    shown.mods,
                   ),
           ),
         ),
@@ -1806,9 +1798,15 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     );
   }
 
+  /// Whether keys go into a text field at the moment.
+  static bool get _isTyping =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<EditableText>() !=
+      null;
+
   /// Ctrl+V (Cmd+V) pastes a mod or image from the clipboard.
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is KeyDownEvent) {
+    if (event is KeyDownEvent && !_isTyping) {
       final isControlPressed =
           HardwareKeyboard.instance.isControlPressed ||
           HardwareKeyboard.instance.isMetaPressed;
@@ -1848,14 +1846,51 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     if (changed && mounted) setState(() {});
   }
 
-  /// The tiles of one character. A new one starts at the top again.
-  Widget _buildModGrid(String characterId, List<ModInfo> mods) {
+  /// The tiles that pass the search and the picked filter, or what keeps
+  /// all of them back.
+  Widget _buildShownMods(CharacterInfo? character, List<ModInfo> mods) {
+    final search = ref.watch(searchQueryProvider).trim();
+    final filter = ref.watch(modFilterProvider);
+    final isFiltered = search.isNotEmpty || filter != ModFilter.all;
+    if (mods.isNotEmpty || !isFiltered) {
+      // Another selection starts at the top again.
+      return _buildModGrid(ValueKey((character?.id, filter, search)), mods);
+    }
+    return HudNotice(
+      title: loc.t('mods.filter.nothing'),
+      text: [
+        if (search.isNotEmpty)
+          loc.t('mods.filter.by_search', params: {'text': search}),
+        if (filter != ModFilter.all)
+          loc.t(
+            'mods.filter.by_filter',
+            params: {'name': loc.t('mods.filter.${filter.name}')},
+          ),
+        if (character != null && character.id != 'all')
+          loc.t('mods.filter.by_character', params: {'name': character.name}),
+      ].join('\n'),
+      actions: [
+        OutlinedButton(
+          onPressed: _resetFilter,
+          child: Text(loc.t('mods.filter.reset')),
+        ),
+      ],
+    );
+  }
+
+  void _resetFilter() {
+    _search.clear();
+    ref.read(searchQueryProvider.notifier).setValue('');
+    ref.read(modFilterProvider.notifier).setValue(ModFilter.all);
+  }
+
+  Widget _buildModGrid(Key key, List<ModInfo> mods) {
     final realSize = _realSizeTiles;
     if (realSize) unawaited(_measureCovers(mods));
     final marketplaceIds = _marketplaceIds();
 
     return ModGrid(
-      key: ValueKey(characterId),
+      key: key,
       count: mods.length + 1,
       coverRatios: realSize
           ? [

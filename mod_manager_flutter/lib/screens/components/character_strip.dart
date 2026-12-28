@@ -19,9 +19,6 @@ import 'mod_cover_image.dart';
 class CharacterStrip extends StatefulWidget {
   final List<CharacterInfo> characters;
   final int selectedIndex;
-
-  /// Only characters whose name has this in it are shown.
-  final String query;
   final ValueChanged<int> onSelected;
   final void Function(ModInfo mod, CharacterInfo character) onAssign;
 
@@ -29,7 +26,6 @@ class CharacterStrip extends StatefulWidget {
     super.key,
     required this.characters,
     required this.selectedIndex,
-    this.query = '',
     required this.onSelected,
     required this.onAssign,
   });
@@ -55,40 +51,12 @@ class _CharacterStripState extends State<CharacterStrip> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final visible = _visible();
-    return Padding(
-      padding: const EdgeInsets.only(top: 2, bottom: 8),
-      child: SizedBox(
-        height: _height,
-        child: visible.isEmpty ? _empty(context) : _list(context, visible),
-      ),
-    );
-  }
-
-  Widget _empty(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16),
-    child: Align(
-      alignment: Alignment.centerLeft,
-      child: Text(
-        context.loc.t('mods.characters.empty'),
-        style: HudText.small.copyWith(color: HudColors.of(context).muted),
-      ),
-    ),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 2, bottom: 8),
+    child: SizedBox(height: _height, child: _list(context)),
   );
 
-  /// Places in the full list of the characters that match the search.
-  List<int> _visible() {
-    final query = widget.query.trim().toLowerCase();
-    return [
-      for (final (i, character) in widget.characters.indexed)
-        if (character.name.toLowerCase().contains(query) ||
-            character.id.toLowerCase().contains(query))
-          i,
-    ];
-  }
-
-  Widget _list(BuildContext context, List<int> visible) => Listener(
+  Widget _list(BuildContext context) => Listener(
     onPointerSignal: _scrollWithWheel,
     child: ScrollConfiguration(
       behavior: ScrollConfiguration.of(
@@ -98,9 +66,9 @@ class _CharacterStripState extends State<CharacterStrip> {
         controller: _scroll,
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: visible.length,
+        itemCount: widget.characters.length,
         separatorBuilder: (_, _) => const SizedBox(width: 6),
-        itemBuilder: (context, place) => _entry(context, visible[place]),
+        itemBuilder: _entry,
       ),
     ),
   );

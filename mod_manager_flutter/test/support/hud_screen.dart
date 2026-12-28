@@ -41,33 +41,35 @@ Future<void> settleHud(WidgetTester tester) async {
   }
 }
 
-/// Shows [child] in a window of [size] with the theme and texts of the app.
+/// Shows [child] in a window of [size] with the theme and texts of the app,
+/// on the providers of [container] when there is one.
 Future<void> pumpHud(
   WidgetTester tester,
   Widget child, {
   Size size = const Size(1000, 700),
   Brightness brightness = Brightness.dark,
   List<Override> overrides = const [],
+  ProviderContainer? container,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   // The texts are read once and kept, tied to the test that read them.
   rootBundle.clear();
+  final app = MaterialApp(
+    theme: hudTheme(brightness),
+    localizationsDelegates: const [
+      AppLocalizations.delegate,
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+    ],
+    supportedLocales: const [Locale('en')],
+    home: Scaffold(body: child),
+  );
   await tester.pumpWidget(
-    ProviderScope(
-      overrides: overrides,
-      child: MaterialApp(
-        theme: hudTheme(brightness),
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-        ],
-        supportedLocales: const [Locale('en')],
-        home: Scaffold(body: child),
-      ),
-    ),
+    container == null
+        ? ProviderScope(overrides: overrides, child: app)
+        : UncontrolledProviderScope(container: container, child: app),
   );
   await settleHud(tester);
 }

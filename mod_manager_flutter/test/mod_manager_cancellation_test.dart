@@ -76,4 +76,44 @@ void main() {
 
     expect(mods.map((m) => m.id), ['Alpha']);
   });
+
+  group('links in the game', () {
+    late String links;
+
+    setUp(() async {
+      links = p.join(tmp.path, 'links');
+      addMod('Alpha');
+      addMod('Beta');
+      expect(await manager.setModsActive(['Alpha', 'Beta'], true), isEmpty);
+    });
+
+    bool linked(String name) => FileSystemEntity.isLinkSync(p.join(links, name));
+
+    test('one whose mod left the library is taken out', () async {
+      Directory(p.join(tmp.path, 'mods', 'Beta')).deleteSync(recursive: true);
+
+      final mods = await manager.getModsInfo();
+
+      expect([for (final mod in mods) (mod.id, mod.isActive)], [('Alpha', true)]);
+      expect([linked('Alpha'), linked('Beta')], [true, false]);
+      expect(await manager.activeNames(), {'Alpha'});
+    });
+
+    test('all stay while the library cannot be read', () async {
+      final library = Directory(p.join(tmp.path, 'mods'));
+      final away = library.renameSync(p.join(tmp.path, 'unplugged'));
+      expect(await manager.getModsInfo(), isEmpty);
+      expect(linked('Alpha') && linked('Beta'), isTrue);
+
+      // The empty mount point of a drive that is not there.
+      library.createSync();
+      expect(await manager.getModsInfo(), isEmpty);
+      expect(linked('Alpha') && linked('Beta'), isTrue);
+
+      library.deleteSync();
+      final _ = away.renameSync(library.path);
+      final back = await manager.getModsInfo();
+      expect([for (final mod in back) mod.isActive], [true, true]);
+    });
+  });
 }

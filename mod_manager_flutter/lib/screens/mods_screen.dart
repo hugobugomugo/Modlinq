@@ -419,6 +419,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       final loadedMods = await ApiService.getMods(cancelled: cancelled);
       await _loadHiddenMods();
       final configService = await ApiService.getConfigService();
+      if (CancellationToken.isCancelledOrNull(cancelled)) return;
       final favoriteSet = configService.favoriteMods.toSet();
       final currentGame = ref.read(selectedGameProvider);
       final roster = GameRoster.of(currentGame);
@@ -430,9 +431,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
       for (var oldMod in loadedMods) {
         if (_hiddenMods.contains(oldMod.id)) continue;
-        // One filesystem check per mod, so a switch should not have to sit
-        // through the whole library before the new game starts loading.
-        if (CancellationToken.isCancelledOrNull(cancelled)) return;
 
         String charId = modCharacterTags[oldMod.id] ?? 'unknown';
 
@@ -440,21 +438,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           charId = roster.idInModName(oldMod.id) ?? roster.idInModName(oldMod.name) ?? charId;
         }
 
-        final localImagePath = path.join(
-          PathHelper.getModImagesPath(game: gameStr),
-          '${oldMod.id}.png',
-        );
-        final localImageFile = File(localImagePath);
-        final imagePath = await localImageFile.exists()
-            ? localImagePath
-            : oldMod.imagePath;
-
         final mod = ModInfo(
           id: oldMod.id,
           name: oldMod.name,
           characterId: charId,
           isActive: oldMod.isActive,
-          imagePath: imagePath,
+          imagePath: oldMod.imagePath,
           isFavorite: favoriteSet.contains(oldMod.id),
         );
 

@@ -150,4 +150,16 @@ void main() {
       isFalse,
     );
   });
+
+  test('only deleting a mod drops its character tag', () async {
+    writeFile(p.join(modsPath, 'Ellen Coat', 'mod.ini'), 'ini');
+    expect(await config.setModCharacterTag('Ellen Coat', 'ellen'), isTrue);
+    expect(await config.setModCharacterTag('Not On Disk', 'jane'), isTrue);
+
+    expect(await manager.getModsInfo(), hasLength(1));
+    expect(config.modCharacterTags, hasLength(2));
+
+    expect(await manager.deleteMod('Ellen Coat'), isTrue);
+    expect(config.modCharacterTags, {'Not On Disk': 'jane'});
+  });
 }

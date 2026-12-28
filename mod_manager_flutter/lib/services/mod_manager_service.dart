@@ -336,6 +336,7 @@ class ModManagerService {
       if (await modDir.exists()) {
         await modDir.delete(recursive: true);
       }
+      await _configService.removeModCharacterTag(modId);
 
       return true;
     } catch (e) {

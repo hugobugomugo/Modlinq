@@ -304,16 +304,21 @@ class ModManagerService {
         final oldLinkPath = path.join(saveModsPath!, oldName);
         await _platformService.removeModLink(oldLinkPath);
         await _configService.removeActiveMod(oldName);
+        await _snapshotModPersistStates([oldName]);
       }
 
       await oldDir.rename(newModPath);
       hashes?.renameMod(oldName, trimmed);
+      await _carryToNewName(oldName, trimmed);
 
       // Restore symlink under new name
       if (wasActive && saveModsPath != null) {
         final newLinkPath = path.join(saveModsPath!, trimmed);
         await _platformService.createModLink(newModPath, newLinkPath);
         await _configService.addActiveMod(trimmed);
+        // The game files its values under the name, so it would start over.
+        await _restoreModPersistState(trimmed);
+        await _clearD3dxUserIniEntries(oldName);
       }
 
       // Migrate character tag
@@ -334,6 +339,26 @@ class ModManagerService {
     } catch (e) {
       AppLog.error('ModManagerService: renameMod error: $e');
       return false;
+    }
+  }
+
+  /// Moves the cover, the saved ini values and the hidden flag of a mod that
+  /// was renamed. None of them is worth failing the rename for.
+  Future<void> _carryToNewName(String oldName, String newName) async {
+    final game = _configService.currentGame;
+    try {
+      await _configService.renameModPersistState(oldName, newName);
+      if (_configService.hiddenMods(game).contains(oldName)) {
+        final _ = await _configService.setModHidden(game, oldName, false);
+        final _ = await _configService.setModHidden(game, newName, true);
+      }
+      final covers = PathHelper.getModImagesPath(game: game);
+      final cover = File(path.join(covers, '$oldName.png'));
+      if (await cover.exists()) {
+        final _ = await cover.rename(path.join(covers, '$newName.png'));
+      }
+    } catch (e) {
+      AppLog.warn('Not everything of "$oldName" followed its rename: $e');
     }
   }
 

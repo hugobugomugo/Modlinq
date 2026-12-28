@@ -794,6 +794,22 @@ class ConfigService {
     }
   }
 
+  /// Lets the saved ini values of a mod follow its new name, which is also
+  /// part of their keys.
+  Future<void> renameModPersistState(String oldName, String newName) async {
+    final saved = getModPersistState(oldName);
+    if (saved == null) return;
+    final from = '\$\\mods\\${oldName.toLowerCase()}\\';
+    final to = '\$\\mods\\${newName.toLowerCase()}\\';
+    await clearModPersistState(oldName);
+    await saveModPersistStates({
+      newName: {
+        for (final MapEntry(:key, :value) in saved.entries)
+          key.startsWith(from) ? to + key.substring(from.length) : key: value,
+      },
+    });
+  }
+
   Future<void> clearModPersistState(String modName) async {
     try {
       final json = _prefs.getString(_keyModPersistStates);

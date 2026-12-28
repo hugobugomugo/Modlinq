@@ -6,10 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../games/game_module.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/api_service.dart';
-import '../../theme/hud_text.dart';
 import '../../theme/hud_widgets.dart';
 import '../../utils/game_roster.dart';
 import '../../utils/state_providers.dart';
+import '../components/mod_dialogs.dart';
 import 'settings_widgets.dart';
 
 /// Tags every untagged mod of [game] with the character its name points to.
@@ -111,24 +111,7 @@ class _AutoTagSectionState extends ConsumerState<AutoTagSection> {
     return showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          title: Text(title),
-          content: SizedBox(
-            width: 320,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(loc.t('settings.auto_tag.dialog_message')),
-                const SizedBox(height: 12),
-                const LinearProgressIndicator(),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (_) => BusyDialog(title: title, text: loc.t('settings.auto_tag.dialog_message')),
     );
   }
 
@@ -155,7 +138,11 @@ class _AutoTagSectionState extends ConsumerState<AutoTagSection> {
             children: [
               Text(summaryText),
               const SizedBox(height: 12),
-              _tagList(loc, autoTags),
+              TagSummary(
+                title: loc.t('settings.auto_tag.list_title'),
+                tags: autoTags,
+                roster: GameRoster.of(widget.game.type),
+              ),
               const SizedBox(height: 12),
               SettingNote(loc.t('settings.auto_tag.success_message')),
             ],
@@ -168,37 +155,6 @@ class _AutoTagSectionState extends ConsumerState<AutoTagSection> {
           ),
         ],
       ),
-    );
-  }
-
-  /// The first five tags handed out, and how many more there were.
-  Widget _tagList(AppLocalizations loc, Map<String, String> autoTags) {
-    if (autoTags.isEmpty) throw ArgumentError.value(autoTags, 'autoTags', 'must not be empty');
-    final roster = GameRoster.of(widget.game.type);
-    final title = loc.t('settings.auto_tag.list_title');
-    if (title.isEmpty) throw StateError('auto-tag list title missing');
-    return FeatureCard(
-      children: [
-        HudLabel(title),
-        const SizedBox(height: 6),
-        for (final entry in autoTags.entries.take(5))
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(
-              children: [
-                Expanded(child: Text(entry.key, overflow: TextOverflow.ellipsis)),
-                const SizedBox(width: 12),
-                Text(roster.displayNameOf(entry.value), style: HudText.title),
-              ],
-            ),
-          ),
-        if (autoTags.length > 5) ...[
-          const SizedBox(height: 4),
-          SettingNote(
-            loc.t('mods.import.auto_tag_and_more', params: {'count': '${autoTags.length - 5}'}),
-          ),
-        ],
-      ],
     );
   }
 }

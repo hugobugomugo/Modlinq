@@ -20,7 +20,6 @@ import '../services/app_log.dart';
 import '../services/archive_formats.dart';
 import '../services/archive_service.dart';
 import '../services/broken_mods.dart';
-import '../utils/dialog_close.dart';
 import '../utils/state_providers.dart';
 import '../utils/cancellation_token.dart';
 import '../utils/cover_ratios.dart';
@@ -45,6 +44,7 @@ import '../services/nte_mods_adapter.dart';
 import '../theme/hud_widgets.dart';
 import 'components/add_mod_tile.dart';
 import 'components/character_strip.dart';
+import 'components/mod_dialogs.dart';
 import 'components/mod_grid.dart';
 import 'components/mod_notes_dialog.dart';
 import 'components/mod_tile.dart';
@@ -315,14 +315,14 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     if (sync.loaderRepaired) {
       _showSnack(
         sync.gameRunning
-            ? 'Mod loader was missing and was restored — restart the game for '
-                  'mods to load'
+            ? 'Mod loader was missing and was restored. Restart the game for '
+                  'mods to load.'
             : 'Mod loader was missing after a game update and was restored',
       );
     } else if (sync.gameRunning && sync.applied.isNotEmpty) {
       _showSnack(
-        'Mods changed while the game is running — restart the game '
-        'for them to load',
+        'Mods changed while the game is running. Restart the game '
+        'for them to load.',
       );
     }
   }
@@ -797,27 +797,15 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     final next = profiles.names.where((other) => other != name).firstOrNull;
     if (next == null) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(loc.t('mods.profiles.delete', params: {'name': name})),
-        content: Text(
-          loc.t('mods.profiles.delete_text', params: {'next': next}),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(loc.t('mods.dialog.cancel')),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(loc.t('mods.profiles.delete_button')),
-          ),
-        ],
-      ),
+    final confirmed = await askUser(
+      context,
+      title: loc.t('mods.profiles.delete', params: {'name': name}),
+      text: loc.t('mods.profiles.delete_text', params: {'next': next}),
+      cancel: loc.t('mods.dialog.cancel'),
+      action: loc.t('mods.profiles.delete_button'),
+      danger: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     final switched = await _switchProfile(game, profiles, next);
     if (switched == null) return;
@@ -848,7 +836,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     final progress = DialogRoute<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _profileProgress(name),
+      builder: (_) => BusyDialog(
+        title: loc.t('mods.profiles.switching', params: {'name': name}),
+      ),
     );
     setState(() => _isOperationInProgress = true);
     unawaited(navigator.push(progress));
@@ -888,20 +878,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       gameKey: game.key,
     );
   }
-
-  Widget _profileProgress(String name) => AlertDialog(
-    content: Row(
-      children: [
-        const CircularProgressIndicator(),
-        const SizedBox(width: 20),
-        Expanded(
-          child: Text(
-            loc.t('mods.profiles.switching', params: {'name': name}),
-          ),
-        ),
-      ],
-    ),
-  );
 
   /// Ends "all mods off" once a profile took over the mods it had put aside.
   /// Mods put aside in another game stay remembered.
@@ -1186,59 +1162,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   /// The format list is the live one, so a machine without 7-Zip explains the
   /// rejection with the formats that do work there rather than advertising rar.
   Future<void> _showUnsupportedFormatDialog(List<String> fileNames) async {
-    if (!mounted) return;
-    final loc = context.loc;
-
+    if (!mounted || fileNames.isEmpty) return;
     await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.block, color: Colors.orange, size: 22),
-            const SizedBox(width: 10),
-            Expanded(child: Text(loc.t('mods.dialog.unsupported_title'))),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(loc.t('mods.dialog.unsupported_body')),
-            const SizedBox(height: 12),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 180),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final name in fileNames)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Text(
-                          '• $name',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              loc.t(
-                'mods.dialog.unsupported_formats',
-                params: {'formats': _supportedArchiveLabel},
-              ),
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(loc.t('mods.dialog.got_it')),
-          ),
-        ],
+      builder: (_) => UnsupportedFilesDialog(
+        names: fileNames,
+        formats: _supportedArchiveLabel,
       ),
     );
   }
@@ -1332,30 +1261,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   }
 
   Future<void> _showRenameDialog(ModInfo mod) async {
-    final controller = TextEditingController(text: mod.name);
     final newName = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Rename mod'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'New name'),
-          onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Rename'),
-          ),
-        ],
-      ),
+      builder: (_) => RenameModDialog(modName: mod.name),
     );
-    controller.dispose();
 
     if (newName == null || newName.isEmpty || newName == mod.name) return;
 
@@ -1486,24 +1395,15 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     if (config == null) return false;
     if (!needsAntiCheatNotice(game, enabling, config)) return true;
 
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(notice.title),
-        content: Text(notice.text),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Enable'),
-          ),
-        ],
-      ),
+    if (!mounted) return false;
+    final accepted = await askUser(
+      context,
+      title: notice.title,
+      text: notice.text,
+      cancel: 'Cancel',
+      action: 'Enable',
     );
-    if (accepted != true) return false;
+    if (!accepted) return false;
 
     if (!await config.setNoticeShown(notice.id)) {
       AppLog.warn('Could not remember the anti-cheat notice');
@@ -1520,21 +1420,14 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     if (!needsLoaderNotice(game, config)) return;
 
     _loaderNoticeOpen = true;
-    final read = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Silver Palace mods need an injecting loader'),
-        content: const Text(loaderNoticeText),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Got it'),
-          ),
-        ],
-      ),
+    final read = await askUser(
+      context,
+      title: 'Silver Palace mods need an injecting loader',
+      text: loaderNoticeText,
+      action: 'Got it',
     );
     _loaderNoticeOpen = false;
-    if (read != true) return;
+    if (!read) return;
 
     if (!await config.setNoticeShown(loaderNoticeId)) {
       AppLog.warn('Could not remember the loader notice');
@@ -1542,28 +1435,16 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   }
 
   Future<void> _deleteMod(ModInfo mod) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete mod'),
-        content: Text(
+    final confirmed = await askUser(
+      context,
+      title: 'Delete mod',
+      text:
           'Delete "${mod.name}"? This will permanently remove the mod folder from disk.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      cancel: 'Cancel',
+      action: 'Delete',
+      danger: true,
     );
-
-    if (confirmed != true) return;
+    if (!confirmed) return;
 
     if (ref.read(selectedGameProvider).usesPakMods) {
       final adapter = _nteAdapter;
@@ -1597,243 +1478,31 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     }
   }
 
-  void _showEditDialog(ModInfo mod) {
-    final selectedChar = ValueNotifier<String>(mod.characterId);
-
-    unawaited(
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(loc.t('mods.dialog.edit_title')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                mod.name,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                loc.t('mods.dialog.character_tag'),
-                style: const TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 8),
-              _buildCharacterDropdown(selectedChar),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(loc.t('mods.dialog.cancel')),
-            ),
-            FilledButton(
-              onPressed: () => _saveEditedTag(context, mod, selectedChar.value),
-              child: Text(loc.t('mods.dialog.save')),
-            ),
-          ],
-        ),
+  Future<void> _showEditDialog(ModInfo mod) async {
+    final characterId = await showDialog<String>(
+      context: context,
+      builder: (_) => EditTagDialog(
+        modName: mod.name,
+        characterId: mod.characterId,
+        roster: GameRoster.of(ref.read(selectedGameProvider)),
       ),
     );
-  }
-
-  Future<void> _saveEditedTag(
-    BuildContext dialogContext,
-    ModInfo mod,
-    String characterId,
-  ) async {
-    final nav = Navigator.of(dialogContext);
-    final messenger = ScaffoldMessenger.of(dialogContext);
-    if (!closeIfCurrent(nav, ModalRoute.of(dialogContext))) return;
+    if (characterId == null) return;
     await _saveTag(mod.id, characterId);
     await loadMods(showLoading: false);
-    if (!mounted) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(loc.t('mods.snackbar.tag_saved')),
-        duration: const Duration(seconds: 1),
-      ),
+    _showSnack(
+      loc.t('mods.snackbar.tag_saved'),
+      duration: const Duration(seconds: 1),
     );
   }
 
-  Widget _buildCharacterDropdown(ValueNotifier<String> selectedChar) {
-    return ValueListenableBuilder<String>(
-      valueListenable: selectedChar,
-      builder: (context, value, _) {
-        final roster = GameRoster.of(ref.read(selectedGameProvider));
-        final options = roster.assignableIds;
-
-        return DropdownButtonFormField<String>(
-          initialValue: options.contains(value) ? value : options.first,
-          decoration: InputDecoration(
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
-            isDense: true,
-          ),
-          items: [
-            for (final charId in options) _characterOption(roster, charId),
-          ],
-          onChanged: (newValue) {
-            if (newValue != null) {
-              selectedChar.value = newValue;
-            }
-          },
-        );
-      },
+  Future<void> _editKeybind(ModInfo mod, KeybindInfo keybind) async {
+    final edited = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => EditKeybindDialog(keybind: keybind),
     );
-  }
-
-  DropdownMenuItem<String> _characterOption(GameRoster roster, String charId) {
-    return DropdownMenuItem(
-      value: charId,
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: Image.file(
-              File(roster.iconPathFor(charId)),
-              width: 24,
-              height: 24,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Icon(
-                ModCategories.isSpecial(charId)
-                    ? Icons.folder_outlined
-                    : Icons.person,
-                size: 24,
-                color: Colors.grey[600],
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            roster.labelFor(
-              charId,
-              miscLabel: loc.t('mods.categories.misc'),
-              unknownLabel: loc.t('mods.categories.unknown'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showEditKeybindDialog(ModInfo mod, KeybindInfo keybind) {
-    final controllers = {
-      for (final entry in keybind.keys.entries)
-        entry.key: TextEditingController(text: entry.value),
-    };
-
-    unawaited(
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Row(
-            children: [
-              const Icon(Icons.edit_outlined, size: 24),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Edit Keybind: ${keybind.displayName}',
-                  style: const TextStyle(fontSize: 18),
-                ),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildCycleVarTip(),
-                const SizedBox(height: 16),
-                for (final entry in controllers.entries)
-                  _buildKeybindField(entry.key, entry.value),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  _submitKeybindEdit(context, mod, keybind, controllers),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCycleVarTip() {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B).withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: const Color(0xFF334155)),
-      ),
-      child: const Text(
-        'Tip: For cycle variables (e.g. \$swapvar = 0, 1, 2), move your preferred default to the first position to persist that variant across reloads.',
-        style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-      ),
-    );
-  }
-
-  Widget _buildKeybindField(String key, TextEditingController controller) {
-    final isKeyField = key.toLowerCase() == 'key';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        controller: controller,
-        autofocus: isKeyField,
-        decoration: InputDecoration(
-          labelText: key,
-          hintText: isKeyField ? 'e.g., VK_F1, CTRL VK_A' : null,
-          prefixIcon: Icon(
-            isKeyField ? Icons.keyboard : Icons.tune,
-            color: const Color(0xFFFBBF24),
-            size: 20,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: Color(0xFF334155)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: Color(0xFF334155)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: Color(0xFFFBBF24), width: 2),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _submitKeybindEdit(
-    BuildContext dialogContext,
-    ModInfo mod,
-    KeybindInfo keybind,
-    Map<String, TextEditingController> controllers,
-  ) async {
-    final nav = Navigator.of(dialogContext);
-    final updatedValues = {
-      for (final entry in controllers.entries)
-        if (entry.value.text.trim().isNotEmpty)
-          entry.key: entry.value.text.trim(),
-    };
-    if (!closeIfCurrent(nav, ModalRoute.of(dialogContext))) return;
-    await _saveKeybindValues(mod, keybind, updatedValues);
+    if (edited == null) return;
+    await _saveKeybindValues(mod, keybind, edited);
     await loadMods(showLoading: false);
   }
 
@@ -1899,123 +1568,20 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     return iniFiles;
   }
 
-  void _showKeybindsDialog(ModInfo mod) {
+  Future<void> _showKeybindsDialog(ModInfo mod) async {
     final validKeybinds = [
       for (final kb in mod.keybinds ?? const <KeybindInfo>[])
         if (kb.keyValue?.isNotEmpty ?? false) kb,
     ];
-
     if (validKeybinds.isEmpty) return;
 
-    unawaited(
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Row(
-            children: [
-              const Icon(Icons.keyboard_outlined, size: 24),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Keybinds: ${mod.name}',
-                  style: const TextStyle(fontSize: 18),
-                ),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: 400,
-            child: SingleChildScrollView(
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final keybind in validKeybinds)
-                    _buildKeybindChip(context, mod, keybind),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
-            ),
-          ],
-        ),
-      ),
+    final picked = await showDialog<KeybindInfo>(
+      context: context,
+      builder: (_) =>
+          KeybindsDialog(modName: mod.name, keybinds: validKeybinds),
     );
-  }
-
-  /// One keybind as name plus key; tapping it opens the editor.
-  Widget _buildKeybindChip(
-    BuildContext dialogContext,
-    ModInfo mod,
-    KeybindInfo keybind,
-  ) {
-    return InkWell(
-      onTap: () {
-        Navigator.pop(dialogContext);
-        _showEditKeybindDialog(mod, keybind);
-      },
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              const Color(0xFF1E293B).withValues(alpha: 0.8),
-              const Color(0xFF0F172A).withValues(alpha: 0.9),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFF334155), width: 1.5),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              keybind.displayName,
-              style: const TextStyle(
-                color: Color(0xFFE2E8F0),
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(width: 10),
-            _buildKeyCap(keybind.keyValue ?? ''),
-            const SizedBox(width: 6),
-            const Icon(Icons.edit_outlined, size: 14, color: Color(0xFF94A3B8)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildKeyCap(String key) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0F172A),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: const Color(0xFFFBBF24).withValues(alpha: 0.3),
-          width: 1.5,
-        ),
-      ),
-      child: Text(
-        key,
-        style: const TextStyle(
-          color: Color(0xFFFBBF24),
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
-          fontFamily: 'monospace',
-          letterSpacing: 0.5,
-        ),
-      ),
-    );
+    if (picked == null || !mounted) return;
+    await _editKeybind(mod, picked);
   }
 
   /// Hides a mod from the grid, optionally uninstalling it as well.
@@ -2025,28 +1591,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   Future<void> _hideMod(ModInfo mod) async {
     final alsoUninstall = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('Hide "${mod.name}"'),
-        content: const Text(
-          'The mod disappears from the grid. Its files in the game are left '
-          'alone unless you also uninstall it. Both can be undone in '
-          'settings.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(null),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Hide only'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Hide and uninstall'),
-          ),
-        ],
-      ),
+      builder: (_) => HideModDialog(modName: mod.name),
     );
 
     if (alsoUninstall == null) return;
@@ -2112,7 +1657,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       case 'hide':
         await _hideMod(mod);
       case 'edit':
-        _showEditDialog(mod);
+        await _showEditDialog(mod);
       case 'rename':
         await _showRenameDialog(mod);
       case 'add_image':
@@ -2120,7 +1665,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       case 'remove_image':
         await _removeModImage(mod);
       case 'keybinds':
-        _showKeybindsDialog(mod);
+        await _showKeybindsDialog(mod);
       case 'notes':
         _showNotesDialog(mod);
       case 'favorite':
@@ -2490,7 +2035,16 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       await _removeExtractTemps(staged.temps);
 
       if (mounted) {
-        unawaited(_showImportSuccess(importedMods.length, autoTags));
+        unawaited(
+          showDialog<void>(
+            context: context,
+            builder: (_) => ImportedDialog(
+              count: importedMods.length,
+              autoTags: autoTags,
+              roster: GameRoster.of(ref.read(selectedGameProvider)),
+            ),
+          ),
+        );
       }
     } catch (e) {
       if (mounted && dialogShown) {
@@ -2616,239 +2170,33 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   }
 
   Future<void> _showImportProgress(int count) {
+    if (count < 1) throw ArgumentError.value(count, 'count');
     return showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 50,
-                height: 50,
-                child: CircularProgressIndicator(
-                  strokeWidth: 4,
-                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF0EA5E9)),
-                ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                loc.t(
-                  'mods.dialog.import_progress',
-                  params: {
-                    'count': count.toString(),
-                    'plural': count == 1
-                        ? loc.t('mods.import.single')
-                        : loc.t('mods.import.plural'),
-                  },
-                ),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                loc.t('mods.dialog.import_progress_hint'),
-                style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showImportSuccess(int count, Map<String, String> autoTags) {
-    return showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.check_circle, color: Color(0xFF10B981), size: 28),
-            const SizedBox(width: 8),
-            Text(loc.t('mods.snackbar.import_success_title')),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              loc.t(
-                count == 1
-                    ? 'mods.import.success_single'
-                    : 'mods.import.success_plural',
-                params: {'count': count.toString()},
-              ),
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+      builder: (_) => BusyDialog(
+        title: loc.t(
+          'mods.dialog.import_progress',
+          params: {
+            'count': '$count',
+            'plural': loc.t(
+              count == 1 ? 'mods.import.single' : 'mods.import.plural',
             ),
-            if (autoTags.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              _buildAutoTagSummary(autoTags),
-            ],
-            const SizedBox(height: 12),
-            Text(
-              loc.t('mods.dialog.import_ready'),
-              style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-            ),
-          ],
+          },
         ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(loc.t('mods.dialog.great')),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// The first five characters the import tagged on its own, and how many
-  /// more there were.
-  Widget _buildAutoTagSummary(Map<String, String> autoTags) {
-    final roster = GameRoster.of(ref.read(selectedGameProvider));
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0EA5E9).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.auto_awesome,
-                color: Color(0xFF0EA5E9),
-                size: 18,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                loc.t('mods.dialog.import_auto_tags'),
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF0EA5E9),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          for (final entry in autoTags.entries.take(5))
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Text(
-                '• ${entry.key} → ${roster.displayNameOf(entry.value)}',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ),
-          if (autoTags.length > 5)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                loc.t(
-                  'mods.import.auto_tag_and_more',
-                  params: {'count': (autoTags.length - 5).toString()},
-                ),
-                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-              ),
-            ),
-        ],
+        text: loc.t('mods.dialog.import_progress_hint'),
       ),
     );
   }
 
   Future<void> _showImportDialog() async {
     if (_isOperationInProgress) return;
-
     final choice = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.add_circle_outline, color: Color(0xFF0EA5E9)),
-            const SizedBox(width: 8),
-            Text(loc.t('mods.dialog.add_mods_title')),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              loc.t('mods.dialog.add_mods_description'),
-              style: const TextStyle(fontSize: 14),
-            ),
-            const SizedBox(height: 16),
-            _buildImportHint(),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(loc.t('mods.dialog.cancel')),
-          ),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.pop(context, 'archive'),
-            icon: const Icon(Icons.archive_outlined, size: 16),
-            label: Text(
-              loc.t(
-                'mods.add.archive',
-                params: {
-                  'formats': _supportedArchiveExtensions
-                      .map((e) => '.$e')
-                      .join(', '),
-                },
-              ),
-            ),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(context, 'folder'),
-            icon: const Icon(Icons.folder_open, size: 16),
-            label: Text(loc.t('mods.add.folder')),
-          ),
-        ],
-      ),
+      builder: (_) => const AddModsDialog(),
     );
-
     if (choice == 'folder') await _pickModFolder();
     if (choice == 'archive') await _pickModArchives();
-  }
-
-  Widget _buildImportHint() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0EA5E9).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-        ),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.lightbulb_outline,
-            color: Color(0xFF0EA5E9),
-            size: 20,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              loc.t('mods.dialog.hint'),
-              style: const TextStyle(fontSize: 12, color: Color(0xFF0EA5E9)),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   /// Most paths one paste is checked for. Far above any real drop, and keeps

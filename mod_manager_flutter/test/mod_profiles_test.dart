@@ -222,4 +222,56 @@ void main() {
       expect(module.libraryKeys, contains('mod_profiles_${module.key}'));
     }
   });
+
+  test('renaming a profile keeps its mods, its place and its use', () {
+    final profiles = ModProfiles(
+      current: 'Main',
+      selections: const {
+        'Main': ['a'],
+        'Test': ['b'],
+      },
+      switching: true,
+    );
+
+    final renamed = profiles.withRenamed('Main', ' Raid ');
+    expect(renamed.names, ['Raid', 'Test']);
+    expect(renamed.current, 'Raid');
+    expect(renamed.selections['Raid'], ['a']);
+    expect(renamed.switching, isTrue);
+    expect(renamed.withRenamed('Test', 'TEST').current, 'Raid');
+    expect(renamed.withRenamed('Test', 'TEST').names, ['Raid', 'TEST']);
+
+    expect(profiles.problemWith('main'), isNotNull);
+    expect(profiles.problemWith('main', renaming: 'Main'), isNull);
+    expect(() => profiles.withRenamed('Main', 'test'), throwsArgumentError);
+    expect(() => profiles.withRenamed('Main', ' '), throwsArgumentError);
+    expect(() => profiles.withRenamed('Gone', 'New'), throwsArgumentError);
+  });
+
+  test('a full list of profiles can still be renamed', () {
+    final full = ModProfiles(
+      current: 'P0',
+      selections: {
+        for (var i = 0; i < ModProfiles.maxProfiles; i++) 'P$i': const [],
+      },
+    );
+
+    expect(full.problemWith('New'), isNotNull);
+    expect(full.withRenamed('P0', 'New').names, hasLength(50));
+  });
+
+  test('a deleted mod leaves every profile', () {
+    final profiles = ModProfiles(
+      current: 'Main',
+      selections: const {
+        'Main': ['a', 'b'],
+        'Test': ['b', 'c'],
+      },
+    );
+
+    expect(profiles.withoutMods({'b', 'x'}).selections, {
+      'Main': ['a'],
+      'Test': ['c'],
+    });
+  });
 }

@@ -11,6 +11,7 @@ import 'package:modlinq/games/silver_palace/silver_palace_manager.dart';
 import 'package:modlinq/models/character_info.dart';
 import 'package:modlinq/services/config_service.dart';
 import 'package:modlinq/services/mod_manager_service.dart';
+import 'package:modlinq/services/mod_profiles.dart';
 import 'package:modlinq/services/nte_mod_manager.dart';
 import 'package:modlinq/services/nte_mods_adapter.dart';
 import 'package:modlinq/utils/bulk_mods_provider.dart';
@@ -487,6 +488,96 @@ void main() {
       expect(outside.existsSync(), isTrue);
       expect(File(p.join(library, 'A', 'mod.ini')).existsSync(), isTrue);
     });
+
+    test('a deleted mod leaves the profiles, a kept one does not', () async {
+      for (final name in ['A', 'B', 'C']) {
+        addMod(name);
+      }
+      load();
+      final profiles = ModProfiles(
+        current: 'Main',
+        selections: const {
+          'Main': ['A', 'B'],
+          'Test': ['A', 'C'],
+        },
+      );
+      expect(
+        await config.setModProfilesOf('endfield', profiles.toJson()),
+        isTrue,
+      );
+
+      expect((await bulk().delete(['A', 'Ghost'])).done, ['A']);
+      expect(
+        ModProfiles.fromJson(config.modProfilesOf('endfield')).selections,
+        {
+          'Main': ['B'],
+          'Test': ['C'],
+        },
+      );
+
+      // Not readable, so not overwritten either.
+      expect(await config.setModProfilesOf('endfield', '{"new":1}'), isTrue);
+      load();
+      expect((await bulk().delete(['B'])).done, ['B']);
+      expect(config.modProfilesOf('endfield'), '{"new":1}');
+    });
+
+    test(
+      'single mode refuses a profile with two mods of a character',
+      () async {
+        for (final name in ['A', 'B', 'C', 'Hud', 'Map']) {
+          addMod(name);
+        }
+        expect(
+          await config.setModGroups('endfield', ['A', 'B'], 'rossi'),
+          isTrue,
+        );
+        load();
+        expect((await bulk().setActive(['C'], true)).done, ['C']);
+        load();
+        final profiles = ModProfiles(
+          current: 'Main',
+          selections: const {
+            'Main': [],
+            'Both': ['A', 'B', 'Hud', 'Map'],
+            'One': ['A', 'Gone', 'Hud'],
+          },
+        );
+        expect(
+          await config.setModProfilesOf('endfield', profiles.toJson()),
+          isTrue,
+        );
+        manager.reloads = 0;
+
+        final refused = await bulk().switchProfile(profiles, 'Both');
+
+        expect(refused.refused.single.names, unorderedEquals(['A', 'B']));
+        expect(refused.profiles.current, 'Main');
+        expect(refused.active, {'C'});
+        expect(linked(), {'C'});
+        expect(config.modProfilesOf('endfield'), profiles.toJson());
+        expect(manager.reloads, 0);
+
+        container.read(savedActiveModsProvider.notifier).setValue(['Map']);
+        final one = await bulk().switchProfile(profiles, 'One');
+        expect(one.refused, isEmpty);
+        expect(one.missing, ['Gone']);
+        expect(one.failed, isEmpty);
+        expect(one.profiles.current, 'One');
+        expect(one.profiles.selections['Main'], ['C', 'Map']);
+        expect(one.reloaded, isTrue);
+        expect(manager.reloads, 1);
+        expect(linked(), {'A', 'Hud'});
+
+        multi();
+        final both = await bulk().switchProfile(one.profiles, 'Both');
+        expect(both.active, {'A', 'B', 'Hud', 'Map'});
+        await expectLater(
+          bulk().switchProfile(profiles, 'Nowhere'),
+          throwsArgumentError,
+        );
+      },
+    );
 
     test(
       'assigning is one write, and unknown takes the character away',

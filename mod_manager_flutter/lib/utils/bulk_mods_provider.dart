@@ -135,11 +135,69 @@ class BulkMods {
     if (!await config.forgetMods(game.key, done.toSet())) {
       AppLog.warn('Could not save that ${done.length} mods are gone');
     }
+    await _leaveProfiles(config, game.key, done.toSet());
     return BulkResult(
       done: done,
       failed: failed,
       reloaded: mods.isNotEmpty && await _reload(game),
     );
+  }
+
+  /// Switches from the profile in use to [name]. Mods that are only paused
+  /// stay in the profile being left. Throws when the switch cannot start or
+  /// the game was changed meanwhile.
+  Future<ProfileSwitch> switchProfile(ModProfiles from, String name) async {
+    final wanted = from.selections[name]?.toSet();
+    if (wanted == null) {
+      throw ArgumentError.value(name, 'name', 'no such profile');
+    }
+    final single = _ref.read(activationModeProvider) == ActivationMode.single;
+    final refused = single
+        ? sharedCharacters([
+            for (final mod in _ref.read(loadedModsProvider))
+              if (wanted.contains(mod.id)) mod,
+          ])
+        : const <ModConflict>[];
+    final paused = _ref.read(savedActiveModsProvider);
+    final game = _ref.read(selectedGameProvider);
+    final backend = await _backendOf(game);
+    if (backend == null) throw StateError(_notSetUp);
+    if (refused.isNotEmpty) {
+      return ProfileSwitch(
+        profiles: from,
+        active: await backend.active(),
+        refused: refused,
+      );
+    }
+
+    final result = await ModProfileSwitcher(
+      config: await _ref.read(configServiceProvider.future),
+      gameKey: game.key,
+      mods: backend,
+    ).switchTo(from, name, paused: paused);
+    return ProfileSwitch(
+      profiles: result.profiles,
+      active: result.active,
+      failed: result.failed,
+      missing: result.missing,
+      reloaded: await _reload(game),
+    );
+  }
+
+  static Future<void> _leaveProfiles(
+    ConfigService config,
+    String gameKey,
+    Set<String> names,
+  ) async {
+    final stored = config.modProfilesOf(gameKey);
+    if (stored == null || names.isEmpty) return;
+    try {
+      final left = ModProfiles.fromJson(stored).withoutMods(names).toJson();
+      if (await config.setModProfilesOf(gameKey, left)) return;
+      AppLog.warn('Could not save the profiles of $gameKey');
+    } catch (e) {
+      AppLog.warn('The profiles of $gameKey are not readable', details: e);
+    }
   }
 
   /// The loaded mods called [names], each once, and the reason for the rest.

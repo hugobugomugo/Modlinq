@@ -1,13 +1,11 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as path;
-import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
@@ -25,7 +23,6 @@ import '../services/broken_mods.dart';
 import '../utils/dialog_close.dart';
 import '../utils/state_providers.dart';
 import '../utils/cancellation_token.dart';
-import '../utils/cover_grid_delegate.dart';
 import '../utils/cover_ratios.dart';
 import '../utils/path_helper.dart';
 import '../utils/reload_queue.dart';
@@ -45,16 +42,14 @@ import '../games/silver_palace/silver_palace_manager.dart';
 import '../games/silver_palace/silver_palace_module.dart';
 import '../services/nte_mod_manager.dart';
 import '../services/nte_mods_adapter.dart';
-import 'components/character_cards_list_widget.dart';
-import 'components/mod_card_widget.dart';
-import 'components/mod_cover_image.dart';
+import '../theme/hud_widgets.dart';
+import 'components/add_mod_tile.dart';
+import 'components/character_strip.dart';
+import 'components/mod_grid.dart';
 import 'components/mod_notes_dialog.dart';
+import 'components/mod_tile.dart';
+import 'components/mods_header.dart';
 import 'components/profile_menu.dart';
-
-/// The mod grid: six fixed columns with 16px gutters. Named because the row
-/// height is derived from them at layout time.
-const int _modGridColumns = 6;
-const double _modGridSpacing = 16;
 
 class ModsScreen extends ConsumerStatefulWidget {
   const ModsScreen({super.key});
@@ -63,24 +58,13 @@ class ModsScreen extends ConsumerStatefulWidget {
   ConsumerState<ModsScreen> createState() => _ModsScreenState();
 }
 
-class _ModsScreenState extends ConsumerState<ModsScreen>
-    with TickerProviderStateMixin {
+class _ModsScreenState extends ConsumerState<ModsScreen> {
   AppLocalizations get loc => context.loc;
   bool isLoading = false;
   String? errorMessage;
   Map<String, String> modCharacterTags = {}; // modId -> characterId
   Set<String> favoriteMods = {};
   ConfigService? _cachedConfigService;
-  late AnimationController _loadingAnimationController;
-  late Animation<double> _loadingAnimation;
-
-  // Animation controller for mode toggle liquid effect
-  late AnimationController _modeToggleAnimationController;
-  late Animation<double> _modeToggleAnimation;
-
-  // Debounce timers to prevent rapid rebuilds
-  Timer? _rebuildDebounce;
-  Timer? _characterSelectionDebounce;
 
   // Prevent multiple simultaneous operations
   bool _isOperationInProgress = false;
@@ -102,32 +86,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   final CoverRatios _coverRatios = CoverRatios();
 
   final FocusNode _focusNode = FocusNode();
-  late final ScrollController _modsScrollController = ScrollController();
+  final TextEditingController _search = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _loadingAnimationController = AnimationController(
-      duration: const Duration(milliseconds: 1500),
-      vsync: this,
-    );
-    _loadingAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _loadingAnimationController,
-        curve: Curves.easeInOut,
-      ),
-    );
-
-    // Initialize liquid animation controller
-    _modeToggleAnimationController = AnimationController(
-      duration: const Duration(milliseconds: 800),
-      vsync: this,
-    );
-    _modeToggleAnimation = CurvedAnimation(
-      parent: _modeToggleAnimationController,
-      curve: Curves.easeInOutCubic,
-    );
-
     unawaited(_loadTagsThenNotice());
     unawaited(_probeExternalTool());
     unawaited(loadMods());
@@ -150,12 +113,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
   @override
   void dispose() {
-    _loadingAnimationController.dispose();
-    _modeToggleAnimationController.dispose();
-    _rebuildDebounce?.cancel();
-    _characterSelectionDebounce?.cancel();
     _focusNode.dispose();
-    _modsScrollController.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -398,13 +357,14 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     }
   }
 
-  void _showSnack(String message, {bool isError = false}) {
+  void _showSnack(
+    String message, {
+    bool isError = false,
+    Duration duration = const Duration(seconds: 4),
+  }) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? const Color(0xFFDC2626) : null,
-      ),
+      hudSnackBar(context, message, failed: isError, duration: duration),
     );
   }
 
@@ -615,9 +575,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
     _isOperationInProgress = true;
 
-    // Cancel any pending debounce
-    _rebuildDebounce?.cancel();
-
     try {
       final wasActive = mod.isActive;
       final single = ref.read(activationModeProvider) == ActivationMode.single;
@@ -642,17 +599,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         ref.read(charactersProvider.notifier).setValue(updatedCharacters);
         _lastCharactersState = List.from(updatedCharacters);
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              wasActive
-                  ? loc.t('mods.snackbar.deactivated')
-                  : loc.t('mods.snackbar.activated'),
-            ),
-            duration: AppConstants.snackBarDuration,
-            behavior: SnackBarBehavior.floating,
-            width: 200,
-          ),
+        _showSnack(
+          wasActive
+              ? loc.t('mods.snackbar.deactivated')
+              : loc.t('mods.snackbar.activated'),
+          duration: AppConstants.snackBarDuration,
         );
       }
     } catch (e) {
@@ -711,13 +662,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
   void _showGenericError(Object e) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          loc.t('mods.errors.generic', params: {'message': e.toString()}),
-        ),
-        backgroundColor: Colors.red,
-      ),
+    _showSnack(
+      loc.t('mods.errors.generic', params: {'message': e.toString()}),
+      isError: true,
     );
   }
 
@@ -735,28 +682,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       final success = await modManagerService.reloadMods();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                Icon(
-                  success ? Icons.check_circle : Icons.error,
-                  color: Colors.white,
-                  size: 20,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  success
-                      ? loc.t('mods.snackbar.reload_success')
-                      : loc.t('mods.snackbar.reload_failure'),
-                ),
-              ],
-            ),
-            backgroundColor: success ? Colors.green : Colors.red,
-            duration: const Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-            width: 300,
-          ),
+        _showSnack(
+          success
+              ? loc.t('mods.snackbar.reload_success')
+              : loc.t('mods.snackbar.reload_failure'),
+          isError: !success,
+          duration: const Duration(seconds: 2),
         );
       }
     } catch (e) {
@@ -803,17 +734,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           favoriteMods = updatedFavorites;
         });
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              isFavorite
-                  ? loc.t('mods.snackbar.favorites_removed')
-                  : loc.t('mods.snackbar.favorites_added'),
-            ),
-            duration: const Duration(seconds: 1),
-            behavior: SnackBarBehavior.floating,
-            width: 240,
-          ),
+        _showSnack(
+          isFavorite
+              ? loc.t('mods.snackbar.favorites_removed')
+              : loc.t('mods.snackbar.favorites_added'),
+          duration: const Duration(seconds: 1),
         );
       }
 
@@ -827,13 +752,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (_modReloads.isRunning) return;
     await loadMods(showLoading: false);
     if (!mounted || errorMessage != null) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(loc.t('mods.snackbar.list_refreshed')),
-        duration: const Duration(seconds: 1),
-        behavior: SnackBarBehavior.floating,
-        width: 220,
-      ),
+    _showSnack(
+      loc.t('mods.snackbar.list_refreshed'),
+      duration: const Duration(seconds: 1),
     );
   }
 
@@ -1055,242 +976,89 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     }
   }
 
-  Widget _buildDisableAllToggle() {
-    final isDisabled = ref.watch(allModsDisabledProvider);
-
-    return Tooltip(
-      message: isDisabled
-          ? 'Re-enable all mods'
-          : 'Disable all mods temporarily',
-      child: GestureDetector(
-        onTap: _isOperationInProgress ? null : _toggleAllMods,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOut,
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: isDisabled
-                ? const Color(0xFFF59E0B)
-                : const Color(0xFF64748B),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color:
-                    (isDisabled
-                            ? const Color(0xFFF59E0B)
-                            : const Color(0xFF64748B))
-                        .withValues(alpha: 0.4),
-                blurRadius: 12,
-                spreadRadius: 1,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Icon(
-            isDisabled ? Icons.layers_clear : Icons.layers,
-            color: Colors.white,
-            size: 20,
+  /// What the header offers, left to right. The F10 reload drives 3DMigoto
+  /// through the ZZZ launcher, so only that game has it.
+  List<Widget> _buildActions(GameType game) {
+    final profiles = _profilesOf(game);
+    final reloadsByKey = game == GameType.zzz;
+    return [
+      if (profiles != null)
+        ProfileMenuButton(profiles: profiles, onChoice: _onProfileChoice),
+      Tooltip(
+        message: loc.t('mods.add.tooltip'),
+        child: Builder(
+          builder: (button) => FilledButton(
+            onPressed: () => unawaited(_showAddModsMenu(button)),
+            child: Text(loc.t('mods.add.button')),
           ),
         ),
+      ),
+      _buildDisableAllToggle(),
+      _buildRefreshModsButton(),
+      if (reloadsByKey) _buildAutoF10Toggle(),
+      if (reloadsByKey)
+        Tooltip(
+          message: loc.t('mods.tooltips.reload'),
+          child: OutlinedButton(
+            onPressed: _isOperationInProgress ? null : _reloadMods,
+            child: Text(loc.t('mods.actions.reload_f10')),
+          ),
+        ),
+      ModeToggleWidget(
+        activationMode: ref.watch(activationModeProvider),
+        onModeChanged: (ActivationMode newMode) {
+          _isOperationInProgress = false;
+          ref.read(activationModeProvider.notifier).setValue(newMode);
+        },
+      ),
+    ];
+  }
+
+  Widget _buildDisableAllToggle() {
+    final isDisabled = ref.watch(allModsDisabledProvider);
+    return Tooltip(
+      message: loc.t(
+        isDisabled
+            ? 'mods.tooltips.enable_all'
+            : 'mods.tooltips.disable_all',
+      ),
+      child: HudToggleButton(
+        label: loc.t(
+          isDisabled ? 'mods.actions.enable_all' : 'mods.actions.disable_all',
+        ),
+        on: isDisabled,
+        onPressed: _isOperationInProgress ? null : _toggleAllMods,
       ),
     );
   }
 
   Widget _buildAutoF10Toggle() {
     final autoF10Enabled = ref.watch(autoF10ReloadProvider);
-
     return Tooltip(
       message: autoF10Enabled
           ? loc.t('mods.tooltips.auto_f10_on')
           : loc.t('mods.tooltips.auto_f10_off'),
-      child: GestureDetector(
-        onTap: () {
-          ref.read(autoF10ReloadProvider.notifier).setValue(!autoF10Enabled);
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOut,
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: autoF10Enabled
-                ? const Color(0xFF10B981)
-                : const Color(0xFFEF4444),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color:
-                    (autoF10Enabled
-                            ? const Color(0xFF10B981)
-                            : const Color(0xFFEF4444))
-                        .withValues(alpha: 0.4),
-                blurRadius: 12,
-                spreadRadius: 1,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Icon(
-            autoF10Enabled ? Icons.power : Icons.power_off,
-            color: Colors.white,
-            size: 20,
-          ),
+      child: HudToggleButton(
+        label: loc.t(
+          autoF10Enabled
+              ? 'mods.actions.auto_f10_on'
+              : 'mods.actions.auto_f10_off',
         ),
-      ),
-    );
-  }
-
-  Widget _buildF10ReloadButton() {
-    return Tooltip(
-      message: loc.t('mods.tooltips.reload'),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-          ),
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-              blurRadius: 8,
-              spreadRadius: 1,
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: _isOperationInProgress ? null : _reloadMods,
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedRotation(
-                    turns: _isOperationInProgress ? 1 : 0,
-                    duration: const Duration(milliseconds: 1000),
-                    child: Icon(Icons.refresh, color: Colors.white, size: 18),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'F10',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Manual import, for when dragging a folder onto the window is awkward.
-  Widget _buildAddModsButton() {
-    return Tooltip(
-      message: loc.t('mods.add.tooltip'),
-      child: Builder(
-        builder: (buttonContext) => ElevatedButton.icon(
-          onPressed: () {
-            // Anchor the menu under the button that opened it.
-            final box = buttonContext.findRenderObject() as RenderBox?;
-            final origin = box == null
-                ? Offset.zero
-                : box.localToGlobal(Offset(0, box.size.height));
-            unawaited(_showAddModsMenu(origin));
-          },
-          icon: const Icon(Icons.add, size: 18),
-          label: Text(loc.t('mods.add.button')),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF0EA5E9),
-            foregroundColor: Colors.white,
-            elevation: 4,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-          ),
-        ),
+        on: autoF10Enabled,
+        onPressed: () =>
+            ref.read(autoF10ReloadProvider.notifier).setValue(!autoF10Enabled),
       ),
     );
   }
 
   Widget _buildRefreshModsButton() {
     final isBusy = isLoading || _modReloads.isRunning;
-
     return Tooltip(
       message: loc.t('mods.tooltips.refresh'),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-          ),
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF6366F1).withValues(alpha: 0.3),
-              blurRadius: 8,
-              spreadRadius: 1,
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: isBusy ? null : _refreshModsList,
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildRefreshIndicator(isBusy),
-                  const SizedBox(width: 6),
-                  Text(
-                    loc.t('mods.actions.refresh'),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+      child: OutlinedButton(
+        onPressed: isBusy ? null : _refreshModsList,
+        child: Text(loc.t('mods.actions.refresh')),
       ),
-    );
-  }
-
-  Widget _buildRefreshIndicator(bool isBusy) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 200),
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(scale: animation, child: child),
-      ),
-      child: isBusy
-          ? const SizedBox(
-              key: ValueKey('loader'),
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-              ),
-            )
-          : const Icon(
-              Icons.sync,
-              key: ValueKey('icon'),
-              color: Colors.white,
-              size: 18,
-            ),
     );
   }
 
@@ -1330,14 +1098,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     try {
       final imageBytes = await Pasteboard.image;
       if (imageBytes == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(loc.t('mods.snackbar.clipboard_empty')),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
+        _showSnack(loc.t('mods.snackbar.clipboard_empty'), isError: true);
         return;
       }
 
@@ -1360,12 +1121,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
         setState(() {});
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(loc.t('mods.snackbar.photo_updated')),
-            backgroundColor: Colors.green,
-            duration: const Duration(seconds: 1),
-          ),
+        _showSnack(
+          loc.t('mods.snackbar.photo_updated'),
+          duration: const Duration(seconds: 1),
         );
       }
     } catch (e) {
@@ -1508,55 +1266,15 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   }
 
   /// Offers the two ways of adding mods by hand, next to drag and drop.
-  Future<void> _showAddModsMenu(Offset position) async {
-    final loc = context.loc;
-
-    final choice = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromLTRB(
-        position.dx,
-        position.dy,
-        position.dx,
-        position.dy,
-      ),
+  Future<void> _showAddModsMenu(BuildContext button) async {
+    final choice = await showHudMenu<String>(
+      button,
       items: [
-        PopupMenuItem(
-          value: 'folder',
-          child: Row(
-            children: [
-              const Icon(Icons.folder_open, size: 18),
-              const SizedBox(width: 8),
-              Text(loc.t('mods.add.folder')),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'archive',
-          child: Row(
-            children: [
-              const Icon(Icons.archive_outlined, size: 18),
-              const SizedBox(width: 8),
-              // The list grew past what fits on one menu line, so the formats
-              // sit underneath the label instead of inside it.
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 280),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(loc.t('mods.add.archive')),
-                    Text(
-                      _supportedArchiveLabel,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.grey.shade400,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        hudMenuItem('folder', loc.t('mods.add.folder')),
+        hudMenuItem(
+          'archive',
+          loc.t('mods.add.archive'),
+          note: _supportedArchiveLabel,
         ),
       ],
     );
@@ -1662,16 +1380,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (success) {
       await _followRename(mod.id, newName);
       await loadMods(showLoading: false);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('"${mod.name}" renamed to "$newName"')),
-      );
+      _showSnack('"${mod.name}" renamed to "$newName"');
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Rename failed — name may already be taken'),
-        ),
-      );
+      _showSnack('Rename failed, the name may be taken already', isError: true);
     }
   }
 
@@ -1701,21 +1412,24 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   }
 
   /// The GameBanana id [mod] was installed from, or null.
-  int? _marketplaceIdFor(ModInfo mod) {
+  int? _marketplaceIdFor(ModInfo mod) => _marketplaceIds()[mod.id];
+
+  /// GameBanana ids of the mods that came from the marketplace, by mod id.
+  Map<String, int> _marketplaceIds() {
     final config = _cachedConfigService;
-    if (config == null) return null;
+    if (config == null) return const {};
 
     final installs = config.marketplaceInstalls(
       ref.read(selectedGameProvider).key,
     );
-
+    final ids = <String, int>{};
     for (final entry in installs.entries) {
-      if (entry.value != mod.id) continue;
       final id = int.tryParse(entry.key);
-      if (id != null && id > 0) return id;
+      final name = entry.value;
+      if (id == null || id <= 0 || name == null) continue;
+      final _ = ids.putIfAbsent(name, () => id);
     }
-
-    return null;
+    return ids;
   }
 
   /// Opens the readme files of a pak mod, plus its GameBanana description
@@ -1877,12 +1591,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       }).toList();
       ref.read(charactersProvider.notifier).setValue(updatedCharacters);
 
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('"${mod.name}" deleted')));
+      _showSnack('"${mod.name}" deleted');
     } else {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to delete "${mod.name}"')));
+      _showSnack('Failed to delete "${mod.name}"', isError: true);
     }
   }
 
@@ -2147,21 +1858,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         if (updatedCount == 0) continue;
 
         await iniFile.writeAsString(lines.join('\n'));
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Saved $updatedCount field(s) in [${keybind.section}]',
-              ),
-              backgroundColor: const Color(0xFF10B981),
-            ),
-          );
-        }
+        _showSnack('Saved $updatedCount field(s) in [${keybind.section}]');
         break;
       }
     } catch (e) {
       AppLog.error('Error saving keybind: $e');
-      _showSnack('Error saving keybind: $e');
+      _showSnack('Error saving keybind: $e', isError: true);
     }
   }
 
@@ -2360,77 +2062,40 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     _showSnack('"${mod.name}" hidden');
   }
 
-  void _showContextMenu(BuildContext context, ModInfo mod, Offset position) {
-    unawaited(_runContextMenu(context, mod, position));
-  }
-
-  /// Opens the card menu and runs whatever was picked once it has closed.
-  Future<void> _runContextMenu(
-    BuildContext context,
-    ModInfo mod,
-    Offset position,
-  ) async {
+  /// Opens the menu of a tile and runs whatever was picked once it has closed.
+  Future<void> _runContextMenu(ModInfo mod, Offset position) async {
     final storePage = _storePageFor(mod);
     final keybindCount = mod.keybinds?.length ?? 0;
     final hasNotes = mod.notes?.isNotEmpty ?? false;
 
-    final picked = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromLTRB(
-        position.dx,
-        position.dy,
-        position.dx,
-        position.dy,
-      ),
+    final picked = await showHudMenu<String>(
+      context,
+      at: position,
       items: [
-        _contextMenuItem('hide', Icons.visibility_off_rounded, 'Hide'),
-        _contextMenuItem('edit', Icons.edit, loc.t('mods.context_menu.edit')),
-        _contextMenuItem('rename', Icons.drive_file_rename_outline, 'Rename'),
-        _contextMenuItem(
-          'add_image',
-          Icons.image,
-          loc.t('mods.context_menu.add_image'),
-        ),
+        hudMenuItem('hide', 'Hide'),
+        hudMenuItem('edit', loc.t('mods.context_menu.edit')),
+        hudMenuItem('rename', 'Rename'),
+        hudMenuItem('add_image', loc.t('mods.context_menu.add_image')),
         if (mod.imagePath != null)
-          _contextMenuItem(
-            'remove_image',
-            Icons.hide_image_outlined,
-            loc.t('mods.context_menu.remove_image'),
-          ),
+          hudMenuItem('remove_image', loc.t('mods.context_menu.remove_image')),
         if (keybindCount > 0)
-          _contextMenuItem(
-            'keybinds',
-            Icons.keyboard_outlined,
-            'Keybinds ($keybindCount)',
-          ),
-        if (hasNotes)
-          _contextMenuItem('notes', Icons.description_outlined, 'Keys & notes'),
-        _contextMenuItem(
+          hudMenuItem('keybinds', 'Keybinds ($keybindCount)'),
+        if (hasNotes) hudMenuItem('notes', 'Keys & notes'),
+        hudMenuItem(
           'favorite',
-          mod.isFavorite ? Icons.star : Icons.star_border,
           mod.isFavorite
               ? loc.t('mods.context_menu.favorite_remove')
               : loc.t('mods.context_menu.favorite_add'),
         ),
-        if (storePage != null)
-          _contextMenuItem(
-            'store',
-            Icons.open_in_new_rounded,
-            'GameBanana page',
-          ),
-        _contextMenuItem(
+        if (storePage != null) hudMenuItem('store', 'GameBanana page'),
+        hudMenuItem(
           'toggle',
-          mod.isActive ? Icons.toggle_off : Icons.toggle_on,
           mod.isActive
               ? loc.t('mods.context_menu.deactivate')
               : loc.t('mods.context_menu.activate'),
         ),
-        _contextMenuItem(
-          'delete',
-          Icons.delete_outline,
-          'Delete',
-          color: Colors.red,
-        ),
+        const PopupMenuDivider(height: 10),
+        hudMenuItem('delete', 'Delete', danger: true),
       ],
     );
 
@@ -2471,33 +2136,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     }
   }
 
-  PopupMenuItem<String> _contextMenuItem(
-    String value,
-    IconData icon,
-    String label, {
-    Color? color,
-  }) {
-    return PopupMenuItem<String>(
-      value: value,
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: 8),
-          Text(label, style: color == null ? null : TextStyle(color: color)),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final characters = ref.watch(charactersProvider);
-    final selectedIndex = ref.watch(selectedCharacterIndexProvider);
-    final currentSkins = ref.watch(currentCharacterSkinsProvider);
-    final isDarkMode = ref.watch(isDarkModeProvider);
-
     ref.listen<GameType>(selectedGameProvider, (previous, next) async {
       if (previous != next) {
+        _search.clear();
         await ApiService.setCurrentGame(next);
         await _loadTags();
         unawaited(loadMods());
@@ -2505,9 +2148,26 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       }
     });
 
+    final game = ref.watch(selectedGameProvider);
+    final standIn = _buildStandIn(game);
+    if (standIn != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [const ModsHeader(), Expanded(child: standIn)],
+      );
+    }
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: true,
+      onKeyEvent: _onKeyEvent,
+      child: _buildLibrary(game),
+    );
+  }
+
+  /// What fills the screen as long as there are no mods to show on it.
+  Widget? _buildStandIn(GameType game) {
     // Copy-based games need their game folder before the grid has anything
     // to show.
-    final game = ref.watch(selectedGameProvider);
     if (game.usesPakMods && _nteAdapter == null) {
       return NteSetupPanel(
         key: ValueKey(game),
@@ -2515,24 +2175,77 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         onInstallReady: () => loadMods(showLoading: false),
       );
     }
+    if (isLoading) return HudLoading(loc.t('mods.loading.title'));
+    final error = errorMessage;
+    return error == null ? null : _buildLoadError(error);
+  }
 
-    if (isLoading) return _buildLoading();
-    if (errorMessage != null) return _buildLoadError(errorMessage!);
+  Widget _buildLibrary(GameType game) {
+    final characters = ref.watch(charactersProvider);
+    final selectedIndex = ref.watch(selectedCharacterIndexProvider);
+    final skins = ref.watch(currentCharacterSkinsProvider);
+    final isEmpty = characters.every((character) => character.skins.isEmpty);
 
-    return Focus(
-      focusNode: _focusNode,
-      autofocus: true,
-      onKeyEvent: _onKeyEvent,
-      child: Column(
-        children: [
-          _buildCharacterHeader(characters, selectedIndex, isDarkMode),
-          // Counter for active mods
-          if (currentSkins.isNotEmpty) _buildActiveCounter(currentSkins),
-          Expanded(
-            child: _buildModArea(characters, selectedIndex, currentSkins),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ModsHeader(
+          active: skins.where((mod) => mod.isActive).length,
+          total: skins.length,
+          actions: _buildActions(game),
+        ),
+        if (!isEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: HudSearchField(
+                controller: _search,
+                hint: loc.t('mods.characters.search'),
+              ),
+            ),
+          ),
+          ValueListenableBuilder(
+            valueListenable: _search,
+            builder: (context, search, _) => CharacterStrip(
+              characters: characters,
+              selectedIndex: selectedIndex,
+              query: search.text,
+              onSelected: ref
+                  .read(selectedCharacterIndexProvider.notifier)
+                  .setValue,
+              onAssign: (mod, character) =>
+                  unawaited(_assignCharacter(mod, character)),
+            ),
           ),
         ],
+        Expanded(
+          child: DropTarget(
+            onDragEntered: (_) => setState(() => _isDragging = true),
+            onDragExited: (_) => setState(() => _isDragging = false),
+            onDragDone: (details) =>
+                unawaited(_importModsFromFolders(details.files)),
+            child: isEmpty
+                ? _buildEmptyLibrary()
+                : _buildModGrid(
+                    characters.elementAtOrNull(selectedIndex)?.id ?? '',
+                    skins,
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _assignCharacter(ModInfo mod, CharacterInfo character) async {
+    await _saveTag(mod.id, character.id);
+    if (!mounted) return;
+    _showSnack(
+      loc.t(
+        'mods.dialog.mod_assigned',
+        params: {'mod': mod.name, 'character': character.name},
       ),
+      duration: const Duration(seconds: 2),
     );
   }
 
@@ -2550,326 +2263,24 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     return KeyEventResult.ignored;
   }
 
-  Widget _buildLoading() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          AnimatedBuilder(
-            animation: _loadingAnimation,
-            builder: (context, child) {
-              return Transform.scale(
-                scale: 0.8 + (_loadingAnimation.value * 0.2),
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-                    ),
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-                        blurRadius: 20,
-                        spreadRadius: 5,
-                      ),
-                    ],
-                  ),
-                  child: const CircularProgressIndicator(
-                    strokeWidth: 3,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 24),
-          AnimatedBuilder(
-            animation: _loadingAnimation,
-            builder: (context, child) {
-              return Opacity(
-                opacity: _loadingAnimation.value,
-                child: Text(
-                  loc.t('mods.loading.title'),
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: Colors.grey[600],
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
+  Widget _buildLoadError(String message) => HudNotice(
+    title: loc.t('mods.errors.load'),
+    text: message,
+    actions: [
+      OutlinedButton(
+        onPressed: () => unawaited(loadMods()),
+        child: Text(loc.t('mods.errors.retry')),
       ),
-    );
-  }
+    ],
+  );
 
-  Widget _buildLoadError(String message) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.error_outline, size: 48, color: Colors.grey[400]),
-          const SizedBox(height: 16),
-          Text(
-            loc.t('mods.errors.load'),
-            style: TextStyle(fontSize: 16, color: Colors.grey[600]),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            message,
-            style: TextStyle(fontSize: 12, color: Colors.grey[500]),
-          ),
-          const SizedBox(height: 24),
-          TextButton.icon(
-            onPressed: () => loadMods(),
-            icon: const Icon(Icons.refresh),
-            label: Text(loc.t('mods.errors.retry')),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildEmptyLibrary() => HudNotice(
+    title: loc.t('mods.empty.title'),
+    actions: [SizedBox(width: 280, height: 160, child: _buildAddModTile())],
+  );
 
-  Widget _buildCharacterHeader(
-    List<CharacterInfo> characters,
-    int selectedIndex,
-    bool isDarkMode,
-  ) {
-    return Container(
-      height: 140,
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        border: Border(
-          bottom: BorderSide(
-            color: isDarkMode
-                ? Colors.white.withValues(alpha: 0.1)
-                : Colors.black.withValues(alpha: 0.05),
-          ),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: EdgeInsets.all(AppConstants.defaultPadding),
-            child: _buildHeaderToolbar(characters.length),
-          ),
-          Expanded(
-            child: CharacterCardsListWidget(
-              characters: characters,
-              selectedIndex: selectedIndex,
-              onCharacterSelected: (int index) {
-                ref
-                    .read(selectedCharacterIndexProvider.notifier)
-                    .setValue(index);
-              },
-              onCharacterTagSaved: _saveTag,
-              modCharacterTags: modCharacterTags,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeaderToolbar(int characterCount) {
-    // F10 reload drives 3DMigoto through the ZZZ launcher.
-    final game = ref.watch(selectedGameProvider);
-    final isZzz = game == GameType.zzz;
-    final profiles = _profilesOf(game);
-
-    return Row(
-      children: [
-        Text(
-          loc.t('mods.headers.characters'),
-          style: TextStyle(
-            fontSize: AppConstants.headerTextSize,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(width: 12),
-        _countBadge('$characterCount', AppConstants.activeModBorderColor),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: profiles == null
-                ? null
-                : ProfileMenuButton(
-                    profiles: profiles,
-                    onChoice: _onProfileChoice,
-                  ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        _buildAddModsButton(),
-        const SizedBox(width: 12),
-        // Disable all mods toggle
-        _buildDisableAllToggle(),
-        const SizedBox(width: 12),
-        if (isZzz) ...[_buildAutoF10Toggle(), const SizedBox(width: 12)],
-        _buildRefreshModsButton(),
-        const SizedBox(width: 12),
-        if (isZzz) ...[_buildF10ReloadButton(), const SizedBox(width: 12)],
-        // Mode toggle buttons
-        ModeToggleWidget(
-          modeToggleAnimationController: _modeToggleAnimationController,
-          modeToggleAnimation: _modeToggleAnimation,
-          activationMode: ref.watch(activationModeProvider),
-          onModeChanged: (ActivationMode newMode) {
-            _rebuildDebounce?.cancel();
-            _characterSelectionDebounce?.cancel();
-            _isOperationInProgress = false;
-            ref.read(activationModeProvider.notifier).setValue(newMode);
-          },
-        ),
-      ],
-    );
-  }
-
-  /// Small tinted pill with a number in it.
-  Widget _countBadge(String text, int color) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppConstants.smallPadding,
-        vertical: AppConstants.tinyPadding,
-      ),
-      decoration: BoxDecoration(
-        color: Color(color).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(AppConstants.smallPadding),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: AppConstants.captionTextSize,
-          color: Color(color),
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildActiveCounter(List<ModInfo> currentSkins) {
-    final active = currentSkins.where((mod) => mod.isActive).length;
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppConstants.defaultPadding,
-        vertical: AppConstants.smallPadding,
-      ),
-      child: Row(
-        children: [
-          Text(
-            loc.t('mods.headers.active_mods'),
-            style: TextStyle(
-              fontSize: AppConstants.titleTextSize,
-              fontWeight: FontWeight.w500,
-              color: Colors.grey[600],
-            ),
-          ),
-          SizedBox(width: AppConstants.smallMargin),
-          _countBadge(
-            '$active/${currentSkins.length}',
-            AppConstants.activeModCountColor,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildModArea(
-    List<CharacterInfo> characters,
-    int selectedIndex,
-    List<ModInfo> currentSkins,
-  ) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 500),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: _modAreaTransition,
-      child: Padding(
-        key: ValueKey('character_${selectedIndex}_${currentSkins.length}'),
-        padding: EdgeInsets.all(AppConstants.defaultPadding),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return DropTarget(
-              onDragEntered: (details) {
-                setState(() => _isDragging = true);
-              },
-              onDragExited: (details) {
-                setState(() => _isDragging = false);
-              },
-              onDragDone: (details) {
-                unawaited(_importModsFromFolders(details.files));
-              },
-              child: currentSkins.isEmpty && characters.isEmpty
-                  ? _buildEmptyLibrary()
-                  : _buildModGrid(context, currentSkins),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  /// The old grid slides out to the left while the new one slides in from
-  /// the right, growing as it comes.
-  Widget _modAreaTransition(Widget child, Animation<double> animation) {
-    final outOffset = Tween<Offset>(
-      begin: Offset.zero,
-      end: const Offset(-1.0, 0),
-    ).animate(CurvedAnimation(parent: animation, curve: Curves.easeInCubic));
-
-    final inOffset = Tween<Offset>(
-      begin: const Offset(1.0, 0),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic));
-
-    final scaleAnimation = Tween<double>(
-      begin: 0.8,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic));
-
-    return SlideTransition(
-      position: animation.status == AnimationStatus.reverse
-          ? outOffset
-          : inOffset,
-      child: FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(scale: scaleAnimation, child: child),
-      ),
-    );
-  }
-
-  Widget _buildEmptyLibrary() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.inbox_outlined, size: 64, color: Colors.grey[400]),
-          const SizedBox(height: 16),
-          Text(
-            loc.t('mods.empty.title'),
-            style: TextStyle(fontSize: 16, color: Colors.grey[600]),
-          ),
-          const SizedBox(height: 24),
-          SizedBox(
-            width: 250,
-            height: 250 * 9 / 16 + ModCardWidget.footerHeight,
-            child: _buildAddModCard(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  static const _gridDragDevices = <PointerDeviceKind>{
-    PointerDeviceKind.touch,
-    PointerDeviceKind.mouse,
-    PointerDeviceKind.trackpad,
-    PointerDeviceKind.stylus,
-  };
+  Widget _buildAddModTile() =>
+      AddModTile(dropping: _isDragging, onPressed: _showImportDialog);
 
   bool get _realSizeTiles => _cachedConfigService?.realSizeTiles ?? false;
 
@@ -2880,329 +2291,42 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (changed && mounted) setState(() {});
   }
 
-  SliverGridDelegate _modGridDelegate(double maxWidth, List<ModInfo> mods) {
-    if (_realSizeTiles) {
-      return CoverGridDelegate(
-        columns: _modGridColumns,
-        spacing: _modGridSpacing,
-        footerHeight: ModCardWidget.footerHeight,
-        coverRatios: [
-          for (final mod in mods) _coverRatios.of(mod.imagePath),
-          CoverRatios.fallback, // the card that adds mods
-        ],
-      );
-    }
-    return SliverGridDelegateWithFixedCrossAxisCount(
-      crossAxisCount: _modGridColumns,
-      mainAxisExtent:
-          _gridCardWidth(maxWidth) * 9 / 16 + ModCardWidget.footerHeight,
-      crossAxisSpacing: _modGridSpacing,
-      mainAxisSpacing: _modGridSpacing,
-    );
-  }
+  /// The tiles of one character. A new one starts at the top again.
+  Widget _buildModGrid(String characterId, List<ModInfo> mods) {
+    final realSize = _realSizeTiles;
+    if (realSize) unawaited(_measureCovers(mods));
+    final marketplaceIds = _marketplaceIds();
 
-  Widget _buildModGrid(BuildContext context, List<ModInfo> currentSkins) {
-    if (_realSizeTiles) unawaited(_measureCovers(currentSkins));
-    return AnimationLimiter(
-      child: ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context).copyWith(
-          dragDevices: _gridDragDevices,
-          physics: const BouncingScrollPhysics(),
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return GridView.builder(
-              controller: _modsScrollController,
-              padding: EdgeInsets.symmetric(
-                horizontal: AppConstants.smallPadding,
-              ),
-              gridDelegate: _modGridDelegate(constraints.maxWidth, currentSkins),
-              itemCount: currentSkins.length + 1,
-              itemBuilder: (context, index) => index == currentSkins.length
-                  ? _staggeredGridItem(
-                      const ValueKey('add_mod_card'),
-                      index,
-                      _buildAddModCard(),
-                    )
-                  : _staggeredGridItem(
-                      ValueKey(
-                        'mod_${currentSkins[index].id}_${currentSkins[index].isActive}',
-                      ),
-                      index,
-                      _buildModCard(currentSkins[index]),
-                    ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  /// A card is a 16:9 image plus a name strip, so the row height follows
-  /// from the column width. A fixed childAspectRatio cannot do both: the
-  /// value that fits wide cards clips the strip on a narrow window, the value
-  /// that fits narrow cards leaves wide ones half empty.
-  double _gridCardWidth(double maxWidth) {
-    return ((maxWidth -
-                AppConstants.smallPadding * 2 -
-                _modGridSpacing * (_modGridColumns - 1)) /
-            _modGridColumns)
-        .clamp(60.0, double.infinity);
-  }
-
-  Widget _staggeredGridItem(Key key, int index, Widget child) {
-    return AnimationConfiguration.staggeredGrid(
-      key: key,
-      position: index,
-      columnCount: 4,
-      duration: const Duration(milliseconds: 500),
-      child: ScaleAnimation(
-        scale: 0.5,
-        curve: Curves.easeOutBack,
-        child: FadeInAnimation(curve: Curves.easeOut, child: child),
-      ),
-    );
-  }
-
-  Widget _buildAddModCard() {
-    final isDarkMode = ref.watch(isDarkModeProvider);
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: _showImportDialog,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOutCubic,
-          decoration: _addCardDecoration(isDarkMode),
-          child: Container(
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(19)),
-            child: _buildAddCardContent(isDarkMode),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Quiet while idle, lit up in the accent colour while files hover over it.
-  BoxDecoration _addCardDecoration(bool isDarkMode) {
-    return BoxDecoration(
-      borderRadius: BorderRadius.circular(20),
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: _isDragging
-            ? [
-                const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-                const Color(0xFF06B6D4).withValues(alpha: 0.3),
-              ]
-            : [
-                isDarkMode
-                    ? const Color(0xFF1F2937).withValues(alpha: 0.5)
-                    : const Color(0xFFF9FAFB),
-                isDarkMode
-                    ? const Color(0xFF111827).withValues(alpha: 0.5)
-                    : const Color(0xFFF3F4F6),
-              ],
-      ),
-      border: Border.all(
-        color: _isDragging
-            ? const Color(0xFF0EA5E9)
-            : isDarkMode
-            ? Colors.white.withValues(alpha: 0.1)
-            : Colors.black.withValues(alpha: 0.08),
-        width: _isDragging ? 2.5 : 2,
-        strokeAlign: BorderSide.strokeAlignInside,
-      ),
-      boxShadow: _isDragging
+    return ModGrid(
+      key: ValueKey(characterId),
+      count: mods.length + 1,
+      coverRatios: realSize
           ? [
-              BoxShadow(
-                color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-                blurRadius: 20,
-                spreadRadius: 2,
-              ),
+              for (final mod in mods) _coverRatios.of(mod.imagePath),
+              CoverRatios.fallback, // the tile that adds mods
             ]
-          : [
-              BoxShadow(
-                color: isDarkMode
-                    ? Colors.black.withValues(alpha: 0.2)
-                    : Colors.grey.withValues(alpha: 0.1),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
+          : null,
+      tileBuilder: (context, index) => index == mods.length
+          ? _buildAddModTile()
+          : _buildModTile(mods[index], marketplaceIds[mods[index].id]),
     );
   }
 
-  Widget _buildAddCardContent(bool isDarkMode) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: _isDragging
-                ? const Color(0xFF0EA5E9).withValues(alpha: 0.2)
-                : (isDarkMode
-                      ? Colors.white.withValues(alpha: 0.05)
-                      : Colors.black.withValues(alpha: 0.03)),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(
-            _isDragging ? Icons.file_download : Icons.add,
-            size: 36,
-            color: _isDragging
-                ? const Color(0xFF0EA5E9)
-                : (isDarkMode
-                      ? Colors.white.withValues(alpha: 0.6)
-                      : Colors.black.withValues(alpha: 0.4)),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          _isDragging ? loc.t('mods.empty.prompt') : loc.t('mods.empty.cta'),
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: _isDragging
-                ? const Color(0xFF0EA5E9)
-                : (isDarkMode
-                      ? Colors.white.withValues(alpha: 0.7)
-                      : Colors.black.withValues(alpha: 0.6)),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(
-            _isDragging
-                ? loc.t('mods.empty.add_folders')
-                : loc.t('mods.empty.drag'),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              color: isDarkMode
-                  ? Colors.white.withValues(alpha: 0.5)
-                  : Colors.black.withValues(alpha: 0.4),
-            ),
-          ),
-        ),
-      ],
+  Widget _buildModTile(ModInfo mod, int? marketplaceId) {
+    // Games with hand-set tags keep them in the tag map, the others resolve
+    // the character into the mod itself.
+    final groupId = ModCategories.badgeIdFor(
+      assignedTag: modCharacterTags[mod.id],
+      characterId: mod.characterId,
     );
-  }
-
-  Widget _buildModCard(ModInfo mod) {
-    final isDarkMode = ref.watch(isDarkModeProvider);
-    final coverRatio = _realSizeTiles
-        ? _coverRatios.of(mod.imagePath)
-        : CoverRatios.fallback;
-
-    return LongPressDraggable<ModInfo>(
-      data: mod,
-      delay: AppConstants.dragDelay,
-      hapticFeedbackOnStart: true,
-      feedback: _buildDragFeedback(mod),
-      childWhenDragging: Opacity(
-        opacity: AppConstants.dragFeedbackOpacity,
-        child: ModCardWidget(
-          mod: mod,
-          isDarkMode: isDarkMode,
-          modCharacterTags: modCharacterTags,
-          getCharacterName: _getCharacterName,
-          onFavoriteToggle: () {},
-          coverRatio: coverRatio,
-        ),
-      ),
-      child: Tooltip(
-        message: loc.t('mods.tooltips.card'),
-        child: GestureDetector(
-          onTap: () => toggleMod(mod),
-          onSecondaryTapDown: (details) {
-            _showContextMenu(context, mod, details.globalPosition);
-          },
-          child: ModCardWidget(
-            mod: mod,
-            isDarkMode: isDarkMode,
-            modCharacterTags: modCharacterTags,
-            getCharacterName: _getCharacterName,
-            onFavoriteToggle: () => _toggleFavorite(mod),
-            coverRatio: coverRatio,
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// The small card that follows the pointer while a mod is dragged.
-  Widget _buildDragFeedback(ModInfo mod) {
-    final imagePath = mod.imagePath;
-
-    return Material(
-      elevation: AppConstants.dragFeedbackElevation,
-      borderRadius: BorderRadius.circular(AppConstants.modCardBorderRadius),
-      child: Container(
-        width: 200, // Fixed width for feedback
-        height: 200 * 9 / 16 + ModCardWidget.footerHeight,
-        decoration: _dragFeedbackDecoration(),
-        child: Column(
-          children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(12),
-                ),
-                child: imagePath != null && File(imagePath).existsSync()
-                    ? SizedBox(
-                        width: double.infinity,
-                        child: ModCoverImage.file(File(imagePath)),
-                      )
-                    : Container(
-                        color: Colors.grey.withValues(alpha: 0.1),
-                        child: Icon(
-                          Icons.image_not_supported,
-                          size: 32,
-                          color: Colors.grey[600],
-                        ),
-                      ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Text(
-                mod.name,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  BoxDecoration _dragFeedbackDecoration() {
-    return BoxDecoration(
-      color: Theme.of(context).cardColor,
-      borderRadius: BorderRadius.circular(AppConstants.modCardBorderRadius),
-      border: Border.all(
-        color: const Color(AppConstants.activeModBorderColor),
-        width: AppConstants.modCardBorderWidthActive,
-      ),
-      boxShadow: [
-        BoxShadow(
-          color: const Color(AppConstants.activeModBorderColor)
-              .withValues(alpha: 0.3),
-          blurRadius: AppConstants.modCardBlurRadiusActive,
-          spreadRadius: AppConstants.modCardSpreadRadiusActive,
-        ),
-      ],
+    return ModTile(
+      key: ValueKey(mod.id),
+      mod: mod,
+      group: groupId == null ? null : _getCharacterName(groupId),
+      marketplaceId: marketplaceId,
+      onToggle: () => unawaited(toggleMod(mod)),
+      onFavorite: () => unawaited(_toggleFavorite(mod)),
+      onMenu: (position) => unawaited(_runContextMenu(mod, position)),
     );
   }
 
@@ -3322,7 +2446,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       final folderPaths = staged.folders;
 
       if (folderPaths.isEmpty) {
-        _showWarningSnack(loc.t('mods.snackbar.import_no_folders'));
+        _showSnack(loc.t('mods.snackbar.import_no_folders'), isError: true);
         return;
       }
 
@@ -3350,7 +2474,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           );
         }
         await _removeExtractTemps(staged.temps);
-        _showImportDuplicatesSnack();
+        _showSnack(loc.t('mods.snackbar.import_duplicates'), isError: true);
         return;
       }
 
@@ -3372,7 +2496,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       if (mounted && dialogShown) {
         Navigator.of(context).pop();
       }
-      if (mounted) _showImportFailedSnack(e);
+      _showSnack('Import failed: $e', isError: true);
     }
   }
 
@@ -3437,16 +2561,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     AppLog.error(
       'ModsScreen: extract failed for ${archiveFile.name}: ${result.error}',
     );
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Extract failed for ${archiveFile.name}: ${result.error}',
-          ),
-          backgroundColor: Colors.orange,
-        ),
-      );
-    }
+    _showSnack(
+      'Extract failed for ${archiveFile.name}: ${result.error}',
+      isError: true,
+    );
     return null;
   }
 
@@ -3495,46 +2613,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     setState(() {
       modCharacterTags.addAll(autoTags);
     });
-  }
-
-  void _showWarningSnack(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.orange),
-    );
-  }
-
-  void _showImportDuplicatesSnack() {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.info_outline, color: Colors.white, size: 20),
-            const SizedBox(width: 8),
-            Expanded(child: Text(loc.t('mods.snackbar.import_duplicates'))),
-          ],
-        ),
-        backgroundColor: Colors.orange,
-        duration: const Duration(seconds: 3),
-      ),
-    );
-  }
-
-  void _showImportFailedSnack(Object e) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.error_outline, color: Colors.white, size: 20),
-            const SizedBox(width: 8),
-            Expanded(child: Text('Import failed: $e')),
-          ],
-        ),
-        backgroundColor: Colors.red,
-        duration: const Duration(seconds: 4),
-      ),
-    );
   }
 
   Future<void> _showImportProgress(int count) {
@@ -3783,7 +2861,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     try {
       final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
       if (text == null || text.isEmpty) {
-        _showWarningSnack(loc.t('clipboard.empty'));
+        _showSnack(loc.t('clipboard.empty'), isError: true);
         return;
       }
 
@@ -3795,31 +2873,23 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           .toList();
 
       if (paths.isEmpty) {
-        _showWarningSnack(loc.t('clipboard.no_paths'));
+        _showSnack(loc.t('clipboard.no_paths'), isError: true);
         return;
       }
 
       final validFolders = await _existingFolders(paths);
       if (validFolders.isEmpty) {
-        _showWarningSnack(loc.t('clipboard.no_valid'));
+        _showSnack(loc.t('clipboard.no_valid'), isError: true);
         return;
       }
 
       await _importModsFromFolders(validFolders);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              loc.t(
-                'mods.snackbar.paste_error',
-                params: {'message': e.toString()},
-              ),
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      if (!mounted) return;
+      _showSnack(
+        loc.t('mods.snackbar.paste_error', params: {'message': e.toString()}),
+        isError: true,
+      );
     }
   }
 

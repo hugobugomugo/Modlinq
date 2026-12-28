@@ -45,6 +45,7 @@ ButtonStyle hudButtonStyle(
   required Color ink,
   Color? hoverInk,
   required Color edge,
+  Color? hoverEdge,
   Color? focusEdge,
   EdgeInsets padding = const EdgeInsets.symmetric(horizontal: 12),
   Size minimumSize = const Size(0, hudControlHeight),
@@ -67,10 +68,11 @@ ButtonStyle hudButtonStyle(
     }),
     side: WidgetStateProperty.resolveWith((states) {
       if (states.contains(WidgetState.disabled)) return side(colors.faint);
+      if (states.contains(WidgetState.focused)) {
+        return side(focusEdge ?? colors.accent);
+      }
       return side(
-        states.contains(WidgetState.focused)
-            ? focusEdge ?? colors.accent
-            : edge,
+        states.contains(WidgetState.hovered) ? hoverEdge ?? edge : edge,
       );
     }),
     shape: const WidgetStatePropertyAll(PixelBorder()),

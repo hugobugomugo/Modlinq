@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -19,6 +21,7 @@ class ModCoverImage extends StatelessWidget {
     super.key,
     required this.image,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.errorBuilder,
   });
 
@@ -27,6 +30,7 @@ class ModCoverImage extends StatelessWidget {
     File file, {
     super.key,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.errorBuilder,
   }) : image = FileImage(file);
 
@@ -35,35 +39,76 @@ class ModCoverImage extends StatelessWidget {
     String url, {
     super.key,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.errorBuilder,
   }) : image = NetworkImage(url);
 
   final ImageProvider image;
   final BoxFit fit;
+
+  /// Which part of a picture that does not fit stays in view.
+  final Alignment alignment;
   final ImageErrorWidgetBuilder? errorBuilder;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        final box = constraints.biggest;
         final ratio = MediaQuery.devicePixelRatioOf(context);
 
-        // Width drives the decode: covers and cards are both landscape, so the
-        // height that falls out of it is at least the card's. An unbounded
-        // width means no target to decode to, and the full image is used.
-        final target = constraints.maxWidth.isFinite && constraints.maxWidth > 0
-            ? (constraints.maxWidth * ratio).round()
-            : null;
-
+        // An unbounded side means no target to decode to, and the full image
+        // is used.
         return Image(
-          image: target == null
-              ? image
-              : ResizeImage(image, width: target, allowUpscaling: false),
+          image: box.isFinite && !box.isEmpty
+              ? CoverSizedImage(
+                  image,
+                  width: max(1, (box.width * ratio).round()),
+                  height: max(1, (box.height * ratio).round()),
+                )
+              : image,
           fit: fit,
+          alignment: alignment,
           filterQuality: FilterQuality.medium,
           errorBuilder: errorBuilder,
         );
       },
+    );
+  }
+}
+
+/// Decodes a picture just large enough to fill a box of [width] x [height]
+/// with nothing left over, whatever its proportions, and never larger than it
+/// is on disk.
+class CoverSizedImage extends ResizeImage {
+  const CoverSizedImage(
+    super.imageProvider, {
+    required int super.width,
+    required int super.height,
+  });
+
+  @override
+  ImageStreamCompleter loadImage(
+    ResizeImageKey key,
+    ImageDecoderCallback decode,
+  ) => super.loadImage(
+    key,
+    (buffer, {getTargetSize}) =>
+        decode(buffer, getTargetSize: sizeFor),
+  );
+
+  /// Size to decode a picture of [sourceWidth] x [sourceHeight] at.
+  ui.TargetImageSize sizeFor(int sourceWidth, int sourceHeight) {
+    if (sourceWidth <= 0 || sourceHeight <= 0) {
+      throw StateError('picture of $sourceWidth x $sourceHeight');
+    }
+    final scale = max(width! / sourceWidth, height! / sourceHeight);
+    if (scale >= 1) {
+      return ui.TargetImageSize(width: sourceWidth, height: sourceHeight);
+    }
+    return ui.TargetImageSize(
+      width: (sourceWidth * scale).round(),
+      height: (sourceHeight * scale).round(),
     );
   }
 }

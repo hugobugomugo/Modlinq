@@ -57,7 +57,7 @@
   },
   "mods": {
     "favorites": "Favorites",
-    "all": "ALL",
+    "all": "All",
     "loading": {
       "title": "Loading mods..."
     },
@@ -90,21 +90,35 @@
       "auto_f10_off": "Auto F10 disabled",
       "reload": "Reload mods (F10)",
       "refresh": "Refresh mod list",
-      "card": "Hold to drag\nClick to toggle"
+      "disable_all": "Disable all mods temporarily",
+      "enable_all": "Re-enable all mods",
+      "card": "Click to switch on or off, hold to drag"
     },
     "actions": {
-      "refresh": "Refresh"
+      "refresh": "Refresh",
+      "disable_all": "Disable all",
+      "enable_all": "Re-enable all",
+      "auto_f10_on": "Auto F10 on",
+      "auto_f10_off": "Auto F10 off",
+      "reload_f10": "Reload F10"
     },
     "headers": {
-      "characters": "Characters",
-      "active_mods": "Active mods"
+      "on": "{active}/{total} on"
+    },
+    "tile": {
+      "on": "On",
+      "off": "Off",
+      "local": "Local",
+      "keybinds": "Keybinds: {count}, right click to see them",
+      "notes": "Keys and notes, right click to read them"
     },
     "characters": {
       "empty": "No characters found",
-      "search": "Search…"
+      "search": "Search characters",
+      "keybinds": "Keybinds: {count}"
     },
     "empty": {
-      "title": "Import mods",
+      "title": "No mods yet",
       "cta": "Add mods",
       "drag": "Drop folders here\nor click",
       "prompt": "Drop here",
@@ -126,7 +140,6 @@
       "great": "Great!",
       "favorites": "Favorites",
       "move_to_character": "Assign to {character}",
-      "saving_tag": "Saving tag...",
       "mod_assigned": "Mod \"{mod}\" assigned to {character}",
       "unsupported_title": "Unsupported file type",
       "unsupported_body": "These files are not mod archives and were skipped:",
@@ -162,6 +175,7 @@
     },
     "profiles": {
       "tooltip": "Mod profiles. Mods you switch on are saved in the profile.",
+      "current": "Profile: {name}",
       "create": "New profile",
       "create_hint": "Starts with every mod off. \"{name}\" keeps the current selection.",
       "create_button": "Create",
@@ -345,6 +359,7 @@
   },
   "nte": {
     "setup": {
+      "detecting": "Looking for {game}",
       "not_found": "No {game} install was found automatically. Select your game folder manually.",
       "invalid_folder": "That folder is not a valid {game} install",
       "change_folder": "Change folder",

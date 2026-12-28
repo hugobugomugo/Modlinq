@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../services/mod_profiles.dart';
+import '../../theme/hud_colors.dart';
+import '../../theme/hud_widgets.dart';
 
 enum ProfileAction { select, create, delete }
 
@@ -18,74 +22,69 @@ class ProfileMenuButton extends StatelessWidget {
     required this.onChoice,
   });
 
+  /// A longer name is cut off, so the other actions keep their place.
+  static const double _widestName = 180;
+
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
-    final colors = Theme.of(context).colorScheme;
+    final colors = HudColors.of(context);
     final name = profiles.current;
-    return PopupMenuButton<ProfileChoice>(
-      tooltip: profiles.switching
+    return Tooltip(
+      message: profiles.switching
           ? loc.t('mods.profiles.unfinished', params: {'name': name})
           : loc.t('mods.profiles.tooltip'),
-      position: PopupMenuPosition.under,
-      onSelected: onChoice,
-      itemBuilder: _items,
-      child: Container(
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: colors.onSurface.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(8),
-        ),
+      child: OutlinedButton(
+        onPressed: () => unawaited(_open(context)),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (profiles.switching)
-              Icon(Icons.warning_amber, size: 18, color: colors.error)
-            else
-              const Icon(Icons.bookmarks_outlined, size: 18),
-            const SizedBox(width: 8),
-            Flexible(child: Text(name, overflow: TextOverflow.ellipsis)),
-            const Icon(Icons.arrow_drop_down, size: 20),
+            if (profiles.switching) ...[
+              Icon(Icons.warning_sharp, size: 14, color: colors.warning),
+              const SizedBox(width: 6),
+            ],
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _widestName),
+              child: Text(
+                loc.t('mods.profiles.current', params: {'name': name}),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.arrow_drop_down_sharp, size: 16),
           ],
         ),
       ),
     );
   }
 
-  List<PopupMenuEntry<ProfileChoice>> _items(BuildContext context) {
+  Future<void> _open(BuildContext context) async {
     final loc = context.loc;
     final current = profiles.current;
-    return [
-      for (final name in profiles.names)
-        CheckedPopupMenuItem(
-          value: (action: ProfileAction.select, name: name),
-          checked: name == current,
-          child: Text(name, overflow: TextOverflow.ellipsis),
-        ),
-      const PopupMenuDivider(),
-      PopupMenuItem(
-        value: (action: ProfileAction.create, name: current),
-        child: ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.add),
-          title: Text(loc.t('mods.profiles.create')),
-        ),
-      ),
-      PopupMenuItem(
-        enabled: profiles.names.length > 1,
-        value: (action: ProfileAction.delete, name: current),
-        child: ListTile(
-          enabled: profiles.names.length > 1,
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.delete_outline),
-          title: Text(
-            loc.t('mods.profiles.delete', params: {'name': current}),
-            overflow: TextOverflow.ellipsis,
+    final choice = await showHudMenu<ProfileChoice>(
+      context,
+      items: [
+        for (final name in profiles.names)
+          hudMenuItem(
+            (action: ProfileAction.select, name: name),
+            name,
+            checked: name == current,
           ),
+        const PopupMenuDivider(height: 10),
+        hudMenuItem(
+          (action: ProfileAction.create, name: current),
+          loc.t('mods.profiles.create'),
         ),
-      ),
-    ];
+        hudMenuItem(
+          (action: ProfileAction.delete, name: current),
+          loc.t('mods.profiles.delete', params: {'name': current}),
+          enabled: profiles.names.length > 1,
+          danger: profiles.names.length > 1,
+        ),
+      ],
+    );
+    if (choice != null) onChoice(choice);
   }
 }
 

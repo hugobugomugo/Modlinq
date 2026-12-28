@@ -163,6 +163,42 @@ class HudChip extends StatelessWidget {
   }
 }
 
+/// A button that stays lit while something is on.
+class HudToggleButton extends StatelessWidget {
+  final String label;
+  final bool on;
+  final VoidCallback? onPressed;
+
+  const HudToggleButton({
+    super.key,
+    required this.label,
+    required this.on,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = HudColors.of(context);
+    return MergeSemantics(
+      child: Semantics(
+        toggled: on,
+        child: OutlinedButton(
+          style: hudButtonStyle(
+            colors,
+            fill: on ? colors.raised : colors.control,
+            hoverFill: colors.faint,
+            ink: on ? colors.strong : colors.text,
+            edge: on ? colors.accent : colors.line,
+            focusEdge: on ? colors.strong : colors.accent,
+          ),
+          onPressed: onPressed,
+          child: Text(label),
+        ),
+      ),
+    );
+  }
+}
+
 /// One line of a navigation column: a game, or a page.
 class HudNavEntry extends StatelessWidget {
   final String label;
@@ -270,6 +306,57 @@ class HudLoading extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Says in the middle of a page why there is nothing on it and what to do
+/// about it.
+class HudNotice extends StatelessWidget {
+  final String title;
+  final String? text;
+  final List<Widget> actions;
+
+  const HudNotice({
+    super.key,
+    required this.title,
+    this.text,
+    this.actions = const [],
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = HudColors.of(context).muted;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(title, textAlign: TextAlign.center, style: HudText.title),
+              if (text != null) ...[
+                const SizedBox(height: 4),
+                SelectableText(
+                  text!,
+                  textAlign: TextAlign.center,
+                  style: HudText.small.copyWith(color: muted),
+                ),
+              ],
+              if (actions.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: actions,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 enum HudTone { plain, accent, warning }
@@ -562,9 +649,12 @@ class _HudSearchFieldState extends State<HudSearchField> {
             suffixIcon: value.text.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.only(right: 12),
-                    child: Text(
-                      'Ctrl F',
-                      style: HudText.mono.copyWith(color: colors.muted),
+                    child: Center(
+                      widthFactor: 1,
+                      child: Text(
+                        'Ctrl F',
+                        style: HudText.mono.copyWith(color: colors.muted),
+                      ),
                     ),
                   )
                 : Padding(
@@ -582,22 +672,125 @@ class _HudSearchFieldState extends State<HudSearchField> {
   }
 }
 
-/// One line of a menu, as high as a button.
-PopupMenuItem<T> hudMenuItem<T>(T value, String text, {bool enabled = true}) =>
-    PopupMenuItem<T>(
-      value: value,
-      enabled: enabled,
-      height: hudControlHeight,
-      child: Text(text),
-    );
+/// Opens a menu at [at], or right under the widget of [context].
+Future<T?> showHudMenu<T>(
+  BuildContext context, {
+  required List<PopupMenuEntry<T>> items,
+  Offset? at,
+}) async {
+  final window = Navigator.of(context).overlay?.context.findRenderObject();
+  final owner = context.findRenderObject();
+  if (window is! RenderBox || owner is! RenderBox) return null;
 
-/// A short message at the bottom of the window.
-SnackBar hudSnackBar(BuildContext context, String text, {bool failed = false}) {
+  final under = Offset(0, owner.size.height + 4);
+  final anchor = at == null
+      ? owner.localToGlobal(under, ancestor: window) & Size(owner.size.width, 0)
+      : window.globalToLocal(at) & Size.zero;
+  return showMenu<T>(
+    context: context,
+    popUpAnimationStyle: AnimationStyle.noAnimation,
+    position: RelativeRect.fromRect(anchor, Offset.zero & window.size),
+    items: items,
+  );
+}
+
+/// One line of a menu, as high as a button. [checked] leaves room for a tick
+/// in front, [note] adds a smaller second line.
+PopupMenuItem<T> hudMenuItem<T>(
+  T value,
+  String text, {
+  bool enabled = true,
+  bool danger = false,
+  bool? checked,
+  String? note,
+}) => PopupMenuItem<T>(
+  value: value,
+  enabled: enabled,
+  height: hudControlHeight,
+  child: _MenuLine(text, danger: danger, checked: checked, note: note),
+);
+
+class _MenuLine extends StatelessWidget {
+  final String text;
+  final bool danger;
+  final bool? checked;
+  final String? note;
+
+  const _MenuLine(this.text, {required this.danger, this.checked, this.note});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = HudColors.of(context);
+    final label = Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: danger ? TextStyle(color: colors.danger) : null,
+    );
+    final body = note == null
+        ? label
+        : Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                label,
+                Text(note!, style: HudText.note.copyWith(color: colors.muted)),
+              ],
+            ),
+          );
+    if (checked == null) return body;
+    return Semantics(
+      checked: checked,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 20,
+            child: checked!
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: Icon(
+                      Icons.check_sharp,
+                      size: 14,
+                      color: colors.accent,
+                    ),
+                  )
+                : null,
+          ),
+          Flexible(child: body),
+        ],
+      ),
+    );
+  }
+}
+
+/// A short message at the bottom of the window, no wider than its text.
+SnackBar hudSnackBar(
+  BuildContext context,
+  String text, {
+  bool failed = false,
+  Duration duration = const Duration(seconds: 4),
+}) {
   final colors = HudColors.of(context);
-  if (!failed) return SnackBar(content: Text(text));
   return SnackBar(
-    content: Text(text, style: TextStyle(color: colors.danger)),
-    backgroundColor: colors.dangerSurface,
-    shape: PixelBorder.of(colors.dangerEdge),
+    duration: duration,
+    padding: EdgeInsets.zero,
+    backgroundColor: Colors.transparent,
+    shape: const PixelBorder(),
+    content: Center(
+      heightFactor: 1,
+      child: HudBox(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        fill: failed ? colors.dangerSurface : colors.raised,
+        edge: failed ? colors.dangerEdge : colors.accentEdge,
+        child: Text(
+          text,
+          style: HudText.small.copyWith(
+            color: failed ? colors.danger : colors.text,
+          ),
+        ),
+      ),
+    ),
   );
 }

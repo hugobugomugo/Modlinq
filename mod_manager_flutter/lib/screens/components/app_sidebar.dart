@@ -287,10 +287,9 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
   Future<void> _showGameMenu(GameModule module, Offset position) async {
     final isFavorite = _favorites.contains(module.key);
 
-    final action = await showMenu<_GameAction>(
-      context: context,
-      popUpAnimationStyle: AnimationStyle.noAnimation,
-      position: RelativeRect.fromLTRB(position.dx, position.dy, position.dx, position.dy),
+    final action = await showHudMenu<_GameAction>(
+      context,
+      at: position,
       items: [
         hudMenuItem(_GameAction.pasteIcon, 'Icon from clipboard'),
         hudMenuItem(_GameAction.pickIcon, 'Icon from file…'),
@@ -303,7 +302,12 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
           isFavorite ? 'Remove from favorites' : 'Add to favorites',
         ),
         hudMenuItem(_GameAction.category, 'Change category…'),
-        hudMenuItem(_GameAction.remove, 'Remove…', enabled: !_downloading(module)),
+        hudMenuItem(
+          _GameAction.remove,
+          'Remove…',
+          enabled: !_downloading(module),
+          danger: !_downloading(module),
+        ),
       ],
     );
 

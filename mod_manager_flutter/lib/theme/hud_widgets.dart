@@ -361,6 +361,100 @@ class HudNotice extends StatelessWidget {
 
 enum HudTone { plain, accent, warning }
 
+/// A tile that can be pressed, with the accent as its outline while [on].
+class HudTile extends StatelessWidget {
+  final bool on;
+  final VoidCallback onPressed;
+  final Widget child;
+
+  const HudTile({
+    super.key,
+    this.on = false,
+    required this.onPressed,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = HudColors.of(context);
+    return OutlinedButton(
+      style: hudButtonStyle(
+        colors,
+        fill: colors.surface,
+        hoverFill: colors.raised,
+        ink: on ? colors.strong : colors.text,
+        edge: on ? colors.accent : colors.line,
+        hoverEdge: on ? colors.accent : colors.muted,
+        focusEdge: on ? colors.accent : colors.line,
+        padding: const EdgeInsets.all(PixelBorder.width),
+      ).copyWith(foregroundBuilder: _withFocusRing),
+      onPressed: onPressed,
+      child: child,
+    );
+  }
+
+  /// The outline already says on or off, so the focus gets one of its own
+  /// around the tile.
+  static Widget _withFocusRing(
+    BuildContext context,
+    Set<WidgetState> states,
+    Widget? child,
+  ) {
+    const outside = -PixelBorder.width * 3;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(child: child ?? const SizedBox.shrink()),
+        if (states.contains(WidgetState.focused))
+          Positioned.fill(
+            left: outside,
+            top: outside,
+            right: outside,
+            bottom: outside,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: PixelBorder.of(HudColors.of(context).accent),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Picks one of a list too long for buttons.
+class HudDropdown<T> extends StatelessWidget {
+  final T value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?> onChanged;
+
+  const HudDropdown({
+    super.key,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) throw ArgumentError.value(items, 'items');
+    final colors = HudColors.of(context);
+    return DropdownButtonFormField<T>(
+      initialValue: value,
+      isExpanded: true,
+      elevation: 0,
+      borderRadius: BorderRadius.zero,
+      dropdownColor: colors.raised,
+      icon: const Icon(Icons.expand_more_sharp, size: 16),
+      style: HudText.body.copyWith(color: colors.text),
+      items: items,
+      onChanged: onChanged,
+    );
+  }
+}
+
 /// Short state in a filled plate, readable on top of a picture.
 class HudBadge extends StatelessWidget {
   final String text;
@@ -507,7 +601,9 @@ class HudTickRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (label.isEmpty) throw ArgumentError.value(label, 'label', 'must not be empty');
+    if (label.isEmpty) {
+      throw ArgumentError.value(label, 'label', 'must not be empty');
+    }
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
@@ -608,13 +704,18 @@ class HudField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (label.isEmpty) throw ArgumentError.value(label, 'label', 'must not be empty');
+    if (label.isEmpty) {
+      throw ArgumentError.value(label, 'label', 'must not be empty');
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         ExcludeSemantics(
-          child: Text(label, style: HudText.small.copyWith(color: HudColors.of(context).muted)),
+          child: Text(
+            label,
+            style: HudText.small.copyWith(color: HudColors.of(context).muted),
+          ),
         ),
         const SizedBox(height: 4),
         Semantics(
@@ -623,7 +724,11 @@ class HudField extends StatelessWidget {
             controller: controller,
             autofocus: autofocus,
             maxLength: maxLength,
-            decoration: InputDecoration(hintText: hint, errorText: errorText, counterText: ''),
+            decoration: InputDecoration(
+              hintText: hint,
+              errorText: errorText,
+              counterText: '',
+            ),
             onSubmitted: onSubmitted,
           ),
         ),

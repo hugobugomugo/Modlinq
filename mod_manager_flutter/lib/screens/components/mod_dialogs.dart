@@ -413,13 +413,8 @@ class _EditTagDialogState extends State<EditTagDialog> {
               style: HudText.small.copyWith(color: colors.muted),
             ),
             const SizedBox(height: 4),
-            DropdownButtonFormField<String>(
-              initialValue: options.contains(_picked) ? _picked : options.first,
-              elevation: 0,
-              borderRadius: BorderRadius.zero,
-              dropdownColor: colors.raised,
-              icon: const Icon(Icons.expand_more_sharp, size: 16),
-              style: HudText.body.copyWith(color: colors.text),
+            HudDropdown<String>(
+              value: options.contains(_picked) ? _picked : options.first,
               items: [for (final id in options) _option(loc, id)],
               onChanged: (id) => _picked = id ?? _picked,
             ),

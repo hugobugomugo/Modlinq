@@ -110,56 +110,10 @@ class ModTile extends StatelessWidget {
     ),
   );
 
-  Widget _button(HudColors colors, Widget face) {
-    final on = mod.isActive;
-    return Semantics(
-      toggled: on,
-      child: OutlinedButton(
-        style: hudButtonStyle(
-          colors,
-          fill: colors.surface,
-          hoverFill: colors.raised,
-          ink: on ? colors.strong : colors.text,
-          edge: on ? colors.accent : colors.line,
-          hoverEdge: on ? colors.accent : colors.muted,
-          focusEdge: on ? colors.accent : colors.line,
-          padding: const EdgeInsets.all(PixelBorder.width),
-        ).copyWith(foregroundBuilder: _withFocusRing),
-        onPressed: onToggle,
-        child: face,
-      ),
-    );
-  }
-
-  /// The outline already says on or off, so the focus gets one of its own
-  /// around the tile.
-  static Widget _withFocusRing(
-    BuildContext context,
-    Set<WidgetState> states,
-    Widget? child,
-  ) {
-    const outside = -PixelBorder.width * 3;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Positioned.fill(child: child ?? const SizedBox.shrink()),
-        if (states.contains(WidgetState.focused))
-          Positioned.fill(
-            left: outside,
-            top: outside,
-            right: outside,
-            bottom: outside,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  shape: PixelBorder.of(HudColors.of(context).accent),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
+  Widget _button(HudColors colors, Widget face) => Semantics(
+    toggled: mod.isActive,
+    child: HudTile(on: mod.isActive, onPressed: onToggle, child: face),
+  );
 }
 
 /// What a tile shows inside its outline.

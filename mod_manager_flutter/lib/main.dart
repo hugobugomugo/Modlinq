@@ -11,7 +11,9 @@ import 'games/game_registry.dart';
 import 'packs/pack_store.dart';
 import 'packs/packs_provider.dart';
 import 'screens/mods_screen.dart';
+import 'screens/settings/games_page.dart';
 import 'screens/settings/settings_screen.dart';
+import 'screens/settings/settings_widgets.dart';
 import 'screens/welcome_screen.dart';
 import 'screens/marketplace_screen.dart';
 import 'utils/state_providers.dart';
@@ -19,7 +21,6 @@ import 'services/api_service.dart';
 import 'core/app_version.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/components/app_sidebar.dart';
-import 'screens/components/games_panel.dart';
 import 'screens/components/resume_queue_dialog.dart';
 import 'screens/components/title_bar.dart';
 import 'screens/components/update_dialog.dart';
@@ -308,14 +309,10 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
     // they offer the games instead. Settings stays reachable.
     final noGames = ref.watch(packsProvider.select((packs) => packs.noGames));
     if (noGames && currentTab != 2) {
-      return Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(32),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: GamesPanel(),
-          ),
-        ),
+      return const SettingsPageFrame(
+        title: 'Games',
+        lead: GamesSettingsPage.lead,
+        child: GamesSettingsPage(),
       );
     }
 

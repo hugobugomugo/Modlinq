@@ -28,6 +28,8 @@ class EndfieldSettingsPage extends StatelessWidget {
         const SizedBox(height: 8),
         const SymlinkInfo(key: ValueKey('setting-symlink_info')),
         const SizedBox(height: 20),
+        const SettingsSectionTitle('Mod settings'),
+        const SizedBox(height: 8),
         const GamePersistModSettingsRow(
           key: ValueKey('setting-persist_mod_settings_endfield'),
           game: _game,

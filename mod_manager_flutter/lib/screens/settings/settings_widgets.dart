@@ -19,6 +19,55 @@ void _checkCopy(String text, String name) {
   if (text.length > _maxCopy) throw ArgumentError.value(text.length, name, 'too long');
 }
 
+/// One page of settings: heading and content, scrolling as a whole.
+class SettingsPageFrame extends StatelessWidget {
+  /// Wider than this, a control ends up too far from its label.
+  static const double _maxWidth = 760;
+
+  final String title;
+
+  /// Text that belongs to the heading and stands right under it.
+  final String? lead;
+  final Widget child;
+
+  const SettingsPageFrame({super.key, required this.title, this.lead, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    _checkCopy(title, 'title');
+    final lead = this.lead;
+    if (lead != null) _checkCopy(lead, 'lead');
+    return SingleChildScrollView(
+      primary: false,
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _maxWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: HudText.heading.copyWith(color: HudColors.of(context).strong),
+                ),
+              ),
+              if (lead != null) ...[
+                const SizedBox(height: 4),
+                Align(alignment: Alignment.topLeft, child: SettingNote(lead)),
+              ],
+              const SizedBox(height: 14),
+              child,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Heading above a group of settings.
 class SettingsSectionTitle extends StatelessWidget {
   final String title;
@@ -87,9 +136,12 @@ class FeatureCard extends StatelessWidget {
   Widget build(BuildContext context) {
     if (children.isEmpty) throw ArgumentError.value(children, 'children', 'must not be empty');
     if (children.length > 64) throw ArgumentError.value(children.length, 'children', 'too many');
-    return HudBox(
-      padding: const EdgeInsets.all(12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+    return SizedBox(
+      width: double.infinity,
+      child: HudBox(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+      ),
     );
   }
 }

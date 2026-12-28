@@ -492,6 +492,40 @@ class HudTickBox extends StatelessWidget {
   }
 }
 
+/// A tick box with its text beside it; a click on either changes it.
+class HudTickRow extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final String label;
+
+  const HudTickRow({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (label.isEmpty) throw ArgumentError.value(label, 'label', 'must not be empty');
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: () => onChanged(!value),
+        child: Row(
+          children: [
+            HudTickBox(value: value, onChanged: onChanged, label: label),
+            const SizedBox(width: 10),
+            Expanded(child: ExcludeSemantics(child: Text(label))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// On or off. The state is also written out, so it does not hang on colour.
 class HudSwitch extends StatelessWidget {
   final bool value;
@@ -547,6 +581,53 @@ class HudSwitch extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A text field with its label above it.
+class HudField extends StatelessWidget {
+  final String label;
+  final TextEditingController controller;
+  final String? hint;
+  final String? errorText;
+  final int? maxLength;
+  final bool autofocus;
+  final ValueChanged<String>? onSubmitted;
+
+  const HudField({
+    super.key,
+    required this.label,
+    required this.controller,
+    this.hint,
+    this.errorText,
+    this.maxLength,
+    this.autofocus = false,
+    this.onSubmitted,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (label.isEmpty) throw ArgumentError.value(label, 'label', 'must not be empty');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ExcludeSemantics(
+          child: Text(label, style: HudText.small.copyWith(color: HudColors.of(context).muted)),
+        ),
+        const SizedBox(height: 4),
+        Semantics(
+          label: label,
+          child: TextField(
+            controller: controller,
+            autofocus: autofocus,
+            maxLength: maxLength,
+            decoration: InputDecoration(hintText: hint, errorText: errorText, counterText: ''),
+            onSubmitted: onSubmitted,
+          ),
+        ),
+      ],
     );
   }
 }

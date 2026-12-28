@@ -67,7 +67,7 @@ class _HiddenModsListState extends ConsumerState<HiddenModsList> {
 
     if (hidden.isEmpty) {
       return SettingNote(
-        'Nothing is hidden for ${widget.game.displayName}. Right-click a mod tile '
+        'Nothing is hidden for ${widget.game.displayName}. Right-click a mod card '
         'and pick Hide to take it out of the grid without deleting it.',
       );
     }

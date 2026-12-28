@@ -39,7 +39,7 @@ class PathPickerField extends StatelessWidget {
                 controller: controller,
                 decoration: InputDecoration(
                   hintText: hint,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 ),
                 style: HudText.mono.copyWith(color: colors.text),
               ),

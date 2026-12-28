@@ -28,6 +28,8 @@ class WuwaSettingsPage extends StatelessWidget {
         const SizedBox(height: 8),
         const SymlinkInfo(key: ValueKey('setting-symlink_info')),
         const SizedBox(height: 20),
+        const SettingsSectionTitle('Mod settings'),
+        const SizedBox(height: 8),
         const GamePersistModSettingsRow(key: ValueKey('setting-persist_mod_settings_ww'), game: _game),
         const SizedBox(height: 20),
         SettingsSectionTitle(loc.t('settings.sections.auto_tag')),

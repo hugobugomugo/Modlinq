@@ -4,14 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../games/game_registry.dart';
 import '../../l10n/app_localizations.dart';
 import '../../packs/packs_provider.dart';
-import '../../theme/hud_colors.dart';
-import '../../theme/hud_text.dart';
 import '../../theme/hud_widgets.dart';
 import '../../utils/state_providers.dart';
 import 'games_page.dart';
 import 'general_page.dart';
 import 'maintenance_page.dart';
 import 'settings_pages.dart';
+import 'settings_widgets.dart';
 
 /// One settings screen: a left column of pages and the open page beside it.
 ///
@@ -26,9 +25,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  /// Wider than this, a control ends up too far from its label.
-  static const double _pageWidth = 760;
-
   String? _wanted;
 
   @override
@@ -133,27 +129,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       key: ValueKey('settings-page-$id'),
       child: ExcludeFocus(
         excluding: !visible,
-        child: SingleChildScrollView(
-          primary: false,
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: _pageWidth),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    title,
-                    style: HudText.heading.copyWith(color: HudColors.of(context).strong),
-                  ),
-                  // The games page opens with a lead that belongs to the heading.
-                  SizedBox(height: id == gamesPage ? 4 : 14),
-                  _pageOf(id),
-                ],
-              ),
-            ),
-          ),
+        child: SettingsPageFrame(
+          title: title,
+          lead: id == gamesPage ? GamesSettingsPage.lead : null,
+          child: _pageOf(id),
         ),
       ),
     );

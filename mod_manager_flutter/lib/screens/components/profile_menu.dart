@@ -122,28 +122,24 @@ class _NewProfileDialogState extends State<NewProfileDialog> {
     final loc = context.loc;
     return AlertDialog(
       title: Text(loc.t('mods.profiles.create')),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            loc.t(
-              'mods.profiles.create_hint',
-              params: {'name': widget.profiles.current},
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _name,
-            autofocus: true,
-            maxLength: ModProfiles.maxNameLength,
-            decoration: InputDecoration(
-              labelText: loc.t('mods.profiles.name'),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(loc.t('mods.profiles.create_hint', params: {'name': widget.profiles.current})),
+            const SizedBox(height: 12),
+            HudField(
+              label: loc.t('mods.profiles.name'),
+              controller: _name,
+              autofocus: true,
+              maxLength: ModProfiles.maxNameLength,
               errorText: _problem,
+              onSubmitted: (_) => _submit(),
             ),
-            onSubmitted: (_) => _submit(),
-          ),
-        ],
+          ],
+        ),
       ),
       actions: [
         TextButton(

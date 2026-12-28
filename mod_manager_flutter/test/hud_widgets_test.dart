@@ -31,6 +31,40 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('a tick row changes on its text and on its box', (tester) async {
+    final changes = <bool>[];
+    await show(
+      tester,
+      HudTickRow(value: false, label: 'Keep my mods', onChanged: changes.add),
+    );
+
+    await tester.tap(find.text('Keep my mods'));
+    await tester.tap(find.byType(HudTickBox));
+    expect(changes, [true, true]);
+  });
+
+  testWidgets('a field shows its label above and its error below', (tester) async {
+    final controller = TextEditingController(text: 'old');
+    addTearDown(controller.dispose);
+    final sent = <String>[];
+    await show(
+      tester,
+      HudField(
+        label: 'Name',
+        controller: controller,
+        errorText: 'Taken',
+        onSubmitted: sent.add,
+      ),
+    );
+
+    final field = tester.getRect(find.byType(TextField));
+    expect(tester.getRect(find.text('Name')).bottom, lessThanOrEqualTo(field.top));
+    expect(tester.getRect(find.text('Taken')).top, greaterThan(field.top));
+    await tester.enterText(find.byType(TextField), 'new');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    expect(sent, ['new']);
+  });
+
   test('the outline leaves its corner squares out', () {
     final path = PixelBorder.of(
       Colors.white,

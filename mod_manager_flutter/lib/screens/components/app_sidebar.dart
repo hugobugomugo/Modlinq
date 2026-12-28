@@ -421,7 +421,7 @@ class _AppSidebarState extends ConsumerState<AppSidebar> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Games'),
         content: const SizedBox(
-          width: 520,
+          width: 680,
           child: SingleChildScrollView(child: GamesPanel()),
         ),
         actions: [

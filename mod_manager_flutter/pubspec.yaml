@@ -1,7 +1,7 @@
 name: modlinq
 description: "Mod manager for ZZZ, Wuthering Waves, NTE, Deadlock, Silver Palace and Arknights: Endfield."
 publish_to: "none"
-version: 2.2.0+1
+version: 2.3.0+1
 
 environment:
   sdk: ^3.8.1

@@ -72,5 +72,20 @@ void main() {
       expect(detectDeadlockCharacter('ivory tower'), isNull);
       expect(detectDeadlockCharacter('compressed remix'), isNull);
     });
+
+    test('the hero a skin goes over beats one named before it', () {
+      const hero = {
+        'Feys from Silver Palace over Nurse Harrow': 'nurse_harrow',
+        'Gratia_from_Silver_Palace_over_Apollo': 'apollo',
+        'Eishin Flash as Apollo (3 Variants)': 'apollo',
+        '[ENDFIELD]Rossi replaces Silver': 'silver',
+        // Nobody known after the word, so the whole name counts.
+        'Yamato over the top': 'yamato',
+        'Bunnysuit Silver': 'silver',
+      };
+      hero.forEach((name, id) {
+        expect(detectDeadlockCharacter(name), id, reason: name);
+      });
+    });
   });
 }

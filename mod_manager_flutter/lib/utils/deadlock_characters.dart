@@ -129,5 +129,15 @@ String getDeadlockCharacterDisplayName(String id) {
 }
 
 /// Finds the hero a mod belongs to from its folder name.
-String? detectDeadlockCharacter(String modName) =>
-    detectByAliases(modName, deadlockCharacterAliases);
+String? detectDeadlockCharacter(String modName) {
+  final onto = modName.split(_ontoHero).last;
+  return detectByAliases(onto, deadlockCharacterAliases) ??
+      detectByAliases(modName, deadlockCharacterAliases);
+}
+
+/// What stands before the hero in "Feys from Silver Palace over Nurse Harrow".
+/// The part in front of it can hold the name of another hero.
+final RegExp _ontoHero = RegExp(
+  r'[\s_\-]+(?:over|as|replaces)[\s_\-]+',
+  caseSensitive: false,
+);

@@ -126,6 +126,18 @@ void main() {
       expect(rig.shown, ['Maid Outfit']);
     });
 
+    testWidgets('the screen starts with all mods, not with the favorites', (
+      tester,
+    ) async {
+      final rig = await ModsScreenRig.create(tester);
+      await rig.addMod('Coat', character: 'ellen');
+      await rig.addMod('Dress', character: 'miyabi');
+      await tester.runAsync(() => rig.config.addFavoriteMod('Coat'));
+      await rig.open();
+      expect(find.bySemanticsLabel('Favorites'), findsWidgets);
+      expect(rig.shown, unorderedEquals(['Coat', 'Dress']));
+    });
+
     testWidgets('the picked character stays when others get in front of it', (
       tester,
     ) async {

@@ -590,9 +590,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
             ?.id;
 
   /// Keeps the character [id] picked in the new list [characters]: a favorite
-  /// or a first mod of somebody puts entries in front of it.
+  /// or a first mod of somebody puts entries in front of it. All mods when
+  /// there is no such character, as at the start.
   void _selectCharacter(String? id, List<CharacterInfo> characters) {
-    final index = characters.indexWhere((character) => character.id == id);
+    var index = characters.indexWhere((character) => character.id == id);
+    if (index < 0) index = characters.indexWhere((it) => it.id == 'all');
     ref
         .read(selectedCharacterIndexProvider.notifier)
         .setValue(index < 0 ? 0 : index);

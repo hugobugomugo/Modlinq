@@ -51,16 +51,20 @@ class BulkBar extends StatelessWidget {
                   padding: const EdgeInsets.only(right: 6),
                   child: Text(
                     loc.t(
-                      hidden == 0
-                          ? 'mods.bulk.selected'
-                          : 'mods.bulk.selected_hidden',
-                      params: {'count': '$selected', 'hidden': '$hidden'},
+                      'mods.bulk.selected',
+                      params: {'count': '$selected'},
                     ),
                     style: HudText.label.copyWith(color: colors.text),
                   ),
                 ),
                 for (final action in BulkAction.values)
                   _button(context, loc, action),
+                // Last, so no button moves under the pointer when it comes up.
+                if (hidden > 0)
+                  Text(
+                    loc.t('mods.bulk.hidden', params: {'count': '$hidden'}),
+                    style: HudText.label.copyWith(color: colors.text),
+                  ),
               ],
             ),
           ),

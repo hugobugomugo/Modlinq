@@ -211,9 +211,13 @@ void main() {
       await rig.press(LogicalKeyboardKey.keyA, holding: ctrl);
       expect(find.text('6 selected'), findsOneWidget);
 
+      final button = find.byKey(const ValueKey('bulk-disable'));
+      final place = tester.getRect(button);
       await tester.enterText(find.byType(TextField), names[2]);
       await rig.settle();
-      expect(find.text('6 selected, 5 not shown'), findsOneWidget);
+      expect(find.text('6 selected'), findsOneWidget);
+      expect(find.text('5 not shown'), findsOneWidget);
+      expect(tester.getRect(button), place, reason: 'still under the pointer');
       await rig.press(LogicalKeyboardKey.escape);
       expect(find.byType(BulkBar), findsNothing);
       expect(rig.shown, [names[2]]);

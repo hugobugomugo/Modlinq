@@ -111,7 +111,7 @@
     },
     "bulk": {
       "selected": "{count} selected",
-      "selected_hidden": "{count} selected, {hidden} not shown",
+      "hidden": "{count} not shown",
       "enable": "Enable",
       "disable": "Disable",
       "assign": "Assign character",

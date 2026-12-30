@@ -19,7 +19,7 @@ import 'silver_palace_detection.dart';
 ///
 /// Like NTE, the game folder is derived state: a mod is enabled when its
 /// files are there, and the stored intent only says what to put back.
-class SilverPalaceModManager implements FileModManager {
+class SilverPalaceModManager extends FileModManager {
   static const String _key = 'sp';
 
   static const Set<String> payloadExtensions = {'pak'};
@@ -117,11 +117,7 @@ class SilverPalaceModManager implements FileModManager {
   }
 
   @override
-  Future<NteApplyResult> setEnabled(String modName, bool enabled) =>
-      setAllEnabled([modName], enabled);
-
-  @override
-  Future<NteApplyResult> setAllEnabled(List<String> modNames, bool enabled) async {
+  Future<NteApplyResult> applyEnabled(List<String> modNames, bool enabled) async {
     final errors = <String, String>{};
     final mods = <NteMod>[];
     for (final name in modNames) {
@@ -161,7 +157,7 @@ class SilverPalaceModManager implements FileModManager {
   /// update wiped `ModlinqMods`. Never uninstalls: mods already in the game folder
   /// are adopted into the intent instead.
   @override
-  Future<NteApplyResult> syncWithIntent() async {
+  Future<NteApplyResult> applyIntent() async {
     // False only means "try again on the next load": the sync goes on.
     final _ = await migrateModsFolder();
 
@@ -181,7 +177,7 @@ class SilverPalaceModManager implements FileModManager {
         .toList();
     if (missing.isEmpty) return const NteApplyResult();
 
-    final applied = installer.apply(missing, adopted);
+    final applied = await installer.applyInBackground(missing, adopted);
     final changed = applied.applied.isNotEmpty || applied.hasFailures;
     final running = changed &&
         await processes.isRunning(SilverPalaceDetection.shippingExe);
@@ -221,16 +217,19 @@ class SilverPalaceModManager implements FileModManager {
       return false;
     }
 
-    final copied = <NteMod>[];
-    for (final mod in moveSet) {
-      try {
-        installer.enable(mod);
-        copied.add(mod);
-      } catch (e) {
-        _rollBack(copied);
-        AppLog.warn('Silver Palace mods folder migration failed', details: '$e');
-        return false;
-      }
+    final result = await installer.applyInBackground(moveSet, {
+      for (final mod in moveSet) mod.name,
+    }, reinstall: true);
+    if (result.hasFailures) {
+      _rollBack([
+        for (final mod in moveSet)
+          if (result.applied.contains(mod.name)) mod,
+      ]);
+      AppLog.warn(
+        'Silver Palace mods folder migration failed',
+        details: 'locked: ${result.locked}, errors: ${result.errors}',
+      );
+      return false;
     }
 
     final stuck = removeLegacyCopies(moveSet);
@@ -328,11 +327,7 @@ class SilverPalaceModManager implements FileModManager {
   /// Files a mod under [category], which is also its subfolder in `ModlinqMods`,
   /// and moves an installed copy there.
   @override
-  Future<NteApplyResult> setCategory(String modName, String? category) =>
-      setAllCategories([modName], category);
-
-  @override
-  Future<NteApplyResult> setAllCategories(
+  Future<NteApplyResult> applyCategory(
     List<String> modNames,
     String? category,
   ) async {
@@ -361,7 +356,7 @@ class SilverPalaceModManager implements FileModManager {
   /// flag over. The installed copy is keyed by name, so it is removed first
   /// and put back under the new one.
   @override
-  Future<NteMod> rename(String oldName, String newName) async {
+  Future<NteMod> applyRename(String oldName, String newName) async {
     _checkName(oldName);
     final existing = _resolve(oldName);
     if (existing == null) {
@@ -489,7 +484,7 @@ class SilverPalaceModManager implements FileModManager {
   /// Throws with the library copy still there when the game keeps a file:
   /// without it nothing could take that file out later.
   @override
-  Future<void> delete(String modName) async {
+  Future<void> applyDelete(String modName) async {
     _checkName(modName);
     final mod = _resolve(modName);
     if (mod != null) installer.disable(mod);

@@ -36,7 +36,7 @@ class ConfigSlotStore implements DeadlockSlotStore {
 /// Mirrors [NteModManager]: the game folder is derived state, the library is
 /// the source of truth, and nothing the user imported is ever deleted by
 /// toggling a mod off.
-class DeadlockModManager implements FileModManager {
+class DeadlockModManager extends FileModManager {
   @override
   final NteModLibrary library;
   final DeadlockModInstaller installer;
@@ -104,7 +104,7 @@ class DeadlockModManager implements FileModManager {
   /// Installs mods that should be on but are not — a locked file, or a game
   /// folder wiped by an update. Never uninstalls, same rule as NTE.
   @override
-  Future<NteApplyResult> syncWithIntent() async {
+  Future<NteApplyResult> applyIntent() async {
     // No gameinfo.gi means the game moved or was uninstalled, not patched.
     // Reinstalling would rebuild a ghost game tree the client never reads.
     if (!gameinfo.exists) {
@@ -192,15 +192,8 @@ class DeadlockModManager implements FileModManager {
 
   /// Turns a mod on or off.
   ///
-  /// Enabling patches `gameinfo.gi` first: without that entry Source 2 never
-  /// reads the addons folder, so the copy would look successful and change
-  /// nothing in game.
   @override
-  Future<NteApplyResult> setEnabled(String modName, bool enabled) =>
-      setAllEnabled([modName], enabled);
-
-  @override
-  Future<NteApplyResult> setAllEnabled(List<String> modNames, bool enabled) async {
+  Future<NteApplyResult> applyEnabled(List<String> modNames, bool enabled) async {
     final errors = <String, String>{};
     final folders = <String, String>{};
     for (final name in modNames) {
@@ -310,11 +303,7 @@ class DeadlockModManager implements FileModManager {
       installer.setSlot(modName, slot);
 
   @override
-  Future<NteApplyResult> setCategory(String modName, String? category) =>
-      setAllCategories([modName], category);
-
-  @override
-  Future<NteApplyResult> setAllCategories(
+  Future<NteApplyResult> applyCategory(
     List<String> modNames,
     String? category,
   ) async => await config.setModGroups(gameType.key, modNames, category)
@@ -354,7 +343,7 @@ class DeadlockModManager implements FileModManager {
 
   /// Uninstalls the mod, then drops it from the library and the config.
   @override
-  Future<void> delete(String modName) async {
+  Future<void> applyDelete(String modName) async {
     await installer.disable(modName);
     library.deleteMod(modName);
 
@@ -369,7 +358,7 @@ class DeadlockModManager implements FileModManager {
   /// An installed mod is uninstalled first: its files in the game folder are
   /// named after its slot, and the slot is keyed by the old name.
   @override
-  Future<NteMod> rename(String oldName, String newName) async {
+  Future<NteMod> applyRename(String oldName, String newName) async {
     final wasEnabled = installer.isEnabled(oldName);
     if (wasEnabled) await installer.disable(oldName);
 
@@ -387,7 +376,7 @@ class DeadlockModManager implements FileModManager {
       await config.setDeadlockFavoriteMods(favorites.toList());
     }
 
-    if (wasEnabled) await setEnabled(renamed.name, true);
+    if (wasEnabled) final _ = await applyEnabled([renamed.name], true);
 
     return renamed.copyWith(category: category);
   }

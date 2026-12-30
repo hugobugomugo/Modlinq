@@ -50,6 +50,7 @@ import '../games/silver_palace/silver_palace_manager.dart';
 import '../games/silver_palace/silver_palace_module.dart';
 import '../services/nte_mod_manager.dart';
 import '../services/nte_mods_adapter.dart';
+import '../services/serial_section.dart';
 import '../theme/hud_widgets.dart';
 import 'components/add_mod_tile.dart';
 import 'components/bulk_bar.dart';
@@ -82,6 +83,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
   // Prevent multiple simultaneous operations
   bool _isOperationInProgress = false;
+  final SerialSection _paksToggle = SerialSection();
 
   // Serialises mod loads so a game switch during a slow load is deferred
   // rather than dropped.
@@ -657,19 +659,28 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     if (adapter == null) return;
     if (!await _acceptAntiCheatRisk(adapter.gameType, !mod.isActive)) return;
 
-    // Single mode is a library rule, not a 3DMigoto one: pak games used to
-    // ignore it because this branch returns before the shared handling.
-    final result = await adapter.toggle(
-      mod,
-      exclusive: ref.read(activationModeProvider) == ActivationMode.single,
-    );
-    if (result.locked.isNotEmpty) {
-      _showSnack(loc.t('nte.mods.locked'), isError: true);
+    // A click during a copy waits instead of getting lost, and then sees what
+    // the one before it switched.
+    await _paksToggle.enter();
+    try {
+      if (!mounted) return;
+      // Single mode is a library rule, not a 3DMigoto one: pak games used to
+      // ignore it because this branch returns before the shared handling.
+      final result = await adapter.toggle(
+        mod,
+        exclusive: ref.read(activationModeProvider) == ActivationMode.single,
+      );
+      if (!mounted) return;
+      if (result.locked.isNotEmpty) {
+        _showSnack(loc.t('nte.mods.locked'), isError: true);
+      }
+      for (final error in result.errors.values) {
+        _showSnack(error, isError: true);
+      }
+      await _loadNteMods(showLoading: false);
+    } finally {
+      _paksToggle.leave();
     }
-    for (final error in result.errors.values) {
-      _showSnack(error, isError: true);
-    }
-    await _loadNteMods(showLoading: false);
   }
 
   /// The roster after [mod] was switched; in single mode activating it also

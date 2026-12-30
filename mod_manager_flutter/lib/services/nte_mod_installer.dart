@@ -360,6 +360,15 @@ class NteModInstaller {
 
   void _copyFile(String source, String destination) {
     Directory(p.dirname(destination)).createSync(recursive: true);
-    File(source).copySync(destination);
+    // Under another name until it is whole: closing the app in the middle
+    // would leave a cut-off file that counts as installed.
+    final part = File('$destination.modlinq-part');
+    try {
+      final _ = File(source).copySync(part.path);
+      final _ = part.renameSync(destination);
+    } on FileSystemException {
+      if (part.existsSync()) part.deleteSync();
+      rethrow;
+    }
   }
 }

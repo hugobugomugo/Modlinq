@@ -69,6 +69,8 @@ class NteModLibrary {
 
     final mods = <NteMod>[];
     for (final dir in _root.listSync().whereType<Directory>()) {
+      // What a delete or an update sets aside while it runs is no mod.
+      if (p.basename(dir.path).startsWith('.')) continue;
       mods.add(_readMod(dir.path));
     }
 

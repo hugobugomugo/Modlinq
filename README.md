@@ -27,9 +27,12 @@
 | Arknights: Endfield | 3DMigoto / XXMI (EFMI) | mods folder found automatically, or manual path |
 | Neverness to Everness | native | automatic (Steam, Wine and Proton prefixes) |
 | Deadlock | native | automatic, or manual path |
-| Silver Palace | none | automatic, or manual path |
+| Silver Palace | Everlight, installed from its settings page | automatic, or manual path |
 
-Silver Palace ignores pak mods since game patch 1.0.1.9 (December 2026). Modlinq still manages the files, but the game does not load them.
+Silver Palace ignores pak mods since game patch 1.0.1.9 (December 2026) unless Everlight is in the game folder. Settings, Silver Palace installs, repairs and removes it. It is downloaded from [Aurora](https://github.com/Daturaxoxo/Aurora) and checked against a known sha256 first, and only offered for game versions it is known to work with. On Linux the game also needs the Steam launch option shown there.
+
+> [!WARNING]
+> Everlight injects code into Silver Palace. AntiCheatExpert can detect it and ban your account.
 
 ## What works where
 
@@ -39,10 +42,10 @@ The table is about Linux. On Windows everything builds, but nothing there has be
 |---|---|---|---|---|---|---|
 | Install detection | untested | untested | untested | untested | untested | untested |
 | Mod install | untested | untested | verified | verified | untested | verified |
-| Enable and disable | untested | untested | verified | verified | untested | files only, game ignores them |
+| Enable and disable | untested | untested | verified | verified | untested | untested, needs Everlight |
 | Marketplace | untested | untested | verified | verified | untested | untested |
 | Character icons | untested | n/a, none yet | untested | verified | untested | untested |
-| Mod loader | n/a, uses XXMI | n/a, uses XXMI | verified with EFMI | verified | untested | n/a |
+| Mod loader | n/a, uses XXMI | n/a, uses XXMI | verified with EFMI | verified | untested | untested |
 | F10 reload | untested | n/a | n/a | n/a | n/a | n/a |
 | Profiles | untested | untested | untested | untested | untested | untested |
 | Filters, bulk actions, conflict warnings | untested | untested | untested | untested | untested | untested |
@@ -67,9 +70,11 @@ Questions, mod help, bug reports and release pings: [discord.gg/6qhjDDkANC](http
 ## Features
 
 - Enable and disable mods with a click: symlinks for 3DMigoto games, copies into the game folder for the others
-- Profiles: save which mods are on and switch between sets
-- Marketplace: search and install mods from GameBanana, see which ones have an update and update them in place
-- Filters, search over mod and character names, and bulk actions for many mods at once
+- Profiles: save which mods are on and switch between sets, with a note when a mod of the set is gone
+- Marketplace: search and install mods from GameBanana; downloads wait in a queue where each one can be removed or cancelled
+- Updates in place for all six games: a badge on the cover installs the newer upload, and the mod keeps its name, cover, character and saved settings
+- Search over mod and character names, filters for on, off, favorites, updates and no character
+- Bulk actions: select with Ctrl or Shift, then enable, disable, assign or delete all of them at once
 - Warning when two enabled mods may overwrite each other
 - Check files: finds changed, missing and leftover files of Modlinq, of installed mods and in your mod library, and repairs them
 - Per-game character rosters with automatic tagging from folder names

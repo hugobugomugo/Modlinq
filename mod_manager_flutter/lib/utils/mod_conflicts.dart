@@ -79,6 +79,19 @@ List<ModConflict> findModConflicts(List<ModInfo> mods, {required bool multi}) {
   return found;
 }
 
+/// The same text for the same [conflicts], in whatever order they come.
+String conflictsKey(List<ModConflict> conflicts) {
+  final keys = [
+    for (final conflict in conflicts)
+      [
+        conflict.reason.name,
+        conflict.key,
+        ...[for (final mod in conflict.mods) mod.id]..sort(),
+      ].join('/'),
+  ]..sort();
+  return keys.join('\n');
+}
+
 final RegExp _priority = RegExp(r'_(\d+)_p$');
 
 int? _priorityOf(String pak) =>

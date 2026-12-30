@@ -54,6 +54,7 @@ import '../theme/hud_widgets.dart';
 import 'components/add_mod_tile.dart';
 import 'components/bulk_bar.dart';
 import 'components/character_strip.dart';
+import 'components/conflict_banner.dart';
 import 'components/marketplace_dialogs.dart';
 import 'components/mod_dialogs.dart';
 import 'components/mod_filter_bar.dart';
@@ -1701,6 +1702,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     final characters = ref.watch(charactersProvider);
     final selectedIndex = ref.watch(selectedCharacterIndexProvider);
     final shown = ref.watch(shownModsProvider);
+    final conflicts = ref.watch(modConflictsProvider);
     final isEmpty = ref.watch(loadedModsProvider).isEmpty;
 
     return Column(
@@ -1728,6 +1730,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
             onAssign: (mod, character) =>
                 unawaited(_assignCharacter(mod, character)),
           ),
+          if (conflicts.isNotEmpty &&
+              _cachedConfigService?.hiddenConflictsOf(game.key) !=
+                  conflictsKey(conflicts))
+            _buildConflicts(game, conflicts),
           if (_ticked.isNotEmpty) _buildBulkBar(shown.mods),
         ],
         Expanded(
@@ -1843,6 +1849,26 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           .read(loadedModsProvider)
           .any((mod) => mod.isActive && done.contains(mod.id)),
     );
+  }
+
+  Widget _buildConflicts(GameType game, List<ModConflict> conflicts) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+    child: ConflictBanner(
+      conflicts: conflicts,
+      roster: GameRoster.of(game),
+      onHide: () => unawaited(_hideConflicts(game, conflicts)),
+    ),
+  );
+
+  Future<void> _hideConflicts(
+    GameType game,
+    List<ModConflict> conflicts,
+  ) async {
+    final config = await ApiService.getConfigService();
+    if (!await config.setHiddenConflictsOf(game.key, conflictsKey(conflicts))) {
+      AppLog.warn('Could not remember the hidden conflicts of ${game.key}');
+    }
+    if (mounted) setState(() {});
   }
 
   Widget _buildBulkBar(List<ModInfo> shown) {
@@ -2204,6 +2230,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     if (realSize) unawaited(_measureCovers(mods));
     final marketplaceIds = _marketplaceIds();
     final updates = ref.watch(modUpdatesProvider).value ?? const {};
+    final inConflict = {
+      for (final conflict in ref.watch(modConflictsProvider))
+        for (final mod in conflict.mods) mod.id,
+    };
 
     return ModGrid(
       key: key,
@@ -2220,6 +2250,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
               mods[index],
               marketplaceIds[mods[index].id],
               update: updates[mods[index].id],
+              inConflict: inConflict.contains(mods[index].id),
             ),
     );
   }
@@ -2228,6 +2259,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     ModInfo mod,
     int? marketplaceId, {
     ModUpdate? update,
+    required bool inConflict,
   }) {
     // Games with hand-set tags keep them in the tag map, the others resolve
     // the character into the mod itself.
@@ -2241,6 +2273,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       group: groupId == null ? null : _getCharacterName(groupId),
       marketplaceId: marketplaceId,
       badges: [
+        if (inConflict)
+          HudBadge(loc.t('mods.conflicts.badge'), tone: HudTone.warning),
         if (update != null)
           UpdateBadge(
             update: update,

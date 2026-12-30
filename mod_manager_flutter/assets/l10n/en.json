@@ -100,6 +100,15 @@
       "no_answer": "GameBanana did not answer, try again later",
       "done": "{mods} updated"
     },
+    "conflicts": {
+      "badge": "Conflict",
+      "character": "has {count} mods on in multi mode: {mods} may overwrite each other.",
+      "priority": "{mods} have the same load order number and may overwrite each other.",
+      "more": "{count} more",
+      "hide": "Hide",
+      "title": "Mods that may overwrite each other",
+      "number": "Load order number {number}"
+    },
     "bulk": {
       "selected": "{count} selected",
       "selected_hidden": "{count} selected, {hidden} not shown",

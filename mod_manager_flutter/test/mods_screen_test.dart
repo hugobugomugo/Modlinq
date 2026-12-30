@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:modlinq/screens/components/bulk_bar.dart';
+import 'package:modlinq/screens/components/conflict_banner.dart';
 import 'package:modlinq/screens/components/mod_dialogs.dart';
 import 'package:modlinq/services/marketplace_queue.dart';
 import 'package:modlinq/services/mod_profiles.dart';
@@ -550,6 +551,49 @@ void main() {
       await rig.closeMessages();
       await rig.tapText('Check now');
       await rig.sees('GameBanana did not answer');
+    });
+  });
+
+  group('conflicts', () {
+    testWidgets('are named above the tiles until they are hidden', (
+      tester,
+    ) async {
+      final rig = await ModsScreenRig.create(tester);
+      await rig.addMod('Winter Coat', character: 'ellen', on: true);
+      await rig.addMod('Maid Outfit', character: 'ellen', on: true);
+      await rig.addMod('Dress', character: 'miyabi', on: true);
+      await rig.addMod('Kimono', character: 'miyabi');
+      await rig.open();
+      expect(find.byType(ConflictBanner), findsNothing);
+      rig.container
+          .read(activationModeProvider.notifier)
+          .setValue(ActivationMode.multi);
+      await rig.settle();
+
+      expect(
+        find.textContaining(
+          RegExp(
+            r'Ellen.* has 2 mods on in multi mode: '
+            r'(Winter Coat and Maid Outfit|Maid Outfit and Winter Coat) '
+            r'may overwrite each other\.',
+          ),
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Conflict'), findsNWidgets(2));
+
+      await rig.tapText('Hide');
+      expect(find.byType(ConflictBanner), findsNothing);
+      expect(find.text('Conflict'), findsNWidgets(2));
+      await rig.open();
+      expect(find.byType(ConflictBanner), findsNothing);
+
+      await rig.tap(rig.tile('Kimono'));
+      await rig.sees('1 more');
+      await rig.tapText('1 more');
+      expect(find.byType(ConflictsDialog), findsOneWidget);
+      await rig.sees('Kimono');
     });
   });
 }

@@ -501,6 +501,16 @@ class ConfigService {
     return _saveString(_perGame('marketplace_updates', gameKey), json);
   }
 
+  /// The mod conflicts of [gameKey] the user does not want to hear of again,
+  /// see `conflictsKey`.
+  String? hiddenConflictsOf(String gameKey) =>
+      _prefs.getString(_perGame('hidden_conflicts', gameKey));
+
+  Future<bool> setHiddenConflictsOf(String gameKey, String key) {
+    if (key.isEmpty) throw ArgumentError.value(key, 'key');
+    return _saveString(_perGame('hidden_conflicts', gameKey), key);
+  }
+
   /// One-time notices, such as the anti-cheat warning before the first
   /// Silver Palace mod is enabled.
   bool noticeShown(String id) => _prefs.getBool(_noticeKey(id)) ?? false;

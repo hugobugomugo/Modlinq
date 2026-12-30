@@ -237,6 +237,17 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
     if (!next.ready || !mounted) return;
     if (next.statuses.length > GameRegistry.modules.length) throw StateError('unknown games in pack state');
 
+    // An updated pack brings new pictures under the old file names.
+    final updated = next.statuses.entries.any(
+      (entry) =>
+          entry.value.state == PackState.ok &&
+          previous?.statuses[entry.key]?.state == PackState.outdated,
+    );
+    if (updated) {
+      imageCache.clear();
+      imageCache.clearLiveImages();
+    }
+
     if (next.migrated && !_migrationNoticeShown) {
       _migrationNoticeShown = true;
       final names = [

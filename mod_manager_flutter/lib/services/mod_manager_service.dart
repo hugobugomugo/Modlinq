@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'package:path/path.dart' as path;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/character_info.dart';
 import '../models/keybind_info.dart';
 import '../core/constants.dart';
+import '../integrity/library_hashes.dart';
 import '../utils/state_providers.dart';
 import '../utils/cancellation_token.dart';
 import '../utils/path_helper.dart';
@@ -13,6 +15,11 @@ import 'platform_service_factory.dart';
 import 'ini_parser_service.dart';
 import '../utils/endfield_characters.dart';
 import 'app_log.dart';
+
+typedef ScannedMod = ({String name, bool active, String? image});
+
+/// [stale] are the links in the game whose mod is not in the library.
+typedef LibraryScan = ({List<ScannedMod> mods, List<String> stale});
 
 class ModManagerService {
   final ConfigService _configService;
@@ -26,6 +33,18 @@ class ModManagerService {
 
   String? get modsPath => _configService.modsPath;
   String? get saveModsPath => _configService.saveModsPath;
+
+  /// File records of the selected game's library.
+  LibraryHashes? get _hashes =>
+      _configService.libraryHashes?.forGame(_configService.currentGame);
+
+  /// Tells the file check that an ini of [modName] was changed by Modlinq.
+  void recordIniWrite(String modName, String iniPath) {
+    final library = modsPath;
+    if (library == null || modName.isEmpty) return;
+    final modDir = path.join(library, modName);
+    if (path.isWithin(modDir, iniPath)) _hashes?.rehashFile(modDir, iniPath);
+  }
 
   Future<(bool, String)> validatePaths() => _validatePaths(modsPath, saveModsPath);
 
@@ -74,75 +93,123 @@ class ModManagerService {
     }
   }
 
-  /// Collects display info for every mod in the library.
-  ///
-  /// Each mod costs several filesystem round trips, so a large library takes a
-  /// while. Pass [cancelled] to abandon the scan when the result is no longer
-  /// wanted, such as when the user switches game mid-load; the partial list
-  /// returned in that case is meant to be discarded by the caller.
+  /// Collects display info for every mod in the library. Pass [cancelled] to
+  /// drop a result that is no longer wanted, such as after a game switch.
   Future<List<ModInfo>> getModsInfo({CancellationToken? cancelled}) async {
+    if (CancellationToken.isCancelledOrNull(cancelled)) return [];
+    final images = PathHelper.getModImagesPath();
+    final links = saveModsPath;
     try {
+      final (:mods, :stale) = await _readSelected(images);
       if (CancellationToken.isCancelledOrNull(cancelled)) return [];
 
-      final modNames = await scanMods();
-      final modsInfo = <ModInfo>[];
-      final favoriteSet = _configService.favoriteMods.toSet();
-
-      await _cleanupInvalidLinks(cancelled: cancelled);
-
-      for (final modName in modNames) {
-        if (CancellationToken.isCancelledOrNull(cancelled)) return modsInfo;
-
-        final isActive = await isModActive(modName);
-        final imagePath = await _findModImage(modName);
-
-        modsInfo.add(
+      // An empty list is more likely a drive that is not mounted than a user
+      // without mods, and taking the links out would switch everything off.
+      if (mods.isNotEmpty && links != null) await _dropLinks(links, stale);
+      final favorites = _configService.favoriteMods.toSet();
+      return [
+        for (final mod in mods)
           ModInfo(
-            id: modName,
-            name: modName,
+            id: mod.name,
+            name: mod.name,
             characterId: 'unknown',
-            isActive: isActive,
-            imagePath: imagePath,
-            isFavorite: favoriteSet.contains(modName),
+            isActive: mod.active,
+            imagePath: mod.image,
+            isFavorite: favorites.contains(mod.name),
           ),
-        );
-      }
-
-      return modsInfo;
+      ];
     } catch (e) {
+      AppLog.error('Could not read the mod library', error: e);
       return [];
     }
   }
 
-  Future<void> _cleanupInvalidLinks({CancellationToken? cancelled}) async {
-    try {
-      if (saveModsPath == null) return;
+  /// The mods of the selected game that are linked into it.
+  Future<Set<String>> activeNames() async {
+    final (:mods, stale: _) = await _readSelected(null);
+    return {
+      for (final mod in mods)
+        if (mod.active) mod.name,
+    };
+  }
 
-      final saveModsDir = Directory(saveModsPath!);
-      if (!await saveModsDir.exists()) return;
+  Future<LibraryScan> _readSelected(String? images) async {
+    final library = modsPath;
+    final links = saveModsPath;
+    final (valid, _) = await _validatePaths(library, links);
+    if (!valid || library == null || links == null) {
+      return (mods: const <ScannedMod>[], stale: const <String>[]);
+    }
+    return _readLibrary(library, links, images);
+  }
 
-      final modNames = await scanMods();
-      final validModNames = Set<String>.from(modNames);
+  /// Reads the whole library in one go, away from the UI: there every single
+  /// file lookup waits for a turn of the event loop, and the thousands a large
+  /// library needs add up to many seconds. [images] holds the covers the user
+  /// set; without it no covers are looked up.
+  static Future<LibraryScan> _readLibrary(
+    String library,
+    String links,
+    String? images,
+  ) => Isolate.run(() async {
+    final platform = PlatformServiceFactory.getInstance();
+    final names = [
+      for (final entity in Directory(library).listSync())
+        if (entity is Directory && !_isHidden(entity.path))
+          path.basename(entity.path),
+    ];
+    final mods = <ScannedMod>[];
+    for (final name in names) {
+      final link = path.join(links, name);
+      final there =
+          FileSystemEntity.typeSync(link) != FileSystemEntityType.notFound;
+      mods.add((
+        name: name,
+        active: there && await platform.isModLink(link),
+        image: images == null
+            ? null
+            : _coverOf(path.join(library, name), path.join(images, '$name.png')),
+      ));
+    }
 
-      await for (final entity in saveModsDir.list()) {
-        // Stopping midway only leaves stale links for the next load to clear.
-        if (CancellationToken.isCancelledOrNull(cancelled)) return;
+    final known = names.toSet();
+    final folder = Directory(links);
+    final stale = [
+      if (folder.existsSync())
+        for (final entity in folder.listSync(followLinks: false))
+          if (entity is Link && !known.contains(path.basename(entity.path)))
+            path.basename(entity.path),
+    ];
+    return (mods: mods, stale: stale);
+  });
 
-        if (entity is Link) {
-          final linkName = path.basename(entity.path);
-          
-          if (!validModNames.contains(linkName)) {
-            try {
-              await entity.delete();
-              await _configService.removeActiveMod(linkName);
-            } catch (e) {
-              // ignore delete errors
-            }
-          }
-        }
+  static bool _isHidden(String folder) {
+    final name = path.basename(folder);
+    return name.startsWith('.') || name.startsWith('__');
+  }
+
+  /// The cover the user set wins over whatever the mod folder ships.
+  static String? _coverOf(String folder, String own) {
+    if (File(own).existsSync()) return own;
+    for (final name in AppConstants.imageFileNames) {
+      final shipped = path.join(folder, name);
+      if (File(shipped).existsSync()) return shipped;
+    }
+    return null;
+  }
+
+  /// Takes out links whose mod left the library.
+  Future<void> _dropLinks(String links, List<String> names) async {
+    for (final name in names) {
+      try {
+        Link(path.join(links, name)).deleteSync();
+      } on FileSystemException catch (e) {
+        AppLog.warn('Could not remove the stale link "$name"', details: e);
+        continue;
       }
-    } catch (e) {
-      // ignore
+      if (!await _configService.removeActiveMod(name)) {
+        AppLog.warn('Could not save that "$name" is off');
+      }
     }
   }
 
@@ -161,51 +228,113 @@ class ModManagerService {
   }
 
   /// [reload] false leaves out the F10 key, for callers that switch many mods.
-  Future<bool> activateMod(String modName, {bool reload = true}) async {
-    try {
-      final (valid, _) = await validatePaths();
-      if (!valid) return false;
+  Future<bool> activateMod(String modName, {bool reload = true}) async =>
+      (await setModsActive([modName], true, reload: reload)).isEmpty;
 
-      final srcPath = path.join(modsPath!, modName);
-      final dstPath = path.join(saveModsPath!, modName);
+  Future<bool> deactivateMod(String modName, {bool reload = true}) async =>
+      (await setModsActive([modName], false, reload: reload)).isEmpty;
 
-      final srcDir = Directory(srcPath);
-      if (!await srcDir.exists()) return false;
+  /// Switches [names] on or off with one config write and, unless [reload] is
+  /// false, one F10. Returns why the ones that failed did, by name. A mod that
+  /// is off already counts as switched off.
+  Future<Map<String, String>> setModsActive(
+    List<String> names,
+    bool active, {
+    bool reload = true,
+  }) async {
+    if (names.isEmpty) return const {};
+    // Read before the first await: a game switch meanwhile must not link this
+    // game's mods into the other one.
+    final game = _configService.currentGame;
+    final library = modsPath;
+    final links = saveModsPath;
+    final (valid, problem) = await validatePaths();
+    if (active && !valid) return {for (final name in names) name: problem};
+    if (links == null || links.isEmpty) return const {};
 
-      final saveModsDir = Directory(saveModsPath!);
-      if (!await saveModsDir.exists()) {
-        await saveModsDir.create(recursive: true);
-      }
+    final (:switched, :failed, :log) = await _switchLinks(
+      library ?? '',
+      links,
+      names,
+      active,
+    );
+    for (final entry in log) {
+      AppLog.write(entry.level, entry.message, details: entry.details);
+    }
+    if (failed.length == names.length) return failed;
 
-      final success = await _platformService.createModLink(srcPath, dstPath);
-      if (!success) {
-        AppLog.error('ModManagerService: failed to create link for $modName');
-        return false;
-      }
+    final done = names.where((name) => !failed.containsKey(name));
+    if (!await _configService.setModsActive(game, done, active)) {
+      AppLog.warn('Could not save the active mods of $game');
+    }
+    // The ini files below belong to the game that is selected now.
+    if (switched.isEmpty || _configService.currentGame != game) return failed;
 
-      await _configService.addActiveMod(modName);
+    await _carryPersistStates(switched, active);
+    if (reload) final _ = await reloadGameIfWanted();
+    return failed;
+  }
 
-      if (_configService.effectivePersistModSettings(_configService.currentGame)) {
-        await _restoreModPersistState(modName);
+  /// Keeps or resets the ini values of [names], which were just switched.
+  Future<void> _carryPersistStates(List<String> names, bool active) async {
+    final keep = _configService.effectivePersistModSettings(_configService.currentGame);
+    if (keep && !active) return _snapshotModPersistStates(names);
+    for (final name in names) {
+      if (!active) {
+        await _resetModPersistDefaults(name);
+      } else if (keep) {
+        await _restoreModPersistState(name);
       } else {
-        await _clearD3dxUserIniEntries(modName);
+        await _clearD3dxUserIniEntries(name);
       }
-
-      // F10 reload only reaches 3DMigoto in ZZZ.
-      if (reload &&
-          _container.read(autoF10ReloadProvider) &&
-          _container.read(selectedGameProvider) == GameType.zzz) {
-        await _platformService.sendF10ToGame();
-      }
-
-      return true;
-    } catch (e) {
-      AppLog.error('ModManagerService: activateMod error: $e');
-      return false;
     }
   }
 
+  /// Presses F10 in the game when the user has that switched on, and returns
+  /// whether it did. It only reaches 3DMigoto in ZZZ.
+  Future<bool> reloadGameIfWanted() async =>
+      _container.read(autoF10ReloadProvider) &&
+      _container.read(selectedGameProvider) == GameType.zzz &&
+      await _platformService.sendF10ToGame();
+
+  /// Links [names] from [library] into [links], or takes their links out.
+  /// Static and fed only strings, so the closure cannot drag anything
+  /// unsendable into the isolate.
+  static Future<
+    ({List<String> switched, Map<String, String> failed, List<LogEntry> log})
+  >
+  _switchLinks(String library, String links, List<String> names, bool active) =>
+      Isolate.run(() async {
+        final platform = PlatformServiceFactory.getInstance();
+        final switched = <String>[];
+        final failed = <String, String>{};
+        if (active) {
+          try {
+            Directory(links).createSync(recursive: true);
+          } on FileSystemException catch (e) {
+            AppLog.error('Could not create $links', error: e);
+          }
+        }
+
+        for (final name in names) {
+          final link = path.join(links, name);
+          final source = path.join(library, name);
+          if (!active && !await platform.isModLink(link)) continue;
+          if (active && !Directory(source).existsSync()) {
+            failed[name] = 'Mod is no longer in the library';
+          } else if (active && !await platform.createModLink(source, link)) {
+            failed[name] = 'Could not create its link in the game';
+          } else if (!active && !await platform.removeModLink(link)) {
+            failed[name] = 'Could not remove its link from the game';
+          } else {
+            switched.add(name);
+          }
+        }
+        return (switched: switched, failed: failed, log: AppLog.recent());
+      });
+
   Future<bool> renameMod(String oldName, String newName) async {
+    final hashes = _hashes;
     try {
       if (modsPath == null) return false;
 
@@ -228,15 +357,21 @@ class ModManagerService {
         final oldLinkPath = path.join(saveModsPath!, oldName);
         await _platformService.removeModLink(oldLinkPath);
         await _configService.removeActiveMod(oldName);
+        await _snapshotModPersistStates([oldName]);
       }
 
       await oldDir.rename(newModPath);
+      hashes?.renameMod(oldName, trimmed);
+      await _carryToNewName(oldName, trimmed);
 
       // Restore symlink under new name
       if (wasActive && saveModsPath != null) {
         final newLinkPath = path.join(saveModsPath!, trimmed);
         await _platformService.createModLink(newModPath, newLinkPath);
         await _configService.addActiveMod(trimmed);
+        // The game files its values under the name, so it would start over.
+        await _restoreModPersistState(trimmed);
+        await _clearD3dxUserIniEntries(oldName);
       }
 
       // Migrate character tag
@@ -260,7 +395,28 @@ class ModManagerService {
     }
   }
 
+  /// Moves the cover, the saved ini values and the hidden flag of a mod that
+  /// was renamed. None of them is worth failing the rename for.
+  Future<void> _carryToNewName(String oldName, String newName) async {
+    final game = _configService.currentGame;
+    try {
+      await _configService.renameModPersistState(oldName, newName);
+      if (_configService.hiddenMods(game).contains(oldName)) {
+        final _ = await _configService.setModHidden(game, oldName, false);
+        final _ = await _configService.setModHidden(game, newName, true);
+      }
+      final covers = PathHelper.getModImagesPath();
+      final cover = File(path.join(covers, '$oldName.png'));
+      if (await cover.exists()) {
+        final _ = await cover.rename(path.join(covers, '$newName.png'));
+      }
+    } catch (e) {
+      AppLog.warn('Not everything of "$oldName" followed its rename: $e');
+    }
+  }
+
   Future<bool> deleteMod(String modId) async {
+    final hashes = _hashes;
     try {
       if (modsPath == null) return false;
 
@@ -274,46 +430,12 @@ class ModManagerService {
       if (await modDir.exists()) {
         await modDir.delete(recursive: true);
       }
+      await _configService.removeModCharacterTag(modId);
+      hashes?.forgetMod(modId);
 
       return true;
     } catch (e) {
       AppLog.error('ModManagerService: deleteMod error: $e');
-      return false;
-    }
-  }
-
-  Future<bool> deactivateMod(String modName, {bool reload = true}) async {
-    try {
-      if (saveModsPath == null) return false;
-
-      final linkPath = path.join(saveModsPath!, modName);
-      final exists = await FileSystemEntity.type(linkPath) != FileSystemEntityType.notFound;
-      if (!exists) return false;
-
-      final success = await _platformService.removeModLink(linkPath);
-      if (!success) {
-        AppLog.error('ModManagerService: failed to remove link for $modName');
-        return false;
-      }
-
-      await _configService.removeActiveMod(modName);
-
-      if (_configService.effectivePersistModSettings(_configService.currentGame)) {
-        await _snapshotModPersistState(modName);
-      } else {
-        await _resetModPersistDefaults(modName);
-      }
-
-      // F10 reload only reaches 3DMigoto in ZZZ.
-      if (reload &&
-          _container.read(autoF10ReloadProvider) &&
-          _container.read(selectedGameProvider) == GameType.zzz) {
-        await _platformService.sendF10ToGame();
-      }
-
-      return true;
-    } catch (e) {
-      AppLog.error('ModManagerService: deactivateMod error: $e');
       return false;
     }
   }
@@ -323,26 +445,27 @@ class ModManagerService {
     return File(path.join(path.dirname(path.normalize(saveModsPath!)), 'd3dx_user.ini'));
   }
 
-  Future<void> _snapshotModPersistState(String modName) async {
+  Future<void> _snapshotModPersistStates(List<String> modNames) async {
     try {
       final file = _d3dxUserIni();
       if (file == null || !await file.exists()) return;
 
-      final prefix = r'$\mods\' + modName.toLowerCase() + r'\';
-      final state = <String, String>{};
+      const mods = r'$\mods\';
+      final wanted = {for (final name in modNames) name.toLowerCase()};
+      final states = <String, Map<String, String>>{};
       for (final line in await file.readAsLines()) {
         final t = line.trim();
-        if (t.startsWith(prefix) && t.contains(' = ')) {
-          final eq = t.indexOf(' = ');
-          state[t.substring(0, eq)] = t.substring(eq + 3);
-        }
+        final eq = t.indexOf(' = ');
+        final end = t.startsWith(mods) ? t.indexOf(r'\', mods.length) : -1;
+        if (end < 0 || eq < end) continue;
+        final name = t.substring(mods.length, end);
+        if (!wanted.contains(name)) continue;
+        (states[name] ??= {})[t.substring(0, eq)] = t.substring(eq + 3);
       }
-      AppLog.debug('ModManagerService: snapshot for "$modName" captured ${state.length} entries (prefix: $prefix)');
-      if (state.isNotEmpty) {
-        await _configService.saveModPersistState(modName, state);
-      }
+      AppLog.debug('ModManagerService: snapshot of ${modNames.length} mods, ${states.length} with values');
+      if (states.isNotEmpty) await _configService.saveModPersistStates(states);
     } catch (e) {
-      AppLog.error('ModManagerService: _snapshotModPersistState error: $e');
+      AppLog.error('ModManagerService: _snapshotModPersistStates error: $e');
     }
   }
 
@@ -392,6 +515,7 @@ class ModManagerService {
 
         if (modified) {
           await iniFile.writeAsString(lines.join('\n'));
+          recordIniWrite(modName, iniFile.path);
           AppLog.debug('ModManagerService: updated defaults in ${iniFile.path}');
         }
       }
@@ -463,6 +587,7 @@ class ModManagerService {
             }
             if (modified) {
               await entity.writeAsString(lines.join('\n'));
+              recordIniWrite(modName, entity.path);
               AppLog.debug('ModManagerService: reset persist defaults in ${entity.path}');
             }
           }
@@ -480,35 +605,14 @@ class ModManagerService {
     return isActive ? await deactivateMod(modName) : await activateMod(modName);
   }
 
-  Future<String?> _findModImage(String modName) async {
-    try {
-      // user-set image wins over whatever the mod folder ships
-      final override = File(
-        path.join(PathHelper.getModImagesPath(), '$modName.png'),
-      );
-      if (await override.exists()) return override.path;
-
-      final modPath = path.join(modsPath!, modName);
-      final modDir = Directory(modPath);
-      if (!await modDir.exists()) return null;
-
-      for (final imageName in AppConstants.imageFileNames) {
-        final imagePath = path.join(modPath, imageName);
-        final imageFile = File(imagePath);
-        if (await imageFile.exists()) return imagePath;
-      }
-
-      return null;
-    } catch (e) {
-      return null;
-    }
-  }
-
   /// deletes the user-set image so the mod folder image applies again
   Future<bool> clearModImage(String modName) async {
     try {
       final override = File(
-        path.join(PathHelper.getModImagesPath(), '$modName.png'),
+        path.join(
+          PathHelper.getModImagesPath(),
+          '$modName.png',
+        ),
       );
       if (await override.exists()) {
         await override.delete();
@@ -533,6 +637,7 @@ class ModManagerService {
     // send the rest of the folders into the other game's library.
     final library = modsPath;
     final links = saveModsPath;
+    final hashes = _hashes;
     if (folderPaths.isEmpty) return (<String>[], <String, String>{});
 
     try {
@@ -557,7 +662,15 @@ class ModManagerService {
 
         if (await targetDir.exists()) continue;
 
-        await _copyDirectory(sourceDir, targetDir);
+        try {
+          await _copyDirectory(sourceDir, targetDir);
+        } catch (e) {
+          AppLog.error('ModManagerService: could not import $modName: $e');
+          // Half a mod must not stay behind and pass for an installed one.
+          if (await targetDir.exists()) await targetDir.delete(recursive: true);
+          continue;
+        }
+        hashes?.recordMod(targetPath);
         importedMods.add(modName);
 
         final detectedChar = await _detectCharacterFromName(modName);

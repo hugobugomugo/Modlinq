@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../../screens/settings/hidden_mods_list.dart';
 import '../../screens/settings/game_folders_form.dart';
 import '../../screens/settings/settings_widgets.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/state_providers.dart';
 import 'deadlock_detection.dart';
 import 'deadlock_manager.dart';
@@ -54,7 +55,7 @@ class _DeadlockSettingsPageState extends ConsumerState<DeadlockSettingsPage> {
   void _snack(String message) {
     if (message.isEmpty) throw ArgumentError.value(message, 'message');
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context).showSnackBar(hudSnackBar(context, message));
   }
 
   Future<void> _browseGame() async {
@@ -119,7 +120,7 @@ class _DeadlockSettingsPageState extends ConsumerState<DeadlockSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded) return const Center(child: CircularProgressIndicator());
+    if (!_loaded) return const SizedBox.shrink();
     final loc = context.loc;
     if (_game.key != 'deadlock') throw StateError('Deadlock page built for ${_game.key}');
 
@@ -140,9 +141,9 @@ class _DeadlockSettingsPageState extends ConsumerState<DeadlockSettingsPage> {
         ),
         const SizedBox(height: 16),
         _tools(),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
         const SettingsSectionTitle('Hidden mods'),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         const HiddenModsList(key: ValueKey('setting-hidden_mods'), game: _game),
       ],
     );
@@ -154,17 +155,16 @@ class _DeadlockSettingsPageState extends ConsumerState<DeadlockSettingsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        OutlinedButton.icon(
+        OutlinedButton(
           key: const ValueKey('setting-deadlock_repair_gameinfo'),
           onPressed: () => unawaited(_repairGameinfo()),
-          icon: const Icon(Icons.healing_rounded, size: 16),
-          label: const Text('Repair gameinfo.gi'),
+          child: const Text('Repair gameinfo.gi'),
         ),
         const SizedBox(height: 8),
         const SettingNote(
           'Deadlock updates overwrite gameinfo.gi and drop the addons search '
-          'path, which stops every mod from loading. This puts the line back; '
-          'enabling a mod does it automatically anyway.',
+          'path, which stops every mod from loading. This puts the line back, '
+          'and enabling a mod does it automatically anyway.',
         ),
       ],
     );

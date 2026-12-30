@@ -61,6 +61,24 @@ class _Server {
   }
 }
 
+/// Answers like raw.githubusercontent.com does for text: gzip when the client
+/// takes it, with a range that counts the compressed bytes.
+Future<bool> _gzipLikeGitHub(HttpRequest request, int index) async {
+  final accepts = request.headers.value(HttpHeaders.acceptEncodingHeader) ?? '';
+  if (!accepts.contains('gzip')) return false;
+  final packed = gzip.encode(List.generate(1061, (i) => i * 7 % 251));
+  request.response
+    ..statusCode = HttpStatus.partialContent
+    ..headers.set(HttpHeaders.contentEncodingHeader, 'gzip')
+    ..headers.set(
+      HttpHeaders.contentRangeHeader,
+      'bytes 0-${packed.length - 1}/${packed.length}',
+    )
+    ..add(packed);
+  await request.response.close();
+  return true;
+}
+
 void main() {
   test('a file uses eight connections from 2 MB up', () {
     expect(downloadSegments, 8);
@@ -112,6 +130,17 @@ void main() {
     expect(progress.last, 1.0);
   });
 
+  test('maxBytes stops a ranged download whose total is too big', () async {
+    final server = await serve(4096);
+
+    await expectLater(
+      downloadFile(server.url, target, (_) {}, maxBytes: 1024),
+      throwsA(isA<HttpException>()),
+    );
+    expect(server.ranges, ['bytes=0-']);
+    expect(File(target).existsSync(), isFalse);
+  });
+
   test('a small file takes one connection', () async {
     final server = await serve(5000);
 
@@ -119,6 +148,15 @@ void main() {
 
     expect(File(target).readAsBytesSync(), server.body);
     expect(server.ranges, ['bytes=0-']);
+  });
+
+  test('a file the server would send compressed arrives unchanged', () async {
+    final server = await serve(1061, custom: _gzipLikeGitHub);
+    for (final url in [server.url, server.url.replaceFirst('/dl', '/file')]) {
+      await downloadFile(url, target, (_) {});
+      expect(File(target).readAsBytesSync(), server.body, reason: url);
+      File(target).deleteSync();
+    }
   });
 
   test('a server without ranges sends the whole file once', () async {

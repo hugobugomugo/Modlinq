@@ -9,6 +9,7 @@ import 'package:path/path.dart' as path;
 
 import '../core/app_version.dart';
 import '../models/update_info.dart';
+import 'file_download.dart';
 
 /// how this copy of the app was installed
 enum InstallKind {
@@ -326,47 +327,27 @@ class UpdateService {
     );
   }
 
-  /// Drops a dev suffix: `2.1.8-dev.23` -> `2.1.8`.
-  static String baseVersion(String version) => version.split('-').first;
-
-  /// The release this build came from, prereleases included.
+  /// The release tagged exactly `v<version>`, null when there is none.
   ///
-  /// A repair needs the bytes this very build shipped. Reusing the update
-  /// lookup would hand back a newer release and silently upgrade the app
-  /// while the user only asked to have a deleted file put back.
-  Future<UpdateInfo?> findReleaseFor(String version) async {
+  /// A repair needs the bytes this very build shipped. The update lookup would
+  /// hand back a newer release and upgrade the app without saying so.
+  Future<UpdateInfo?> releaseForVersion(String version) async {
+    if (version.isEmpty) throw ArgumentError.value(version, 'version', 'empty');
     final res = await _client.get(
-      Uri.parse(releasesUrl),
+      Uri.parse('https://api.github.com/repos/$repoSlug/releases/tags/v$version'),
       headers: const {
         'Accept': 'application/vnd.github+json',
         'User-Agent': 'modlinq-updater',
       },
     );
+    if (res.statusCode == 404) return null;
     if (res.statusCode != 200) {
       throw HttpException('release lookup failed: ${res.statusCode}');
     }
 
-    final decoded = jsonDecode(res.body);
-    if (decoded is! List) return null;
-
-    final wanted = baseVersion(version);
-
-    UpdateInfo? best;
-    for (final entry in decoded.cast<Map<String, dynamic>>()) {
-      if (entry['draft'] == true) continue;
-
-      final candidate = _toUpdateInfo(entry, version, requireNewer: false);
-      if (candidate == null) continue;
-      if (baseVersion(candidate.version) != wanted) continue;
-
-      // Several dev builds can share a base version; the newest carries the
-      // assets a current install was actually built from.
-      if (best == null || isNewer(candidate.version, best.version)) {
-        best = candidate;
-      }
-    }
-
-    return best;
+    final Object? release = jsonDecode(res.body);
+    if (release is! Map<String, dynamic>) return null;
+    return _toUpdateInfo(release, version, requireNewer: false);
   }
 
   Future<File> downloadAsset(
@@ -375,7 +356,6 @@ class UpdateService {
   }) => _download(
     url: info.assetUrl,
     fileName: info.assetName,
-    expectedSize: info.assetSize,
     onProgress: onProgress,
   );
 
@@ -394,7 +374,6 @@ class UpdateService {
     return _download(
       url: url,
       fileName: name,
-      expectedSize: 0,
       onProgress: onProgress,
     );
   }
@@ -402,35 +381,57 @@ class UpdateService {
   Future<File> _download({
     required String url,
     required String fileName,
-    required int expectedSize,
     void Function(int received, int total)? onProgress,
   }) async {
+    if (fileName != path.basename(fileName)) {
+      throw ArgumentError.value(fileName, 'fileName', 'not a file name');
+    }
     final dir = await Directory.systemTemp.createTemp('modlinq-update');
     final out = File(path.join(dir.path, fileName));
 
-    final req = http.Request('GET', Uri.parse(url));
-    req.headers['User-Agent'] = 'modlinq-updater';
-    final res = await _client.send(req);
-    if (res.statusCode != 200) {
-      throw HttpException('download failed: ${res.statusCode}');
+    final port = ReceivePort();
+    final progress = port.listen((message) {
+      if (message is int) onProgress?.call(message, _progressSteps);
+    });
+    try {
+      await _downloadInIsolate(url, out.path, port.sendPort);
+      // The last step may still wait behind the end of the isolate.
+      onProgress?.call(_progressSteps, _progressSteps);
+      return out;
+    } on Object {
+      final _ = await dir.delete(recursive: true);
+      rethrow;
+    } finally {
+      await progress.cancel();
+      port.close();
     }
+  }
 
-    final total = res.contentLength ?? expectedSize;
-    var received = 0;
-    final sink = out.openWrite();
-    await for (final chunk in res.stream) {
-      received += chunk.length;
-      sink.add(chunk);
-      onProgress?.call(received, total);
-    }
-    await sink.close();
-    return out;
+  static const int _progressSteps = 1000;
+
+  /// Static, so the isolate takes along nothing but the strings and the port.
+  static Future<void> _downloadInIsolate(String url, String path, SendPort port) {
+    if (url.isEmpty) throw ArgumentError.value(url, 'url', 'must not be empty');
+    return Isolate.run(() async {
+      var last = -1;
+      await downloadFile(url, path, (value) {
+        final step = (value * _progressSteps).floor();
+        if (step == last) return;
+        last = step;
+        port.send(step);
+      });
+    });
   }
 
   Future<bool> verifyChecksum(File file, String expectedSha256) async {
-    final digest = await sha256.bind(file.openRead()).first;
-    return digest.toString().toLowerCase() == expectedSha256.toLowerCase();
+    if (expectedSha256.isEmpty) return false;
+    final digest = await _sumInIsolate(file.path);
+    return digest.toLowerCase() == expectedSha256.toLowerCase();
   }
+
+  static Future<String> _sumInIsolate(String path) => Isolate.run(
+    () async => '${await sha256.bind(File(path).openRead()).first}',
+  );
 
   /// [fileName] defaults to the portable asset; pass [UpdateInfo.installerName]
   /// to verify the installer instead.

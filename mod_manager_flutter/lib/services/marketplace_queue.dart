@@ -2,10 +2,33 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../packs/pack_installer.dart';
 import 'app_log.dart';
 import 'gamebanana_client.dart';
 
 enum MarketplaceJobStatus { queued, running, done, failed }
+
+/// Stops one running marketplace job.
+///
+/// The job seals it right before it touches the library. From there it runs
+/// to its end, because half a mod there is worse than one nobody wants.
+class MarketplaceCancel extends PackCancel {
+  bool _sealed = false;
+
+  bool get isSealed => _sealed;
+
+  /// Throws when the cancel came first.
+  void seal() {
+    if (isCancelled) throw StateError('Install cancelled');
+    _sealed = true;
+  }
+
+  @override
+  void cancel() {
+    if (_sealed) return;
+    super.cancel();
+  }
+}
 
 /// One marketplace download, from click to installed mod.
 @immutable
@@ -34,6 +57,9 @@ class MarketplaceJob {
   /// install.
   final String? replaces;
 
+  /// Set while the job runs. Never stored.
+  final MarketplaceCancel? cancel;
+
   const MarketplaceJob({
     required this.mod,
     required this.file,
@@ -43,6 +69,7 @@ class MarketplaceJob {
     this.error,
     this.installedAs,
     this.replaces,
+    this.cancel,
   });
 
   bool get isFinished =>
@@ -71,6 +98,7 @@ class MarketplaceJob {
     double? progress,
     String? error,
     String? installedAs,
+    MarketplaceCancel? cancel,
   }) => MarketplaceJob(
     mod: mod,
     file: file,
@@ -80,6 +108,7 @@ class MarketplaceJob {
     error: error ?? this.error,
     installedAs: installedAs ?? this.installedAs,
     replaces: replaces,
+    cancel: cancel ?? this.cancel,
   );
 }
 
@@ -178,6 +207,30 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
   void clearFinished() =>
       value = value.where((job) => !job.isFinished).toList();
 
+  /// Forgets every job that has not started.
+  void clearWaiting() => value = value
+      .where((job) => job.status != MarketplaceJobStatus.queued)
+      .toList();
+
+  /// Takes the job of [modId] out of the list, and so out of what the next
+  /// start offers to resume. A running one stops downloading or unpacking.
+  ///
+  /// False when there is no such job, or when it is already moving into the
+  /// library: that one finishes.
+  bool remove(int modId, String gameKey) {
+    final job = jobFor(modId, gameKey);
+    if (job == null) return false;
+
+    if (job.status == MarketplaceJobStatus.running) {
+      final cancel = job.cancel;
+      if (cancel == null || cancel.isSealed) return false;
+      AppLog.info('Cancelled "${job.mod.name}"');
+      cancel.cancel();
+    }
+    value = value.where((other) => !identical(other, job)).toList();
+    return true;
+  }
+
   /// Starts workers until [maxParallel] run. Each takes queued jobs, oldest
   /// first, until none is left.
   Future<void> _drain() async {
@@ -211,8 +264,13 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
     }
   }
 
-  Future<void> _run(MarketplaceJob job) async {
-    _update(job, job.copyWith(status: MarketplaceJobStatus.running));
+  Future<void> _run(MarketplaceJob queued) async {
+    final cancel = MarketplaceCancel();
+    final job = queued.copyWith(
+      status: MarketplaceJobStatus.running,
+      cancel: cancel,
+    );
+    _update(queued, job);
 
     // The download arrives in ~8 KB chunks, so a 200 MB archive reports
     // progress around 25,000 times. Every report used to rebuild the whole
@@ -222,6 +280,8 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
 
     try {
       final name = await worker(job, (progress) {
+        // Its mod may be queued again by now, and that job is not this one.
+        if (cancel.isCancelled) return;
         final percent = (progress * 100).floor();
         if (percent == lastPercent) return;
         lastPercent = percent;
@@ -231,16 +291,21 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
         _update(current, current.copyWith(progress: progress));
       });
 
+      if (cancel.isCancelled) return;
       final current = jobFor(job.mod.id, job.gameKey) ?? job;
       _update(
         current,
         current.copyWith(status: MarketplaceJobStatus.done, installedAs: name),
       );
     } catch (e) {
+      if (cancel.isCancelled) return;
       final current = jobFor(job.mod.id, job.gameKey) ?? job;
       _update(
         current,
-        current.copyWith(status: MarketplaceJobStatus.failed, error: '$e'),
+        current.copyWith(
+          status: MarketplaceJobStatus.failed,
+          error: e is StateError ? e.message : '$e',
+        ),
       );
     }
   }

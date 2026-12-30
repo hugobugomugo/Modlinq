@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants.dart';
+import '../integrity/library_hashes.dart';
 import '../utils/path_helper.dart';
 import 'app_log.dart';
 
@@ -17,6 +18,7 @@ class ConfigService {
   static const String _keyNteModCategories = 'mod_categories_nte';
   static const String _keyNteEnabledMods = 'enabled_mods_nte';
   static const String _keyNteFavoriteMods = 'favorite_mods_nte';
+  static const String _keySpModsFolderMigrated = 'sp_mods_folder_migrated';
   static const String _keyGameOrder = 'game_order';
   static const String _keyGameFavorites = 'game_favorites';
   static const String _keyGameCategories = 'game_categories';
@@ -46,13 +48,17 @@ class ConfigService {
   final SharedPreferences _prefs;
   File? _configFile;
 
+  /// The file records of the mod libraries, which everything that changes a
+  /// library keeps up to date. Null where nobody checks them, as in tests.
+  final LibraryHashStore? libraryHashes;
+
   /// Creates a config store.
   ///
   /// [configDirectory] overrides where `config.json` lives. Tests MUST pass a
   /// temporary directory: without it the settings land in the real user
   /// profile, and a single `set...Paths` call in a test is enough to wipe the
   /// developer's own mod paths, active mods and favourites.
-  ConfigService(this._prefs, {String? configDirectory}) {
+  ConfigService(this._prefs, {String? configDirectory, this.libraryHashes}) {
     _initConfigFile(configDirectory);
   }
 
@@ -290,7 +296,29 @@ class ConfigService {
     final installs = marketplaceInstalls(gameKey);
     installed ? installs['$modId'] = name : installs.remove('$modId');
 
-    return _writeMarketplaceInstalls(gameKey, installs);
+    final times = marketplaceInstallTimes(gameKey)
+      ..removeWhere((id, _) => !installs.containsKey(id));
+    if (installed) times['$modId'] = DateTime.now();
+
+    return await _writeMarketplaceInstalls(gameKey, installs) &&
+        await _saveList(_perGame('marketplace_installed_at', gameKey), [
+          for (final MapEntry(key: id, value: at) in times.entries)
+            '$id:${at.millisecondsSinceEpoch}',
+        ]);
+  }
+
+  /// When the marketplace mods of [gameKey] were installed, by GameBanana id.
+  /// Installs from before this was recorded are missing.
+  Map<String, DateTime> marketplaceInstallTimes(String gameKey) {
+    final key = _perGame('marketplace_installed_at', gameKey);
+    final times = <String, DateTime>{};
+    for (final entry in _prefs.getStringList(key) ?? const <String>[]) {
+      final split = entry.indexOf(':');
+      final at = split < 1 ? null : int.tryParse(entry.substring(split + 1));
+      if (at == null) continue;
+      times[entry.substring(0, split)] = DateTime.fromMillisecondsSinceEpoch(at);
+    }
+    return times;
   }
 
   /// Forgets the install that lives under [libraryName], after a delete.
@@ -424,13 +452,16 @@ class ConfigService {
 
   /// Character or category each mod is filed under, keyed by mod name.
   /// A stored value that does not decode reads as empty rather than throwing.
-  Map<String, String> modCategoriesOf(String gameKey) {
-    final json = _prefs.getString(_perGame('mod_categories', gameKey));
+  Map<String, String> modCategoriesOf(String gameKey) =>
+      _mapAt(_perGame('mod_categories', gameKey));
+
+  Map<String, String> _mapAt(String key) {
+    final json = _prefs.getString(key);
     if (json == null || json.isEmpty) return {};
     try {
       return Map<String, String>.from(jsonDecode(json) as Map);
     } catch (e) {
-      AppLog.error('Unreadable mod categories for $gameKey', error: e);
+      AppLog.error('Unreadable $key', error: e);
       return {};
     }
   }
@@ -461,6 +492,25 @@ class ConfigService {
     return _saveString(_perGame('mod_profiles', gameKey), json);
   }
 
+  /// The last update check of [gameKey], see `ModUpdateRecord`.
+  String? modUpdatesOf(String gameKey) =>
+      _prefs.getString(_perGame('marketplace_updates', gameKey));
+
+  Future<bool> setModUpdatesOf(String gameKey, String json) {
+    if (json.isEmpty) throw ArgumentError.value(json, 'json');
+    return _saveString(_perGame('marketplace_updates', gameKey), json);
+  }
+
+  /// The mod conflicts of [gameKey] the user does not want to hear of again,
+  /// see `conflictsKey`.
+  String? hiddenConflictsOf(String gameKey) =>
+      _prefs.getString(_perGame('hidden_conflicts', gameKey));
+
+  Future<bool> setHiddenConflictsOf(String gameKey, String key) {
+    if (key.isEmpty) throw ArgumentError.value(key, 'key');
+    return _saveString(_perGame('hidden_conflicts', gameKey), key);
+  }
+
   /// One-time notices, such as the anti-cheat warning before the first
   /// Silver Palace mod is enabled.
   bool noticeShown(String id) => _prefs.getBool(_noticeKey(id)) ?? false;
@@ -470,6 +520,18 @@ class ConfigService {
       return await _prefs.setBool(_noticeKey(id), true);
     } catch (e) {
       AppLog.error('Could not remember notice $id', error: e);
+      return false;
+    }
+  }
+
+  /// Whether Silver Palace mods were moved from `~mods` to `ModlinqMods`.
+  bool get spModsFolderMigrated => _prefs.getBool(_keySpModsFolderMigrated) ?? false;
+
+  Future<bool> setSpModsFolderMigrated() async {
+    try {
+      return await _prefs.setBool(_keySpModsFolderMigrated, true);
+    } catch (e) {
+      AppLog.error('Could not remember the Silver Palace folder migration', error: e);
       return false;
     }
   }
@@ -646,7 +708,10 @@ class ConfigService {
 
   List<String> get activeMods => _prefs.getStringList(_activeModsKey) ?? [];
   List<String> get favoriteMods => _prefs.getStringList(_favoriteModsKey) ?? [];
-  String get theme => _prefs.getString(_keyTheme) ?? 'dark-blue';
+  String get theme => _prefs.getString(_keyTheme) ?? 'dark';
+
+  /// Everything but light is dark, also the names old versions stored.
+  bool get isDarkTheme => theme != 'light';
   // dropped locales fall back to english instead of loading nothing
   String get language {
     final saved = _prefs.getString(_keyLanguage) ?? 'en';
@@ -728,15 +793,34 @@ class ConfigService {
     }
   }
 
-  Future<void> saveModPersistState(String modName, Map<String, String> state) async {
+  /// Stores the ini values of several mods, by mod name, in one write.
+  Future<void> saveModPersistStates(Map<String, Map<String, String>> states) async {
     try {
       final json = _prefs.getString(_keyModPersistStates);
       final all = json != null ? Map<String, dynamic>.from(jsonDecode(json)) : <String, dynamic>{};
-      all[modName.toLowerCase()] = state;
+      for (final MapEntry(key: modName, value: state) in states.entries) {
+        all[modName.toLowerCase()] = state;
+      }
       await _prefs.setString(_keyModPersistStates, jsonEncode(all));
     } catch (e) {
-      AppLog.error('ConfigService: saveModPersistState error: $e');
+      AppLog.error('ConfigService: saveModPersistStates error: $e');
     }
+  }
+
+  /// Lets the saved ini values of a mod follow its new name, which is also
+  /// part of their keys.
+  Future<void> renameModPersistState(String oldName, String newName) async {
+    final saved = getModPersistState(oldName);
+    if (saved == null) return;
+    final from = '\$\\mods\\${oldName.toLowerCase()}\\';
+    final to = '\$\\mods\\${newName.toLowerCase()}\\';
+    await clearModPersistState(oldName);
+    await saveModPersistStates({
+      newName: {
+        for (final MapEntry(:key, :value) in saved.entries)
+          key.startsWith(from) ? to + key.substring(from.length) : key: value,
+      },
+    });
   }
 
   Future<void> clearModPersistState(String modName) async {
@@ -792,12 +876,18 @@ class ConfigService {
   Future<bool> setWwPaths(String modsPath, String saveModsPath) =>
       setXxmiPaths('ww', modsPath, saveModsPath);
 
-  Future<bool> addActiveMod(String modId) async {
+  Future<bool> addActiveMod(String modId) => _addActiveMod(_activeModsKey, modId);
+
+  /// Records [modId] as on for [gameKey], whichever game is selected.
+  Future<bool> addXxmiActiveMod(String gameKey, String modId) =>
+      _addActiveMod(_xxmiKey(_keyActiveMods, gameKey), modId);
+
+  Future<bool> _addActiveMod(String key, String modId) async {
     try {
-      final mods = activeMods;
+      final mods = _prefs.getStringList(key) ?? [];
       if (!mods.contains(modId)) {
         mods.add(modId);
-        await _prefs.setStringList(_activeModsKey, mods);
+        await _prefs.setStringList(key, mods);
         await _saveToFile();
       }
       return true;
@@ -818,6 +908,85 @@ class ConfigService {
     } catch (e) {
       return false;
     }
+  }
+
+  /// [addActiveMod] or [removeActiveMod] for several mods of [gameKey] in one
+  /// write.
+  Future<bool> setModsActive(
+    String gameKey,
+    Iterable<String> names,
+    bool active,
+  ) async {
+    final key = _xxmiKey(
+      _keyActiveMods,
+      xxmiGames.contains(gameKey) ? gameKey : 'zzz',
+    );
+    final mods = (_prefs.getStringList(key) ?? const <String>[]).toSet();
+    active ? mods.addAll(names) : mods.removeAll(names.toSet());
+    if (!await _saveList(key, mods.toList())) return false;
+    await _saveToFile();
+    return true;
+  }
+
+  /// Files [names] of [gameKey] under the character or category [groupId], or
+  /// under none when that is null. One write, whatever the game.
+  Future<bool> setModGroups(
+    String gameKey,
+    Iterable<String> names,
+    String? groupId,
+  ) async {
+    final key = _modGroupsKey(gameKey);
+    final groups = _mapAt(key);
+    for (final name in names) {
+      if (name.isEmpty) throw ArgumentError.value(name, 'names');
+      if (groupId == null || groupId.isEmpty) {
+        final _ = groups.remove(name);
+      } else {
+        groups[name] = groupId;
+      }
+    }
+    if (!await _saveString(key, jsonEncode(groups))) return false;
+    await _saveToFile();
+    return true;
+  }
+
+  static String _modGroupsKey(String gameKey) => xxmiGames.contains(gameKey)
+      ? _xxmiKey(_keyModCharacterTags, gameKey)
+      : _perGame('mod_categories', gameKey);
+
+  /// Drops what is stored about [names] once they left the library of
+  /// [gameKey]: group, favourite, enabled state and marketplace install.
+  Future<bool> forgetMods(String gameKey, Set<String> names) async {
+    if (names.isEmpty) return true;
+    final groupsKey = _modGroupsKey(gameKey);
+    final groups = _mapAt(groupsKey)
+      ..removeWhere((name, _) => names.contains(name));
+    var saved = await _saveString(groupsKey, jsonEncode(groups));
+
+    final isXxmi = xxmiGames.contains(gameKey);
+    final lists = isXxmi
+        ? [_xxmiKey(_keyFavoriteMods, gameKey), _xxmiKey(_keyActiveMods, gameKey)]
+        : [_perGame('favorite_mods', gameKey), _perGame('enabled_mods', gameKey)];
+    for (final key in lists) {
+      final list = _prefs.getStringList(key) ?? const <String>[];
+      final left = list.where((name) => !names.contains(name)).toList();
+      if (left.length == list.length) continue;
+      saved = await _saveList(key, left) && saved;
+    }
+
+    final installs = marketplaceInstalls(gameKey);
+    final before = installs.length;
+    installs.removeWhere((_, name) => names.contains(name));
+    if (installs.length != before) {
+      saved = await _writeMarketplaceInstalls(gameKey, installs) && saved;
+    }
+
+    final hashes = libraryHashes?.forGame(gameKey);
+    for (final name in names) {
+      hashes?.forgetMod(name);
+    }
+    await _saveToFile();
+    return saved;
   }
 
   Future<bool> removeFavoriteMod(String modId) async {
@@ -865,30 +1034,6 @@ class ConfigService {
       return true;
     } catch (e) {
       return false;
-    }
-  }
-
-  Future<void> cleanupInvalidTags(List<String> validModIds) async {
-    try {
-      final tags = modCharacterTags;
-      final keysToRemove = <String>[];
-
-      for (final modId in tags.keys) {
-        if (!validModIds.contains(modId)) {
-          keysToRemove.add(modId);
-        }
-      }
-
-      for (final key in keysToRemove) {
-        tags.remove(key);
-      }
-
-      if (keysToRemove.isNotEmpty) {
-        await _prefs.setString(_modCharacterTagsKey, jsonEncode(tags));
-        await _saveToFile();
-      }
-    } catch (e) {
-      // ignore
     }
   }
 

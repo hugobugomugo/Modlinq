@@ -12,6 +12,8 @@ import '../../services/nte_game_detection.dart';
 import '../../services/nte_loader_installer.dart';
 import '../../services/nte_loader_service.dart';
 import '../../services/nte_mod_manager.dart';
+import '../../theme/hud_theme.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/state_providers.dart';
 
 enum _NteLoaderAction { install, uninstall, clean, anticensor, hideUid }
@@ -93,7 +95,9 @@ class _NteLoaderSectionState extends ConsumerState<NteLoaderSection> {
       // an error nobody could look up afterwards.
       AppLog.error('Loader action failed', error: e, stack: stack);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_friendlyError(e))));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(hudSnackBar(context, _friendlyError(e), failed: true));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -159,6 +163,7 @@ class _NteLoaderSectionState extends ConsumerState<NteLoaderSection> {
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: hudDangerButton(dialogContext),
             child: const Text('Clean'),
           ),
         ],
@@ -186,25 +191,17 @@ class _NteLoaderSectionState extends ConsumerState<NteLoaderSection> {
         const SettingsSectionTitle('Mod loader'),
         const SizedBox(height: 8),
         if (!packUsable) ...[const SettingNote(nteFilesDamagedMessage), const SizedBox(height: 8)],
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            installed
-                ? 'Installed for ${loader.edition.key.toUpperCase()} (${status!.proxyNames.join(', ')})'
-                : 'Missing: ${status?.missingFiles.join(', ') ?? 'unknown'}. '
-                      'Installs automatically when you enable a mod.',
-            style: TextStyle(
-              fontSize: 12,
-              color: installed ? Colors.green[600] : Colors.grey[600],
-              height: 1.4,
-            ),
-          ),
+        SettingNote(
+          installed
+              ? 'Installed for ${loader.edition.key.toUpperCase()} (${status!.proxyNames.join(', ')})'
+              : 'Missing: ${status?.missingFiles.join(', ') ?? 'unknown'}. '
+                    'Installs automatically when you enable a mod.',
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         _bundledSwitch('Anticensor', _anticensor, _NteLoaderAction.anticensor, enabled: packUsable),
         const SizedBox(height: 8),
         _bundledSwitch('Hide UID', _hideUid, _NteLoaderAction.hideUid, enabled: packUsable),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         _buttons(installed, packUsable: packUsable),
       ],
     );
@@ -217,7 +214,7 @@ class _NteLoaderSectionState extends ConsumerState<NteLoaderSection> {
     }
     return SettingRow(
       label: label,
-      trailing: Switch(
+      trailing: HudSwitch(
         value: value,
         // Installing a bundled mod needs the NTE pack's files.
         onChanged: _busy || !enabled ? null : (enable) => unawaited(_run(action, enable: enable)),

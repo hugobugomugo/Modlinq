@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_version.dart';
+import '../../integrity/integrity_provider.dart';
 import '../../packs/packs_provider.dart';
 import '../../services/app_log.dart';
 import '../../services/broken_mod_repair.dart';
@@ -15,9 +16,13 @@ import '../../services/defender_exclusions.dart';
 import '../../services/diagnostics_report.dart';
 import '../../services/gamebanana_client.dart';
 import '../../services/platform_service_factory.dart';
+import '../../theme/hud_colors.dart';
+import '../../theme/hud_text.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/path_helper.dart';
 import '../../utils/state_providers.dart';
 import 'defender_exclusions_button.dart';
+import 'integrity_panel.dart';
 import 'settings_widgets.dart';
 import 'uninstall_card.dart';
 
@@ -30,23 +35,20 @@ class MaintenanceSettingsPage extends ConsumerStatefulWidget {
 }
 
 class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPage> {
-  bool _repairBusy = false;
   bool _reinstallBusy = false;
   bool _exportBusy = false;
 
-  static const _buttonSpinner = SizedBox(
-    width: 16,
-    height: 16,
-    child: CircularProgressIndicator(strokeWidth: 2),
-  );
+  static const _buttonSpinner = SizedBox.square(dimension: 12, child: CircularProgressIndicator());
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = ref.watch(isDarkModeProvider);
     final defender = DefenderExclusions().supported;
     // Without unwrapPrevious a game switch would show, and repair, the
     // previous game's list while the new one loads.
     final broken = ref.watch(brokenModsProvider).unwrapPrevious().value;
+    final (checking, repairing) = ref.watch(
+      integrityProvider.select((s) => (s.running, s.repairing.isNotEmpty)),
+    );
     if (!mounted) throw StateError('maintenance page built while unmounted');
 
     return Column(
@@ -59,8 +61,8 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
           children: [
             OutlinedButton.icon(
               key: const ValueKey('setting-check_files'),
-              onPressed: _repairBusy ? null : () => unawaited(_checkFiles()),
-              icon: _repairBusy ? _buttonSpinner : const Icon(Icons.healing_rounded, size: 16),
+              onPressed: checking || repairing ? null : () => unawaited(_checkFiles()),
+              icon: checking ? _buttonSpinner : null,
               label: const Text('Check files'),
             ),
             OutlinedButton.icon(
@@ -68,33 +70,33 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
               onPressed: _reinstallBusy || broken == null || broken.mods.isEmpty
                   ? null
                   : () => unawaited(_reinstallBroken(broken)),
-              icon: _reinstallBusy ? _buttonSpinner : const Icon(Icons.build_rounded, size: 16),
+              icon: _reinstallBusy ? _buttonSpinner : null,
               label: const Text('Reinstall broken mods'),
             ),
           ],
         ),
         if (broken != null) ..._brokenStatus(broken),
-        const SizedBox(height: 24),
+        const IntegrityPanel(),
+        const SizedBox(height: 20),
         const SettingsSectionTitle('Diagnostics'),
-        const SizedBox(height: 16),
-        _buildDiagnostics(isDarkMode),
+        const SizedBox(height: 8),
+        _buildDiagnostics(),
         if (defender) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           const DefenderExclusionsButton(key: ValueKey('setting-defender')),
         ],
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
         const SettingsSectionTitle('Uninstall'),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         const UninstallCard(key: ValueKey('setting-uninstall')),
       ],
     );
   }
 
-  /// Today's pack check and repair, then the Games state again.
+  /// Checks everything, then the Games state again so both show the same.
   Future<void> _checkFiles() async {
-    if (_repairBusy) return;
     if (!mounted) return;
-    await _checkAndRepairInstall();
+    await ref.read(integrityProvider.notifier).start();
     if (!mounted) return;
     unawaited(ref.read(packsProvider.notifier).refresh());
   }
@@ -103,7 +105,7 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
   List<Widget> _brokenStatus(BrokenModScan broken) {
     if (!mounted) throw StateError('broken mod status built while unmounted');
     if (broken.unnamed < 0) throw StateError('negative unnamed count');
-    final style = TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4);
+    final style = HudText.small.copyWith(color: HudColors.of(context).muted);
     final unnamed = broken.unnamed;
     return [
       const SizedBox(height: 8),
@@ -195,19 +197,26 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
               'parts are moved to:',
             ),
             const SizedBox(height: 4),
-            SelectableText(backup, style: const TextStyle(fontSize: 11, fontFamily: 'monospace')),
+            SelectableText(backup, style: HudText.mono),
             const SizedBox(height: 12),
             Flexible(
               child: ListView(
                 shrinkWrap: true,
                 children: [
                   for (final mod in broken.mods)
-                    ListTile(
-                      dense: true,
-                      title: Text(mod.name),
-                      subtitle: mod.parts.isEmpty
-                          ? null
-                          : Text('${mod.parts.length} split part${mod.parts.length == 1 ? '' : 's'}'),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        spacing: 12,
+                        children: [
+                          Expanded(child: Text(mod.name)),
+                          if (mod.parts.isNotEmpty)
+                            Text(
+                              '${mod.parts.length} split part${mod.parts.length == 1 ? '' : 's'}',
+                              style: HudText.mono,
+                            ),
+                        ],
+                      ),
                     ),
                 ],
               ),
@@ -233,7 +242,7 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
   /// Freezes and failed installs used to leave nothing behind but a memory of
   /// what the window looked like. This is the part that turns that into a
   /// timestamped file.
-  Widget _buildDiagnostics(bool isDarkMode) {
+  Widget _buildDiagnostics() {
     if (!mounted) throw StateError('diagnostics built while unmounted');
     final entries = AppLog.recent(limit: 200);
     if (entries.length > 200) throw StateError('more log entries than asked for');
@@ -241,51 +250,24 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
         .where((e) => e.level == LogLevel.warn || e.level == LogLevel.error)
         .length;
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDarkMode
-            ? Colors.white.withValues(alpha: 0.03)
-            : Colors.black.withValues(alpha: 0.02),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDarkMode
-              ? Colors.white.withValues(alpha: 0.07)
-              : Colors.black.withValues(alpha: 0.05),
+    return FeatureCard(
+      children: [
+        const Text('Log file', style: HudText.title),
+        const SizedBox(height: 2),
+        SelectableText(
+          AppLog.filePath,
+          style: HudText.mono.copyWith(color: HudColors.of(context).muted),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Log file',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: isDarkMode ? Colors.grey[200] : Colors.grey[800],
-            ),
-          ),
-          const SizedBox(height: 4),
-          SelectableText(
-            AppLog.filePath,
-            style: TextStyle(
-              fontSize: 11,
-              fontFamily: 'monospace',
-              color: Colors.grey[600],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '${entries.length} entries this session'
-            '${problems > 0 ? ', $problems warning or error' : ''}. '
-            'A stall of the interface is recorded with the number of '
-            'milliseconds it lasted.',
-            style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
-          ),
-          const SizedBox(height: 12),
-          _buildDiagnosticsActions(),
-        ],
-      ),
+        const SizedBox(height: 8),
+        SettingNote(
+          '${entries.length} entries this session'
+          '${problems > 0 ? ', $problems warning or error' : ''}. '
+          'A stall of the interface is recorded with the number of '
+          'milliseconds it lasted.',
+        ),
+        const SizedBox(height: 12),
+        _buildDiagnosticsActions(),
+      ],
     );
   }
 
@@ -296,63 +278,32 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
       spacing: 8,
       runSpacing: 8,
       children: [
-        OutlinedButton.icon(
+        OutlinedButton(
           key: const ValueKey('setting-copy_log'),
           onPressed: () => unawaited(_copyDiagnostics()),
-          icon: const Icon(Icons.copy_rounded, size: 16),
-          label: const Text('Copy last 200 lines'),
+          child: const Text('Copy last 200 lines'),
         ),
-        OutlinedButton.icon(
+        OutlinedButton(
           key: const ValueKey('setting-open_log_folder'),
           onPressed: () => unawaited(_openLogFolder()),
-          icon: const Icon(Icons.folder_open_rounded, size: 16),
-          label: const Text('Open log folder'),
+          child: const Text('Open log folder'),
         ),
         OutlinedButton.icon(
           key: const ValueKey('setting-export_report'),
           onPressed: _exportBusy ? null : () => unawaited(_exportDiagnostics()),
-          icon: _exportBusy ? _buttonSpinner : const Icon(Icons.description_outlined, size: 16),
+          icon: _exportBusy ? _buttonSpinner : null,
           label: const Text('Export full report'),
         ),
-        OutlinedButton.icon(
+        OutlinedButton(
           key: const ValueKey('setting-write_test_entry'),
           onPressed: () {
             AppLog.info('Diagnostics: test entry from settings');
             setState(() {});
           },
-          icon: const Icon(Icons.bug_report_rounded, size: 16),
-          label: const Text('Write test entry'),
+          child: const Text('Write test entry'),
         ),
       ],
     );
-  }
-
-  /// Checks every installed game pack and repairs the damaged ones through
-  /// the Games panel's downloads, so antivirus damage is fixed without a
-  /// full reinstall and each repair can be cancelled there.
-  Future<void> _checkAndRepairInstall() async {
-    if (!mounted) return;
-    if (_repairBusy) throw StateError('check files is already running');
-    setState(() => _repairBusy = true);
-    try {
-      final lines = await ref.read(packsProvider.notifier).checkFiles();
-      var failed = false;
-      for (final line in lines) {
-        failed = failed || line.contains('failed');
-      }
-
-      AppLog.info('Pack check', details: lines.join('\n'));
-      if (!mounted) return;
-      _showSnack(
-        lines.isEmpty ? 'No game files installed' : lines.join('   '),
-        isError: failed,
-      );
-    } catch (e, stack) {
-      AppLog.error('Pack check or repair failed', error: e, stack: stack);
-      if (mounted) _showSnack('$e', isError: true);
-    } finally {
-      if (mounted) setState(() => _repairBusy = false);
-    }
   }
 
   /// Writes one file that answers what this install looks like.
@@ -393,9 +344,7 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
     );
 
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Diagnostics copied to the clipboard')),
-    );
+    _showSnack('Diagnostics copied to the clipboard');
   }
 
   Future<void> _openLogFolder() async {
@@ -407,19 +356,12 @@ class _MaintenanceSettingsPageState extends ConsumerState<MaintenanceSettingsPag
         .openUrlInBrowser(AppLog.directoryPath);
 
     if (!mounted || opened) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(AppLog.directoryPath)),
-    );
+    _showSnack(AppLog.directoryPath);
   }
 
   void _showSnack(String message, {bool isError = false}) {
     if (message.isEmpty) throw ArgumentError.value(message, 'message', 'must not be empty');
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? const Color(0xFFDC2626) : null,
-      ),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(hudSnackBar(context, message, failed: isError));
   }
 }

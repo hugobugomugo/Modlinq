@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../integrity/library_hashes.dart';
 import '../models/nte_mod.dart';
 import 'archive_formats.dart';
 import 'archive_service.dart';
@@ -20,9 +21,13 @@ class NteModLibrary {
   /// renaming — is identical, so the difference lives in this one set.
   final Set<String> payloadExtensions;
 
+  /// Follows what happens to the mods here, for the file check.
+  final LibraryHashes? hashes;
+
   NteModLibrary(
     this.rootPath, {
     this.payloadExtensions = defaultPayloadExtensions,
+    this.hashes,
   });
 
   static const Set<String> defaultPayloadExtensions = {'pak', 'asi'};
@@ -64,6 +69,8 @@ class NteModLibrary {
 
     final mods = <NteMod>[];
     for (final dir in _root.listSync().whereType<Directory>()) {
+      // What a delete or an update sets aside while it runs is no mod.
+      if (p.basename(dir.path).startsWith('.')) continue;
       mods.add(_readMod(dir.path));
     }
 
@@ -134,6 +141,7 @@ class NteModLibrary {
 
     ensureExists();
     _copyDirectory(source, target);
+    hashes?.recordMod(target.path);
 
     return _readMod(target.path);
   }
@@ -169,13 +177,14 @@ class NteModLibrary {
       );
       if (error != null) throw StateError(error);
 
-      final contentRoot = _flattenedRoot(staging.path);
+      final contentRoot = flattenedRoot(staging.path);
       if (!hasInstallablePayload(contentRoot, extensions: payloadExtensions)) {
         return null;
       }
 
       ensureExists();
       _copyDirectory(Directory(contentRoot), target);
+      hashes?.recordMod(target.path);
 
       return _readMod(target.path);
     } finally {
@@ -186,7 +195,7 @@ class NteModLibrary {
   /// Unwraps directories that contain nothing but a single subdirectory.
   ///
   /// Stops after [_maxWrapperDepth] levels; real archives nest a handful.
-  static String _flattenedRoot(String dirPath) {
+  static String flattenedRoot(String dirPath) {
     var current = dirPath;
 
     for (var i = 0; i < _maxWrapperDepth; i++) {
@@ -227,7 +236,15 @@ class NteModLibrary {
       Directory(parkedPath).deleteSync(recursive: true);
     }
     final parked = Directory(target).renameSync(parkedPath);
-    fresh.renameSync(target);
+    try {
+      fresh.renameSync(target);
+    } catch (_) {
+      parked.renameSync(target);
+      rethrow;
+    }
+    hashes
+      ?..forgetMod(replacement)
+      ..recordMod(target);
     parked.deleteSync(recursive: true);
   }
 
@@ -235,6 +252,7 @@ class NteModLibrary {
   void deleteMod(String name) {
     final dir = Directory(p.join(rootPath, name));
     if (dir.existsSync()) dir.deleteSync(recursive: true);
+    hashes?.forgetMod(name);
   }
 
   /// Renames a mod's folder, which is also its id.
@@ -265,6 +283,7 @@ class NteModLibrary {
     }
 
     source.renameSync(target.path);
+    hashes?.renameMod(oldName, trimmed);
     return _readMod(target.path);
   }
 
@@ -317,19 +336,27 @@ class NteModLibrary {
     return target;
   }
 
+  /// Copies [source] to [target], which must not exist yet: a copy that fails
+  /// halfway is removed again instead of showing up as a mod.
   static void _copyDirectory(Directory source, Directory target) {
-    target.createSync(recursive: true);
+    if (target.existsSync()) throw StateError('${target.path} is already there');
+    try {
+      target.createSync(recursive: true);
 
-    for (final entity in source.listSync(recursive: true)) {
-      final relative = p.relative(entity.path, from: source.path);
-      final destination = p.join(target.path, relative);
+      for (final entity in source.listSync(recursive: true)) {
+        final relative = p.relative(entity.path, from: source.path);
+        final destination = p.join(target.path, relative);
 
-      if (entity is Directory) {
-        Directory(destination).createSync(recursive: true);
-      } else if (entity is File) {
-        Directory(p.dirname(destination)).createSync(recursive: true);
-        entity.copySync(destination);
+        if (entity is Directory) {
+          Directory(destination).createSync(recursive: true);
+        } else if (entity is File) {
+          Directory(p.dirname(destination)).createSync(recursive: true);
+          entity.copySync(destination);
+        }
       }
+    } catch (_) {
+      if (target.existsSync()) target.deleteSync(recursive: true);
+      rethrow;
     }
   }
 }

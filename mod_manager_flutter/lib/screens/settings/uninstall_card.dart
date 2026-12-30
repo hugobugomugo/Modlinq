@@ -7,8 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/app_log.dart';
 import '../../services/uninstall_service.dart';
 import '../../services/uninstall_wiring.dart';
+import '../../theme/hud_text.dart';
+import '../../theme/hud_theme.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/format_bytes.dart';
 import '../../utils/state_providers.dart';
+import 'settings_widgets.dart';
 
 /// The Uninstall card: today's text, the per-step questions, the summary
 /// and the exit once Modlinq is gone.
@@ -28,42 +32,20 @@ class _UninstallCardState extends ConsumerState<UninstallCard> {
   Widget build(BuildContext context) {
     if (!mounted) throw StateError('uninstall card built while unmounted');
     if (_uninstallLabel.isEmpty) throw StateError('uninstall button without a label');
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFDC2626).withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: const Color(0xFFDC2626).withValues(alpha: 0.35),
+    return FeatureCard(
+      children: [
+        const SettingNote(
+          'Removes Modlinq and, if you want, everything it put on this '
+          'machine. Each part is asked separately, and nothing is removed '
+          'until you confirm the summary.',
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Removes Modlinq and, if you want, everything it put on this '
-            'machine. Each part is asked separately, and nothing is removed '
-            'until you confirm the summary.',
-            style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _uninstallBusy ? null : _startUninstall,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFDC2626),
-              side: const BorderSide(color: Color(0xFFDC2626)),
-            ),
-            icon: _uninstallBusy
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.delete_forever_rounded, size: 16),
-            label: const Text(_uninstallLabel),
-          ),
-        ],
-      ),
+        const SizedBox(height: 12),
+        OutlinedButton(
+          onPressed: _uninstallBusy ? null : _startUninstall,
+          style: hudDangerButton(context),
+          child: const Text(_uninstallLabel),
+        ),
+      ],
     );
   }
 
@@ -143,23 +125,14 @@ class _UninstallCardState extends ConsumerState<UninstallCard> {
                 Text(task.label),
                 if (task.bytes > 0) ...[
                   const SizedBox(height: 8),
-                  Text(
-                    formatBytes(task.bytes),
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
+                  Text(formatBytes(task.bytes), style: HudText.title),
                 ],
                 if (task.paths.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   for (final path in task.paths)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 3),
-                      child: SelectableText(
-                        path,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
+                      child: SelectableText(path, style: HudText.mono),
                     ),
                 ],
               ],
@@ -177,9 +150,7 @@ class _UninstallCardState extends ConsumerState<UninstallCard> {
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: TextButton.styleFrom(
-              foregroundColor: const Color(0xFFDC2626),
-            ),
+            style: hudDangerButton(dialogContext),
             child: const Text('Remove'),
           ),
         ],
@@ -209,13 +180,13 @@ class _UninstallCardState extends ConsumerState<UninstallCard> {
                 for (final task in chosen)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 6),
-                    child: Text('• ${task.label}'),
+                    child: RequirementRow(task.label),
                   ),
                 if (total > 0) ...[
                   const SizedBox(height: 8),
                   Text(
                     'Frees about ${formatBytes(total)}.',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    style: HudText.title,
                   ),
                 ],
                 if (selected.contains(UninstallStep.application)) ...[
@@ -235,9 +206,7 @@ class _UninstallCardState extends ConsumerState<UninstallCard> {
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: TextButton.styleFrom(
-              foregroundColor: const Color(0xFFDC2626),
-            ),
+            style: hudDangerButton(dialogContext),
             child: const Text('Uninstall'),
           ),
         ],
@@ -248,11 +217,6 @@ class _UninstallCardState extends ConsumerState<UninstallCard> {
   void _showSnack(String message, {bool isError = false}) {
     if (message.isEmpty) throw ArgumentError.value(message, 'message', 'must not be empty');
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? const Color(0xFFDC2626) : null,
-      ),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(hudSnackBar(context, message, failed: isError));
   }
 }

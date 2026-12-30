@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+
 import '../models/character_info.dart';
 import '../models/game_type.dart';
 import '../models/nte_mod.dart';
@@ -8,13 +11,26 @@ import '../utils/nte_characters.dart';
 import '../utils/silver_palace_characters.dart';
 import 'mod_notes.dart';
 import 'nte_mod_library.dart';
+import 'serial_section.dart';
 
 /// What the mods screen needs from a game whose mods are copied files rather
 /// than 3DMigoto symlinks.
 ///
 /// NTE and Deadlock differ in how files reach the game, not in how the user
 /// works with them, so the grid talks to this and never to a specific game.
+///
+/// Whatever changes files or the stored state goes through here, one change at
+/// a time per game: copies run in the background, and a second change would
+/// work on files the first one is still writing. Games implement the protected
+/// methods, which must not call the public ones.
 abstract class FileModManager {
+  static final Map<GameType, SerialSection> _changes = {
+    for (final game in GameType.values) game: SerialSection(),
+  };
+
+  SerialSection get _section =>
+      _changes[gameType] ?? (throw StateError('no section for $gameType'));
+
   GameType get gameType;
 
   /// The app-managed folder the mods were imported into.
@@ -24,7 +40,17 @@ abstract class FileModManager {
 
   /// Installs whatever should be enabled but is not, without ever
   /// uninstalling. Run on load so a mod the game had locked is retried.
-  Future<NteApplyResult> syncWithIntent();
+  Future<NteApplyResult> syncWithIntent() async {
+    await _section.enter();
+    try {
+      return await applyIntent();
+    } finally {
+      _section.leave();
+    }
+  }
+
+  @protected
+  Future<NteApplyResult> applyIntent();
 
   /// Copies folders and archives into the library. [skipped] collects sources
   /// that held nothing installable, with the reason.
@@ -41,13 +67,70 @@ abstract class FileModManager {
 
   bool isFavorite(String modName);
 
-  Future<NteApplyResult> setEnabled(String modName, bool enabled);
+  /// Turns a single mod on or off, applying the change immediately.
+  Future<NteApplyResult> setEnabled(String modName, bool enabled) =>
+      setAllEnabled([modName], enabled);
 
-  Future<NteApplyResult> setCategory(String modName, String? category);
+  /// [setEnabled] for several mods with one config write. One that fails does
+  /// not stop the others.
+  Future<NteApplyResult> setAllEnabled(
+    List<String> modNames,
+    bool enabled,
+  ) async {
+    await _section.enter();
+    try {
+      return await applyEnabled(modNames, enabled);
+    } finally {
+      _section.leave();
+    }
+  }
 
-  Future<void> delete(String modName);
+  @protected
+  Future<NteApplyResult> applyEnabled(List<String> modNames, bool enabled);
 
-  Future<NteMod> rename(String oldName, String newName);
+  /// Files a mod under [category], or under none when null.
+  Future<NteApplyResult> setCategory(String modName, String? category) =>
+      setAllCategories([modName], category);
+
+  /// [setCategory] for several mods with one config write.
+  Future<NteApplyResult> setAllCategories(
+    List<String> modNames,
+    String? category,
+  ) async {
+    await _section.enter();
+    try {
+      return await applyCategory(modNames, category);
+    } finally {
+      _section.leave();
+    }
+  }
+
+  @protected
+  Future<NteApplyResult> applyCategory(List<String> modNames, String? category);
+
+  Future<void> delete(String modName) async {
+    await _section.enter();
+    try {
+      await applyDelete(modName);
+    } finally {
+      _section.leave();
+    }
+  }
+
+  @protected
+  Future<void> applyDelete(String modName);
+
+  Future<NteMod> rename(String oldName, String newName) async {
+    await _section.enter();
+    try {
+      return await applyRename(oldName, newName);
+    } finally {
+      _section.leave();
+    }
+  }
+
+  @protected
+  Future<NteMod> applyRename(String oldName, String newName);
 
   Future<void> toggleFavorite(String modName);
 
@@ -112,8 +195,18 @@ class NteModsAdapter {
       imagePath: manager.previewImageFor(mod.name),
       isFavorite: manager.isFavorite(mod.name),
       notes: notes.isEmpty ? null : notes,
+      numberedPaks: {
+        for (final file in mod.files)
+          if (_numberedPak.hasMatch(file))
+            p.basenameWithoutExtension(file).toLowerCase(),
+      },
     );
   }
+
+  static final RegExp _numberedPak = RegExp(
+    r'_\d+_P\.(pak|ucas|utoc)$',
+    caseSensitive: false,
+  );
 
   /// Groups mods by character or user-defined category.
   ///
@@ -209,8 +302,6 @@ class NteModsAdapter {
       gameRunning: gameRunning,
     );
   }
-
-  Future<void> delete(ModInfo mod) => manager.delete(mod.id);
 
   Future<NteMod> rename(ModInfo mod, String newName) => manager.rename(mod.id, newName);
 

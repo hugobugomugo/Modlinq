@@ -1,7 +1,10 @@
 import 'dart:ui';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:modlinq/utils/state_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../integrity/library_hashes.dart';
 import '../models/character_info.dart';
 import '../utils/cancellation_token.dart';
 import 'config_service.dart';
@@ -16,7 +19,13 @@ class ApiService {
   static Future<void> initialize({ProviderContainer? container}) async {
     if (_configService == null) {
       final prefs = await SharedPreferences.getInstance();
-      _configService = ConfigService(prefs);
+      _configService = ConfigService(
+        prefs,
+        libraryHashes: LibraryHashStore(
+          LibraryHashStore.defaultRoot(),
+          settle: const Duration(seconds: 2),
+        ),
+      );
       await _configService!.loadFromFile();
     }
 
@@ -24,9 +33,18 @@ class ApiService {
       _container = container;
       final localeCode = _configService?.language ?? 'en';
       _container!.read(localeProvider.notifier).setValue(Locale(localeCode));
+      _container!.read(isDarkModeProvider.notifier).setValue(_configService?.isDarkTheme ?? true);
     }
 
     _modManager ??= ModManagerService(_configService!, _container!);
+  }
+
+  /// Runs the screens on the services of a test instead of the real profile.
+  @visibleForTesting
+  static void useServices(ConfigService config, ModManagerService manager, ProviderContainer container) {
+    _configService = config;
+    _modManager = manager;
+    _container = container;
   }
 
   /// Loads mod info for the current game.
@@ -154,15 +172,6 @@ class ApiService {
       return await _modManager!.renameMod(oldId, newName);
     } catch (e) {
       throw Exception('renameMod error: $e');
-    }
-  }
-
-  static Future<bool> deleteMod(String modId) async {
-    try {
-      await initialize();
-      return await _modManager!.deleteMod(modId);
-    } catch (e) {
-      throw Exception('deleteMod error: $e');
     }
   }
 

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as path;
 
+import '../packs/pack_installer.dart';
 import 'archive_formats.dart';
 import 'app_log.dart';
 
@@ -44,6 +46,7 @@ class ArchiveService {
   static Future<ArchiveExtractionResult> extractArchive({
     required File archiveFile,
     Directory? destinationDir,
+    PackCancel? cancel,
   }) async {
     try {
       AppLog.debug('ArchiveService: extracting ${archiveFile.path}');
@@ -54,6 +57,7 @@ class ArchiveService {
       final error = await unpackInto(
         archiveFile: archiveFile,
         destination: tempExtractDir,
+        cancel: cancel,
       );
 
       if (error != null) {
@@ -84,11 +88,16 @@ class ArchiveService {
   /// Returns null on success or the reason it failed. This is the one place
   /// that knows which format needs which unpacker, so the NTE library shares
   /// it instead of keeping a second, narrower list of its own.
+  ///
+  /// [cancel] stops a zip between two files and ends 7-Zip. A tarball, which
+  /// has no such seam, runs to its end. Whatever was written stays: the caller
+  /// drops [destination].
   static Future<String?> unpackInto({
     required File archiveFile,
     required Directory destination,
+    PackCancel? cancel,
   }) async {
-    final error = await _unpackRaw(archiveFile, destination);
+    final error = await _unpackRaw(archiveFile, destination, cancel);
     if (error != null) return error;
 
     try {
@@ -142,12 +151,13 @@ class ArchiveService {
   static Future<String?> _unpackRaw(
     File archiveFile,
     Directory destination,
+    PackCancel? cancel,
   ) async {
     final extension = ArchiveFormats.extensionOf(archiveFile.path);
 
     if (extension == 'zip') {
       AppLog.debug('ArchiveService: zip archive');
-      final extracted = await _extractZip(archiveFile, destination);
+      final extracted = await _extractZip(archiveFile, destination, cancel);
       return extracted ? null : 'could not extract archive';
     }
 
@@ -158,7 +168,7 @@ class ArchiveService {
 
     if (ArchiveFormats.needsExternalTool(archiveFile.path)) {
       AppLog.debug('ArchiveService: rar/7z archive');
-      return (await _extractWith7Zip(archiveFile, destination)).error;
+      return (await _extractWith7Zip(archiveFile, destination, cancel)).error;
     }
 
     return 'archive format not supported';
@@ -169,13 +179,21 @@ class ArchiveService {
   /// `ZipDecoder.decodeBytes` is synchronous CPU work over the whole archive.
   /// Running it on the UI isolate froze the window for as long as it took —
   /// seconds for the 200 MB packs the marketplace hands over.
-  static Future<bool> _extractZip(File archiveFile, Directory destination) async {
-    final archivePath = archiveFile.path;
-    final destinationPath = destination.path;
+  static Future<bool> _extractZip(
+    File archiveFile,
+    Directory destination,
+    PackCancel? cancel,
+  ) async {
+    final fromIsolate = ReceivePort();
+    final listener = fromIsolate.listen((control) {
+      if (control is SendPort) cancel?.bindIsolate(control);
+    });
 
     try {
-      final extracted = await Isolate.run(
-        () => extractZipSync(archivePath, destinationPath),
+      final extracted = await _unzipInIsolate(
+        archiveFile.path,
+        destination.path,
+        fromIsolate.sendPort,
       );
 
       AppLog.debug('ArchiveService: zip extracted, files: $extracted');
@@ -183,18 +201,50 @@ class ArchiveService {
     } catch (e) {
       AppLog.error('ArchiveService: zip extraction failed: $e');
       return false;
+    } finally {
+      cancel?.unbindIsolate();
+      await listener.cancel();
+      fromIsolate.close();
     }
   }
+
+  /// Static and fed only strings and a port, so the closure cannot drag
+  /// anything unsendable along.
+  static Future<int> _unzipInIsolate(
+    String archivePath,
+    String destinationPath,
+    SendPort toMain,
+  ) => Isolate.run(() async {
+    final abort = DownloadAbort(toMain);
+    try {
+      var extracted = 0;
+      for (final _ in _unzip(archivePath, destinationPath)) {
+        extracted++;
+        // Lets a cancel waiting on the port in.
+        await Future<void>.delayed(Duration.zero);
+        abort.throwIfRequested();
+      }
+      return extracted;
+    } finally {
+      abort.close();
+    }
+  });
 
   /// The actual unpacking, free of anything isolate-unfriendly.
   ///
   /// Returns how many files were written. Entries whose path would escape the
   /// destination are skipped rather than trusted.
-  static int extractZipSync(String archivePath, String destinationPath) {
+  static int extractZipSync(String archivePath, String destinationPath) =>
+      _unzip(archivePath, destinationPath).length;
+
+  /// Unpacks as it is iterated and gives the path of each file it wrote.
+  static Iterable<String> _unzip(
+    String archivePath,
+    String destinationPath,
+  ) sync* {
     final bytes = File(archivePath).readAsBytesSync();
     final archive = ZipDecoder().decodeBytes(bytes, verify: true);
 
-    var extracted = 0;
     for (final file in archive) {
       final sanitizedPath = _sanitizeArchivePath(destinationPath, file.name);
       if (sanitizedPath == null) continue;
@@ -203,13 +253,11 @@ class ArchiveService {
         File(sanitizedPath)
           ..createSync(recursive: true)
           ..writeAsBytesSync(file.content as List<int>);
-        extracted++;
+        yield sanitizedPath;
       } else {
         Directory(sanitizedPath).createSync(recursive: true);
       }
     }
-
-    return extracted;
   }
 
   /// Unpacks tar and the compressed tarballs, none of which need a tool.
@@ -240,6 +288,7 @@ class ArchiveService {
   static Future<_ExtractionOutcome> _extractWith7Zip(
     File archiveFile,
     Directory destination,
+    PackCancel? cancel,
   ) async {
     final sevenZipPath = await _locate7Zip();
     if (sevenZipPath == null) {
@@ -251,15 +300,25 @@ class ArchiveService {
 
     AppLog.debug('ArchiveService: using 7-zip: $sevenZipPath');
 
-    final result = await Process.run(sevenZipPath, [
+    final process = await Process.start(sevenZipPath, [
       'x',
       archiveFile.path,
       '-o${destination.path}',
       '-y',
     ]);
+    // Closed, or an archive with a password waits for one forever.
+    process.stdin.close().ignore();
+    unawaited(cancel?.done.then((_) => process.kill(ProcessSignal.sigkill)));
 
-    if (result.exitCode != 0) {
-      final errorOutput = result.stderr.toString().trim();
+    // Both pipes are read to their end: a full one blocks 7-Zip, and where 7z
+    // is a wrapper script they stay open until the real one is gone too.
+    final (_, stderr) = await (
+      process.stdout.drain<void>(),
+      process.stderr.transform(systemEncoding.decoder).join(),
+    ).wait;
+
+    if (await process.exitCode != 0) {
+      final errorOutput = stderr.trim();
       AppLog.error('ArchiveService: 7-zip error: $errorOutput');
       return _ExtractionOutcome(
         false,

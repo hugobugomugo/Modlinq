@@ -23,11 +23,18 @@ class _FakeMods implements SwitchableMods {
   Future<Set<String>> active() async => {...on};
 
   @override
-  Future<bool> setActive(String modName, bool active) async {
-    if (modName == crashOn) throw StateError('killed');
-    calls.add('${active ? '+' : '-'}$modName');
-    if (stuck.contains(modName)) return false;
-    return active ? on.add(modName) : on.remove(modName);
+  Future<Map<String, String>> setActive(List<String> modNames, bool active) async {
+    final failed = <String, String>{};
+    for (final name in modNames) {
+      if (name == crashOn) throw StateError('killed');
+      calls.add('${active ? '+' : '-'}$name');
+      if (stuck.contains(name)) {
+        failed[name] = 'stuck';
+      } else {
+        final _ = active ? on.add(name) : on.remove(name);
+      }
+    }
+    return failed;
   }
 }
 
@@ -214,5 +221,57 @@ void main() {
     for (final module in GameRegistry.modules) {
       expect(module.libraryKeys, contains('mod_profiles_${module.key}'));
     }
+  });
+
+  test('renaming a profile keeps its mods, its place and its use', () {
+    final profiles = ModProfiles(
+      current: 'Main',
+      selections: const {
+        'Main': ['a'],
+        'Test': ['b'],
+      },
+      switching: true,
+    );
+
+    final renamed = profiles.withRenamed('Main', ' Raid ');
+    expect(renamed.names, ['Raid', 'Test']);
+    expect(renamed.current, 'Raid');
+    expect(renamed.selections['Raid'], ['a']);
+    expect(renamed.switching, isTrue);
+    expect(renamed.withRenamed('Test', 'TEST').current, 'Raid');
+    expect(renamed.withRenamed('Test', 'TEST').names, ['Raid', 'TEST']);
+
+    expect(profiles.problemWith('main'), isNotNull);
+    expect(profiles.problemWith('main', renaming: 'Main'), isNull);
+    expect(() => profiles.withRenamed('Main', 'test'), throwsArgumentError);
+    expect(() => profiles.withRenamed('Main', ' '), throwsArgumentError);
+    expect(() => profiles.withRenamed('Gone', 'New'), throwsArgumentError);
+  });
+
+  test('a full list of profiles can still be renamed', () {
+    final full = ModProfiles(
+      current: 'P0',
+      selections: {
+        for (var i = 0; i < ModProfiles.maxProfiles; i++) 'P$i': const [],
+      },
+    );
+
+    expect(full.problemWith('New'), isNotNull);
+    expect(full.withRenamed('P0', 'New').names, hasLength(50));
+  });
+
+  test('a deleted mod leaves every profile', () {
+    final profiles = ModProfiles(
+      current: 'Main',
+      selections: const {
+        'Main': ['a', 'b'],
+        'Test': ['b', 'c'],
+      },
+    );
+
+    expect(profiles.withoutMods({'b', 'x'}).selections, {
+      'Main': ['a'],
+      'Test': ['c'],
+    });
   });
 }

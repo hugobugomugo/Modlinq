@@ -14,6 +14,10 @@ import '../../packs/packs_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/app_log.dart';
 import '../../services/update_service.dart';
+import '../../theme/hud_colors.dart';
+import '../../theme/hud_text.dart';
+import '../../theme/hud_theme.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/format_bytes.dart';
 import '../../utils/path_helper.dart';
 import '../../utils/state_providers.dart';
@@ -98,7 +102,7 @@ class RemoveGameDialog extends StatefulWidget {
       protectedPaths: [PathHelper.getAppDataPath(), UpdateService.installDir().path],
     ).remove(module, keepMods: keepMods);
     if (report.refusedRunning) {
-      messenger?.showSnackBar(SnackBar(content: Text('Close ${module.displayName} first')));
+      _tell(messenger, 'Close ${module.displayName} first');
       return;
     }
 
@@ -110,10 +114,15 @@ class RemoveGameDialog extends StatefulWidget {
     if (report.failed.isNotEmpty) {
       final steps = [for (final entry in report.failed.entries) '${entry.key}: ${entry.value}'];
       AppLog.warn('Removing ${module.key} left steps undone', details: steps.join('\n'));
-      messenger?.showSnackBar(
-        SnackBar(content: Text('${module.displayName} removed, but not all of it: ${steps.join('; ')}')),
-      );
+      _tell(messenger, '${module.displayName} removed, but not all of it: ${steps.join('; ')}');
     }
+  }
+
+  /// The row that opened the dialog may be gone by now, its messenger is not.
+  static void _tell(ScaffoldMessengerState? messenger, String text) {
+    if (text.isEmpty) throw ArgumentError.value(text, 'text', 'must not be empty');
+    if (messenger == null || !messenger.mounted) return;
+    messenger.showSnackBar(hudSnackBar(messenger.context, text, failed: true));
   }
 
   @override
@@ -152,24 +161,38 @@ class _RemoveGameDialogState extends State<RemoveGameDialog> {
 
     return AlertDialog(
       title: Text('Remove ${widget.module.displayName}'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CheckboxListTile(
-            value: _keep,
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            title: Text(keepLabel),
-            onChanged: (value) => setState(() => _keep = value ?? true),
-          ),
-          if (!_keep && path != null && path.isNotEmpty)
-            Text('Deletes $path', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-        ],
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Deletes the game pack and the files Modlinq put into the game folder. '
+              'Your game install is not touched.',
+            ),
+            const SizedBox(height: 12),
+            HudTickRow(
+              value: _keep,
+              label: keepLabel,
+              onChanged: (value) => setState(() => _keep = value),
+            ),
+            if (!_keep && path != null && path.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text('Deletes your mods in', style: TextStyle(color: HudColors.of(context).danger)),
+              const SizedBox(height: 2),
+              SelectableText(path, style: HudText.mono),
+            ],
+          ],
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.of(context).pop(_keep), child: const Text('Remove')),
+        OutlinedButton(
+          style: hudDangerButton(context),
+          onPressed: () => Navigator.of(context).pop(_keep),
+          child: const Text('Remove'),
+        ),
       ],
     );
   }

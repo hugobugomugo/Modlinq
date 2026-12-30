@@ -89,6 +89,14 @@ class NteApplyResult {
     this.gameRunning = false,
   });
 
+  NteApplyResult withErrors(Map<String, String> more) => NteApplyResult(
+    applied: applied,
+    locked: locked,
+    errors: {...errors, ...more},
+    loaderRepaired: loaderRepaired,
+    gameRunning: gameRunning,
+  );
+
   bool get hasFailures => locked.isNotEmpty || errors.isNotEmpty;
 
   NteApplyResult copyWith({bool? loaderRepaired, bool? gameRunning}) =>

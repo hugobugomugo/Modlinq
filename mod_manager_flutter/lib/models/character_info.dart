@@ -47,6 +47,11 @@ class ModInfo {
   /// mods without any and for the 3DMigoto games.
   final List<String>? notes;
 
+  /// The pak files of a mod that end in `_NN_P`, in lower case without their
+  /// extension. Of two files that replace the same thing, the game takes the
+  /// one with the higher number.
+  final Set<String> numberedPaks;
+
   ModInfo({
     required this.id,
     required this.name,
@@ -57,6 +62,7 @@ class ModInfo {
     this.isFavorite = false,
     this.keybinds,
     this.notes,
+    this.numberedPaks = const {},
   });
 
   factory ModInfo.fromJson(Map<String, dynamic> json) {
@@ -99,6 +105,7 @@ class ModInfo {
     bool? isFavorite,
     List<KeybindInfo>? keybinds,
     List<String>? notes,
+    Set<String>? numberedPaks,
   }) {
     return ModInfo(
       id: id ?? this.id,
@@ -110,6 +117,7 @@ class ModInfo {
       isFavorite: isFavorite ?? this.isFavorite,
       keybinds: keybinds ?? this.keybinds,
       notes: notes ?? this.notes,
+      numberedPaks: numberedPaks ?? this.numberedPaks,
     );
   }
 }

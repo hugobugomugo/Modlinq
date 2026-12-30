@@ -1,12 +1,13 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import '../games/game_module.dart';
 import '../games/game_registry.dart';
 import '../utils/path_helper.dart';
 import 'app_log.dart';
 import 'app_remover.dart';
 import 'config_service.dart';
-import 'nte_mod_manager.dart';
 import 'uninstall_service.dart';
 import 'update_service.dart';
 
@@ -30,14 +31,18 @@ class UninstallWiring {
     );
   }
 
+  /// The mod libraries: kept when only the settings go, deleted when the user
+  /// says so. A 3DMigoto game's library is a folder the user picked. Outside
+  /// the app's own data it is theirs, so it is not on the list.
   static List<Directory> _libraryDirs(ConfigService config) {
-    final paths = <String>{
-      NteModManager.resolveLibraryPath(config),
-      if (config.deadlockLibraryPath case final path? when path.isNotEmpty)
-        path,
-      if (config.libraryPathOf('sp') case final path? when path.isNotEmpty)
-        path,
-    };
+    final appData = p.canonicalize(PathHelper.getAppDataPath());
+    final paths = <String>{};
+    for (final module in GameRegistry.modules) {
+      final path = module.libraryPath(config);
+      if (path == null || path.trim().isEmpty) continue;
+      final ours = p.isWithin(appData, p.canonicalize(path));
+      if (ours || module.caps.usesPakMods) paths.add(path);
+    }
 
     return paths
         .map(Directory.new)

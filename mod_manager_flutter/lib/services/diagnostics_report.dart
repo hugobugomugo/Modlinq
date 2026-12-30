@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 
@@ -7,6 +8,9 @@ import '../core/app_version.dart';
 import '../games/deadlock/deadlock_gameinfo.dart';
 import '../games/silver_palace/silver_palace_detection.dart';
 import '../games/silver_palace/silver_palace_manager.dart';
+import '../integrity/file_scan.dart';
+import '../integrity/integrity_check.dart';
+import '../integrity/library_hashes.dart';
 import '../packs/pack_contents.dart';
 import '../packs/pack_store.dart';
 import 'app_log.dart';
@@ -30,7 +34,11 @@ class DiagnosticsReport {
 
   final ConfigService config;
   final PackStore packs;
+  final LibraryHashStore hashes;
   final DefenderExclusions defender;
+
+  /// What "Check files" wrote about its last run.
+  final String lastCheckFile;
 
   /// The log tail to append. Injected so tests do not need a log file.
   final String Function() logTail;
@@ -40,10 +48,14 @@ class DiagnosticsReport {
   DiagnosticsReport({
     required this.config,
     PackStore? packs,
+    LibraryHashStore? hashes,
     DefenderExclusions? defender,
+    String? lastCheckFile,
     String Function()? logTail,
     DateTime Function()? now,
   }) : packs = packs ?? PackStore(PackStore.defaultRoot()),
+       hashes = hashes ?? LibraryHashStore(LibraryHashStore.defaultRoot()),
+       lastCheckFile = lastCheckFile ?? lastCheckPath(),
        defender = defender ?? DefenderExclusions(),
        logTail = logTail ?? (() => AppLog.recentAsText()),
        now = now ?? DateTime.now;
@@ -53,6 +65,7 @@ class DiagnosticsReport {
 
     await _section(out, 'modlinq', _environment);
     await _section(out, 'bundle', _bundle);
+    await _section(out, 'integrity', _integrity);
     await _section(out, 'defender', _defender);
     await _section(out, 'config', _config);
     await _section(out, 'nte', _nte);
@@ -126,6 +139,36 @@ class DiagnosticsReport {
       );
     }
   }
+
+  /// What the last "Check files" found, and how many mods it can compare.
+  Future<void> _integrity(StringBuffer out) async {
+    final last = File(lastCheckFile);
+    if (last.existsSync()) {
+      final lines = await last.readAsLines();
+      for (final line in lines.take(maxFindingsPerStage + 1)) {
+        out.writeln(line);
+      }
+    } else {
+      out.writeln('last check: none');
+    }
+    if (packKeys.length > 16) throw StateError('too many pack keys');
+
+    for (final key in packKeys) {
+      out.writeln('library hashes: $key ${await _recordedMods(key)}');
+    }
+  }
+
+  Future<String> _recordedMods(String key) async {
+    if (key.isEmpty) throw ArgumentError.value(key, 'key', 'must not be empty');
+    try {
+      return '${await _countRecords(hashes.fileOf(key), key)} mods';
+    } catch (e) {
+      return 'unreadable: $e';
+    }
+  }
+
+  static Future<int> _countRecords(String path, String key) =>
+      Isolate.run(() => LibraryRecords.readSync(path, key).mods.length);
 
   Future<void> _defender(StringBuffer out) async {
     if (!defender.supported) {
@@ -221,9 +264,10 @@ class DiagnosticsReport {
     final install = SilverPalaceDetection.validate(gamePath);
     out.writeln('detected:  valid=${install.valid}');
     out.writeln(
-      '~mods:     ${install.pakModsPath} '
+      'mods dir: ${install.pakModsPath} '
       'exists=${Directory(install.pakModsPath).existsSync()}',
     );
+    out.writeln('migrated: ${config.spModsFolderMigrated}');
     out.writeln('library:   ${SilverPalaceModManager.resolveLibraryPath(config)}');
     out.writeln('enabled:   ${jsonEncode(config.enabledModsOf('sp'))}');
   }

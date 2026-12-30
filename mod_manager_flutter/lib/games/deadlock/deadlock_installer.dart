@@ -36,7 +36,10 @@ class DeadlockModInstaller {
 
   static const int maxSlot = 99;
 
-  String get addonsDir => p.join(gameRoot, 'game', 'citadel', 'addons');
+  String get addonsDir => addonsDirOf(gameRoot);
+
+  static String addonsDirOf(String gameRoot) =>
+      p.join(gameRoot, 'game', 'citadel', 'addons');
 
   int? slotOf(String modName) => slots.slots[modName];
 
@@ -46,6 +49,20 @@ class DeadlockModInstaller {
     if (slot == null) return false;
 
     return File(p.join(addonsDir, '${_prefix(slot)}_dir.vpk')).existsSync();
+  }
+
+  /// Gives each of [modNames] a slot, as long as there are free ones.
+  ///
+  /// Comes before copying several mods: files whose slot was never stored
+  /// belong to no mod, and nothing would take them out of the game again.
+  Future<void> reserve(Iterable<String> modNames) async {
+    final next = Map.of(slots.slots);
+    for (final name in modNames) {
+      final slot = next[name] ?? _freeSlot(next.values.toSet());
+      if (slot == null) break;
+      next[name] = slot;
+    }
+    await slots.save(next);
   }
 
   /// Copies [modDir]'s archives into the game under the next free slot.
@@ -123,6 +140,32 @@ class DeadlockModInstaller {
     await slots.save(Map.of(slots.slots)..[modName] = slot);
   }
 
+  /// The files [slot] should hold for the mod in [modDir], to its archives.
+  Map<String, String> gameCopiesOf(int slot, String modDir) {
+    if (slot < 1 || slot > maxSlot) throw RangeError.range(slot, 1, maxSlot);
+    return {
+      for (final archive in _archivesIn(modDir))
+        p.join(addonsDir, '${_prefix(slot)}${_suffixOf(archive)}'): archive,
+    };
+  }
+
+  /// Archives in the game that load in a slot no mod holds, or were left by
+  /// an interrupted swap. Looks at the first [maxEntries] files.
+  List<String> foreignFiles(Set<int> takenSlots, int maxEntries) {
+    if (maxEntries < 1) throw ArgumentError.value(maxEntries, 'maxEntries');
+    final dir = Directory(addonsDir);
+    if (!dir.existsSync()) return const [];
+
+    final foreign = <String>[];
+    for (final file in dir.listSync().whereType<File>().take(maxEntries)) {
+      final name = p.basename(file.path);
+      final slot = RegExp(r'^pak(\d\d)_.*\.vpk$').firstMatch(name)?.group(1);
+      final isFree = slot != null && !takenSlots.contains(int.parse(slot));
+      if (isFree || name.startsWith('${_swapPrefix}_')) foreign.add(name);
+    }
+    return foreign..sort();
+  }
+
   /// `.vpk` files of a mod folder, index first so it is copied first.
   List<String> _archivesIn(String modDir) {
     final dir = Directory(modDir);
@@ -180,15 +223,16 @@ class DeadlockModInstaller {
     }
   }
 
-  int _nextFreeSlot() {
-    final taken = slots.slots.values.toSet();
+  int _nextFreeSlot() =>
+      _freeSlot(slots.slots.values.toSet()) ??
+      (throw StateError(
+        'Deadlock only loads $maxSlot mods at once, disable one first',
+      ));
 
+  static int? _freeSlot(Set<int> taken) {
     for (var slot = 1; slot <= maxSlot; slot++) {
       if (!taken.contains(slot)) return slot;
     }
-
-    throw StateError(
-      'Deadlock only loads $maxSlot mods at once, disable one first',
-    );
+    return null;
   }
 }

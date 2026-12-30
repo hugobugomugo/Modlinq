@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:modlinq/integrity/library_hashes.dart';
 import 'package:modlinq/services/config_service.dart';
 import 'package:modlinq/services/defender_exclusions.dart';
 import 'package:modlinq/services/diagnostics_report.dart';
@@ -33,6 +34,8 @@ void main() {
     packs: packs,
     defender:
         defender ?? DefenderExclusions(supported: false, run: (_) async => throw 'no'),
+    lastCheckFile: p.join(tmp.path, 'last-check.txt'),
+    hashes: LibraryHashStore(p.join(tmp.path, 'hashes')),
     logTail: () => 'LOGLINE-ONE\nLOGLINE-TWO',
     now: () => DateTime.utc(2026, 9, 28, 14, 5, 6),
   );
@@ -55,6 +58,7 @@ void main() {
     for (final section in [
       '== modlinq ==',
       '== bundle ==',
+      '== integrity ==',
       '== defender ==',
       '== config ==',
       '== nte ==',
@@ -92,6 +96,8 @@ void main() {
       config: fresh,
       packs: packs,
       defender: DefenderExclusions(supported: false, run: (_) async => throw 'no'),
+      lastCheckFile: p.join(tmp.path, 'last-check.txt'),
+      hashes: LibraryHashStore(p.join(tmp.path, 'hashes')),
       logTail: () => '',
     ).build();
 
@@ -131,11 +137,34 @@ void main() {
     expect(await report().build(), matches(RegExp(r'^sp +ok$', multiLine: true)));
   });
 
+  test('the last file check and the recorded mods are listed', () async {
+    final before = await report().build();
+    expect(before, contains('last check: none'));
+    expect(before, contains('library hashes: sp 0 mods'));
+
+    File(p.join(tmp.path, 'last-check.txt'))
+        .writeAsStringSync('checked now in 3 s\nmods linkMissing zzz A: gone\n');
+    final store = LibraryHashStore(p.join(tmp.path, 'hashes'));
+    for (final mod in ['A', 'B']) {
+      final dir = p.join(tmp.path, 'library', mod);
+      File(p.join(dir, 'a.pak')).createSync(recursive: true);
+      expect(await store.recordMod('sp', dir), isTrue);
+    }
+    File(store.fileOf('nte')).writeAsStringSync('garbage');
+
+    final text = await report().build();
+    expect(text, contains('checked now in 3 s\nmods linkMissing zzz A: gone\n'));
+    expect(text, contains('library hashes: sp 2 mods'));
+    expect(text, contains('library hashes: nte unreadable'));
+  });
+
   test('a section that throws does not take the report with it', () async {
     final text = await DiagnosticsReport(
       config: config,
       packs: _ThrowingStore(p.join(tmp.path, 'packs')),
       defender: DefenderExclusions(supported: false, run: (_) async => throw 'no'),
+      lastCheckFile: p.join(tmp.path, 'last-check.txt'),
+      hashes: LibraryHashStore(p.join(tmp.path, 'hashes')),
       logTail: () => 'STILL-HERE',
     ).build();
 

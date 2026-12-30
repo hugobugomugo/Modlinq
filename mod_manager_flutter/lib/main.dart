@@ -4,30 +4,35 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import 'package:window_manager/window_manager.dart';
 import 'dart:io';
 import 'core/constants.dart';
 import 'games/game_registry.dart';
 import 'packs/pack_store.dart';
 import 'packs/packs_provider.dart';
+import 'screens/instance_gate.dart';
 import 'screens/mods_screen.dart';
+import 'screens/settings/games_page.dart';
 import 'screens/settings/settings_screen.dart';
+import 'screens/settings/settings_widgets.dart';
 import 'screens/welcome_screen.dart';
 import 'screens/marketplace_screen.dart';
 import 'utils/state_providers.dart';
 import 'services/api_service.dart';
 import 'core/app_version.dart';
 import 'l10n/app_localizations.dart';
-import 'screens/components/game_rail_sidebar.dart';
-import 'screens/components/games_panel.dart';
+import 'screens/components/app_sidebar.dart';
 import 'screens/components/resume_queue_dialog.dart';
+import 'screens/components/title_bar.dart';
 import 'screens/components/update_dialog.dart';
 import 'services/app_log.dart';
 import 'services/elevated_file_copy.dart';
 import 'services/marketplace_queue_store.dart';
 import 'services/nte_loader_task.dart';
 import 'services/ui_stall_watchdog.dart';
+import 'theme/hud_text.dart';
+import 'theme/hud_theme.dart';
+import 'theme/hud_widgets.dart';
 
 Future<void> main(List<String> args) async {
   if (await _runElevatedTask(args)) exit(0);
@@ -35,6 +40,7 @@ Future<void> main(List<String> args) async {
   _initLogging();
 
   WidgetsFlutterBinding.ensureInitialized();
+  HudText.registerLicenses();
   await _showWindow();
 
   // Ticks on the UI isolate: a late tick is proof the thread was blocked, and
@@ -42,7 +48,7 @@ Future<void> main(List<String> args) async {
   UiStallWatchdog().start();
 
   runZonedGuarded(
-    () => runApp(const ProviderScope(child: MyApp())),
+    () => runApp(const InstanceGate(child: ProviderScope(child: MyApp()))),
     (error, stack) => AppLog.error('Uncaught error', error: error, stack: stack),
   );
 }
@@ -178,77 +184,13 @@ class _MyAppState extends ConsumerState<MyApp> {
       ],
       onGenerateTitle: (context) => context.loc.t('app.title'),
       home: _isLoading
-          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          ? const Scaffold(body: HudLoading('Loading'))
           : (_isFirstRun
                 ? WelcomeScreen(onComplete: _onWelcomeComplete)
                 : const MainScreen()),
       debugShowCheckedModeBanner: false,
-      theme: _appTheme(isDarkMode),
-    );
-  }
-
-  static const _primarySwatch = MaterialColor(0xFF0EA5E9, <int, Color>{
-    50: Color(0xFFE0F7FA),
-    100: Color(0xFFB3ECF2),
-    200: Color(0xFF80E0EA),
-    300: Color(0xFF4DD4E2),
-    400: Color(0xFF26C9DA),
-    500: Color(0xFF0EA5E9),
-    600: Color(0xFF0C94D1),
-    700: Color(0xFF0A82B9),
-    800: Color(0xFF0870A1),
-    900: Color(0xFF064E89),
-  });
-
-  ThemeData _appTheme(bool isDarkMode) => ThemeData(
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: const Color(0xFF0EA5E9),
-      brightness: isDarkMode ? Brightness.dark : Brightness.light,
-    ),
-    useMaterial3: true,
-    scaffoldBackgroundColor: isDarkMode
-        ? const Color(0xFF0F0F0F)
-        : const Color(0xFFF5F5F5),
-    cardColor: isDarkMode ? const Color(0xFF1A1A1A) : Colors.white,
-    primarySwatch: _primarySwatch,
-    brightness: isDarkMode ? Brightness.dark : Brightness.light,
-    cardTheme: CardThemeData(
-      elevation: isDarkMode ? 8 : 4,
-      shadowColor: isDarkMode
-          ? Colors.black.withValues(alpha: 0.3)
-          : Colors.black.withValues(alpha: 0.1),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
-    ),
-    elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
-        elevation: 4,
-        shadowColor: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-        ),
-      ),
-    ),
-    inputDecorationTheme: _inputTheme(isDarkMode),
-  );
-
-  InputDecorationTheme _inputTheme(bool isDarkMode) {
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(8),
-      borderSide: BorderSide(
-        color: isDarkMode
-            ? Colors.white.withValues(alpha: 0.1)
-            : Colors.black.withValues(alpha: 0.1),
-      ),
-    );
-    return InputDecorationTheme(
-      border: border,
-      enabledBorder: border,
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: Color(0xFF0EA5E9), width: 2),
-      ),
+      theme: hudTheme(isDarkMode ? Brightness.dark : Brightness.light),
+      themeAnimationStyle: AnimationStyle.noAnimation,
     );
   }
 }
@@ -260,12 +202,7 @@ class MainScreen extends ConsumerStatefulWidget {
   ConsumerState<MainScreen> createState() => _MainScreenState();
 }
 
-class _MainScreenState extends ConsumerState<MainScreen>
-    with TickerProviderStateMixin, WindowListener {
-  late AnimationController _logoAnimationController;
-  late AnimationController _sidebarAnimationController;
-  late Animation<double> _logoScaleAnimation;
-  late Animation<double> _logoRotationAnimation;
+class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
   bool _migrationNoticeShown = false;
 
   @override
@@ -274,32 +211,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
     windowManager.addListener(this);
     // Fires right away too: the start-up pass may finish before this screen.
     ref.listenManual(packsProvider, _onPacksChanged, fireImmediately: true);
-
-    _logoAnimationController = AnimationController(
-      duration: const Duration(milliseconds: 2000),
-      vsync: this,
-    );
-    _sidebarAnimationController = AnimationController(
-      duration: const Duration(milliseconds: 300),
-      vsync: this,
-    );
-
-    _logoScaleAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _logoAnimationController,
-        curve: Curves.elasticOut,
-      ),
-    );
-
-    _logoRotationAnimation = Tween<double>(begin: 0.0, end: 0.1).animate(
-      CurvedAnimation(
-        parent: _logoAnimationController,
-        curve: Curves.easeInOut,
-      ),
-    );
-
-    unawaited(_logoAnimationController.forward());
-    unawaited(_sidebarAnimationController.forward());
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final config = await ApiService.getConfigService();
@@ -326,6 +237,17 @@ class _MainScreenState extends ConsumerState<MainScreen>
     if (!next.ready || !mounted) return;
     if (next.statuses.length > GameRegistry.modules.length) throw StateError('unknown games in pack state');
 
+    // An updated pack brings new pictures under the old file names.
+    final updated = next.statuses.entries.any(
+      (entry) =>
+          entry.value.state == PackState.ok &&
+          previous?.statuses[entry.key]?.state == PackState.outdated,
+    );
+    if (updated) {
+      imageCache.clear();
+      imageCache.clearLiveImages();
+    }
+
     if (next.migrated && !_migrationNoticeShown) {
       _migrationNoticeShown = true;
       final names = [
@@ -337,7 +259,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Downloading game files for ${names.join(', ')}')),
+            hudSnackBar(context, 'Downloading game files for ${names.join(', ')}'),
           );
         });
       }
@@ -366,8 +288,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
   @override
   void dispose() {
     windowManager.removeListener(this);
-    _logoAnimationController.dispose();
-    _sidebarAnimationController.dispose();
     super.dispose();
   }
 
@@ -378,18 +298,15 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = ref.watch(isDarkModeProvider);
-
     return Scaffold(
       body: Column(
         children: [
-          _buildCustomTitleBar(context, isDarkMode),
+          const TitleBar(),
           Expanded(
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Game rail: one tile per game, grows downwards
-                const GameRailSidebar(),
-                _buildSidebar(context, isDarkMode),
+                const AppSidebar(),
                 Expanded(child: _buildContent(ref.watch(tabIndexProvider))),
               ],
             ),
@@ -399,538 +316,22 @@ class _MainScreenState extends ConsumerState<MainScreen>
     );
   }
 
-  Widget _buildSidebar(BuildContext context, bool isDarkMode) {
-    final isSidebarCollapsed = ref.watch(sidebarCollapsedProvider);
-    final loc = context.loc;
-
-    return SlideTransition(
-      position: Tween<Offset>(
-        begin: const Offset(-1, 0),
-        end: Offset.zero,
-      ).animate(
-        CurvedAnimation(
-          parent: _sidebarAnimationController,
-          curve: Curves.easeOutCubic,
-        ),
-      ),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-        width: isSidebarCollapsed ? 80 : 220,
-        decoration: _sidebarDecoration(isDarkMode),
-        child: Column(
-          children: [
-            const SizedBox(height: 24),
-            _buildSidebarToggle(isSidebarCollapsed, loc),
-            const SizedBox(height: 16),
-            if (!isSidebarCollapsed)
-              ..._buildBrand(ref.watch(selectedGameProvider).shortLabel, loc)
-            else
-              const SizedBox(height: 20),
-            // The game switcher moved into the rail on the far left, which
-            // scrolls instead of squeezing every game into one row.
-            const SizedBox(height: 8),
-            _buildNavigation(context, ref.watch(tabIndexProvider), loc),
-            const Spacer(),
-            // Footer with version badge, doubles as the update entry point
-            // once a check found something
-            if (!isSidebarCollapsed)
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: _buildVersionBadge(context, isDarkMode),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  BoxDecoration _sidebarDecoration(bool isDarkMode) => BoxDecoration(
-    gradient: LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: isDarkMode
-          ? [const Color(0xFF1A1A1A), const Color(0xFF0F0F0F)]
-          : [Colors.white, const Color(0xFFFAFAFA)],
-    ),
-    border: Border(
-      right: BorderSide(
-        color: isDarkMode
-            ? Colors.white.withValues(alpha: 0.05)
-            : Colors.black.withValues(alpha: 0.03),
-        width: 1,
-      ),
-    ),
-    boxShadow: [
-      BoxShadow(
-        color: isDarkMode
-            ? Colors.black.withValues(alpha: 0.3)
-            : Colors.black.withValues(alpha: 0.05),
-        blurRadius: 15,
-        offset: const Offset(2, 0),
-      ),
-    ],
-  );
-
-  Widget _buildSidebarToggle(bool isSidebarCollapsed, AppLocalizations loc) {
-    return Align(
-      alignment: isSidebarCollapsed ? Alignment.center : Alignment.centerRight,
-      child: Padding(
-        padding: EdgeInsets.only(right: isSidebarCollapsed ? 0 : 16),
-        child: IconButton(
-          icon: Icon(
-            isSidebarCollapsed ? Icons.menu : Icons.menu_open,
-            color: Colors.grey[600],
-          ),
-          onPressed: () {
-            ref
-                .read(sidebarCollapsedProvider.notifier)
-                .setValue(!isSidebarCollapsed);
-          },
-          tooltip: isSidebarCollapsed
-              ? loc.t('navigation.expand')
-              : loc.t('navigation.collapse'),
-        ),
-      ),
-    );
-  }
-
-  /// Logo, game name and subtitle at the top of the expanded sidebar.
-  List<Widget> _buildBrand(String gameLabel, AppLocalizations loc) {
-    return [
-      _buildAnimatedLogo(),
-      const SizedBox(height: 16),
-      ShaderMask(
-        shaderCallback: (bounds) => const LinearGradient(
-          colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-        ).createShader(bounds),
-        child: Text(
-          gameLabel,
-          style: const TextStyle(
-            fontSize: 28,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -1,
-            color: Colors.white,
-          ),
-        ),
-      ),
-      const SizedBox(height: 4),
-      Text(
-        loc.t('app.brand_subtitle'),
-        style: TextStyle(
-          fontSize: 12,
-          color: Colors.grey[500],
-          fontWeight: FontWeight.w500,
-          letterSpacing: 1,
-        ),
-      ),
-      const SizedBox(height: 40),
-    ];
-  }
-
-  Widget _buildAnimatedLogo() {
-    return AnimatedBuilder(
-      animation: _logoScaleAnimation,
-      builder: (context, child) {
-        return Transform.scale(
-          scale: _logoScaleAnimation.value,
-          child: Transform.rotate(
-            angle: _logoRotationAnimation.value,
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-                ),
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-                    blurRadius: 15,
-                    spreadRadius: 2,
-                  ),
-                ],
-              ),
-              child: const Icon(Icons.games, color: Colors.white, size: 32),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildNavigation(
-    BuildContext context,
-    int currentTab,
-    AppLocalizations loc,
-  ) {
-    return AnimationLimiter(
-      child: Column(
-        children: AnimationConfiguration.toStaggeredList(
-          duration: const Duration(milliseconds: 375),
-          childAnimationBuilder: (widget) => SlideAnimation(
-            horizontalOffset: 50.0,
-            child: FadeInAnimation(child: widget),
-          ),
-          children: [
-            _buildNavItem(
-              context: context,
-              icon: Icons.dashboard_rounded,
-              label: loc.t('navigation.mods'),
-              isActive: currentTab == 0,
-              onTap: () => ref.read(tabIndexProvider.notifier).setValue(0),
-            ),
-            const SizedBox(height: 8),
-            _buildNavItem(
-              context: context,
-              icon: Icons.store_mall_directory_rounded,
-              label: loc.t('navigation.marketplace'),
-              isActive: currentTab == 1,
-              onTap: () => ref.read(tabIndexProvider.notifier).setValue(1),
-            ),
-            const SizedBox(height: 8),
-            _buildNavItem(
-              context: context,
-              icon: Icons.settings_rounded,
-              label: loc.t('navigation.settings'),
-              isActive: currentTab == 2,
-              onTap: () => ref.read(tabIndexProvider.notifier).setValue(2),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildContent(int currentTab) {
     // No game yet: the mods and marketplace tabs have nothing to show, so
     // they offer the games instead. Settings stays reachable.
-    final noGames = ref.watch(packsProvider).noGames;
+    final noGames = ref.watch(packsProvider.select((packs) => packs.noGames));
     if (noGames && currentTab != 2) {
-      return Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(32),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: GamesPanel(),
-          ),
-        ),
+      return const SettingsPageFrame(
+        title: 'Games',
+        lead: GamesSettingsPage.lead,
+        child: GamesSettingsPage(),
       );
     }
 
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 300),
-      transitionBuilder: (Widget child, Animation<double> animation) {
-        return SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(1.0, 0.0),
-            end: Offset.zero,
-          ).animate(
-            CurvedAnimation(parent: animation, curve: Curves.easeInOut),
-          ),
-          child: child,
-        );
-      },
-      child: switch (currentTab) {
-        0 => const ModsScreen(key: ValueKey('mods')),
-        1 => const MarketplaceScreen(key: ValueKey('marketplace')),
-        _ => const SettingsScreen(key: ValueKey('settings')),
-      },
-    );
-  }
-
-  /// Shows the running version, and turns into a one-click update button when
-  /// the last check found a newer release.
-  Widget _buildVersionBadge(BuildContext context, bool isDarkMode) {
-    final update = ref.watch(updateCheckProvider);
-    final hasUpdate = update?.hasUpdate ?? false;
-
-    final badge = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        gradient: hasUpdate
-            ? const LinearGradient(colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)])
-            : null,
-        color: hasUpdate
-            ? null
-            : isDarkMode
-            ? Colors.white.withValues(alpha: 0.05)
-            : Colors.black.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: hasUpdate
-              ? Colors.transparent
-              : isDarkMode
-              ? Colors.white.withValues(alpha: 0.1)
-              : Colors.black.withValues(alpha: 0.05),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (hasUpdate) ...[
-            const Icon(Icons.download_rounded, size: 13, color: Colors.white),
-            const SizedBox(width: 6),
-          ],
-          Text(
-            hasUpdate ? 'v${update!.info!.version} laden' : 'v$appVersion',
-            style: TextStyle(
-              fontSize: 11,
-              color: hasUpdate ? Colors.white : Colors.grey[500],
-              fontWeight: hasUpdate ? FontWeight.w700 : FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (!hasUpdate) return badge;
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: () => UpdateDialog.show(context, update!),
-        child: badge,
-      ),
-    );
-  }
-
-  Widget _buildCustomTitleBar(BuildContext context, bool isDarkMode) {
-    return DragToMoveArea(
-      child: Container(
-        height: 45,
-        decoration: _titleBarDecoration(isDarkMode),
-        child: Row(
-          children: [
-            const SizedBox(width: 20),
-            ..._buildTitle(context),
-            const Spacer(),
-            ..._buildWindowControls(isDarkMode),
-          ],
-        ),
-      ),
-    );
-  }
-
-  BoxDecoration _titleBarDecoration(bool isDarkMode) => BoxDecoration(
-    gradient: LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: isDarkMode
-          ? [
-              const Color(0xFF1A1A1A).withValues(alpha: 0.95),
-              const Color(0xFF0F0F0F).withValues(alpha: 0.95),
-            ]
-          : [
-              Colors.white.withValues(alpha: 0.95),
-              const Color(0xFFF5F5F5).withValues(alpha: 0.95),
-            ],
-    ),
-    border: Border(
-      bottom: BorderSide(
-        color: isDarkMode
-            ? Colors.white.withValues(alpha: 0.05)
-            : Colors.black.withValues(alpha: 0.03),
-        width: 1,
-      ),
-    ),
-    boxShadow: [
-      BoxShadow(
-        color: isDarkMode
-            ? Colors.black.withValues(alpha: 0.3)
-            : Colors.black.withValues(alpha: 0.05),
-        blurRadius: 10,
-        offset: const Offset(0, 2),
-      ),
-    ],
-  );
-
-  /// App icon and name at the left of the title bar.
-  List<Widget> _buildTitle(BuildContext context) {
-    return [
-      Container(
-        width: 24,
-        height: 24,
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-          ),
-          borderRadius: BorderRadius.circular(6),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-              blurRadius: 8,
-              spreadRadius: 1,
-            ),
-          ],
-        ),
-        child: const Icon(Icons.style, color: Colors.white, size: 14),
-      ),
-      const SizedBox(width: 12),
-      ShaderMask(
-        shaderCallback: (bounds) => const LinearGradient(
-          colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-        ).createShader(bounds),
-        child: Text(
-          context.loc.t('app.title'),
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
-            letterSpacing: 0.3,
-          ),
-        ),
-      ),
-    ];
-  }
-
-  List<Widget> _buildWindowControls(bool isDarkMode) {
-    return [
-      _buildWindowButton(
-        icon: Icons.remove,
-        onPressed: () async {
-          await windowManager.minimize();
-        },
-        isDarkMode: isDarkMode,
-      ),
-      _buildWindowButton(
-        icon: Icons.crop_square,
-        onPressed: () async {
-          bool isMaximized = await windowManager.isMaximized();
-          if (isMaximized) {
-            await windowManager.unmaximize();
-          } else {
-            await windowManager.maximize();
-          }
-        },
-        isDarkMode: isDarkMode,
-      ),
-      _buildWindowButton(
-        icon: Icons.close,
-        onPressed: () async {
-          await windowManager.close();
-        },
-        isDarkMode: isDarkMode,
-        isClose: true,
-      ),
-    ];
-  }
-
-  Widget _buildWindowButton({
-    required IconData icon,
-    required VoidCallback onPressed,
-    required bool isDarkMode,
-    bool isClose = false,
-  }) {
-    return SizedBox(
-      width: 46,
-      height: 40,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onPressed,
-          hoverColor: isClose
-              ? Colors.red.withValues(alpha: 0.8)
-              : (isDarkMode
-                    ? Colors.white.withValues(alpha: 0.1)
-                    : Colors.black.withValues(alpha: 0.05)),
-          child: Icon(
-            icon,
-            size: 16,
-            color: isDarkMode
-                ? Colors.white.withValues(alpha: 0.7)
-                : Colors.black.withValues(alpha: 0.7),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNavItem({
-    required BuildContext context,
-    required IconData icon,
-    required String label,
-    required bool isActive,
-    required VoidCallback onTap,
-  }) {
-    final isSidebarCollapsed = ref.watch(sidebarCollapsedProvider);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Tooltip(
-        message: isSidebarCollapsed ? label : '',
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOut,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(12),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                padding: EdgeInsets.symmetric(
-                  horizontal: isSidebarCollapsed ? 12 : 16,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  gradient: isActive
-                      ? const LinearGradient(
-                          colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-                        )
-                      : null,
-                  color: isActive ? null : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: isActive
-                      ? [
-                          BoxShadow(
-                            color: const Color(0xFF0EA5E9).withValues(alpha: 0.4),
-                            blurRadius: 12,
-                            spreadRadius: 1,
-                            offset: const Offset(0, 4),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Row(
-                  mainAxisAlignment: isSidebarCollapsed
-                      ? MainAxisAlignment.center
-                      : MainAxisAlignment.start,
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 300),
-                      child: AnimatedScale(
-                        scale: isActive ? 1.1 : 1.0,
-                        duration: const Duration(milliseconds: 200),
-                        child: Icon(
-                          icon,
-                          size: 22,
-                          color: isActive ? Colors.white : Colors.grey[600],
-                        ),
-                      ),
-                    ),
-                    if (!isSidebarCollapsed) ...[
-                      const SizedBox(width: 14),
-                      AnimatedDefaultTextStyle(
-                        duration: const Duration(milliseconds: 300),
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: isActive
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: isActive ? Colors.white : Colors.grey[600],
-                          letterSpacing: 0.3,
-                        ),
-                        child: Text(label),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    return switch (currentTab) {
+      0 => const ModsScreen(),
+      1 => const MarketplaceScreen(),
+      _ => const SettingsScreen(),
+    };
   }
 }

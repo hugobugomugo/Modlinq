@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'app_log.dart';
+import 'instance_lock.dart';
 import 'update_service.dart';
 
 /// One thing an uninstall can remove, offered and confirmed on its own.
@@ -217,6 +218,8 @@ class UninstallService {
   /// inside it. The default library does, so "keep my mods, drop my settings"
   /// has to be possible without moving gigabytes first.
   void _removeAppData({required bool keepLibraries}) {
+    // Windows does not delete a file that is still open.
+    InstanceLock.release();
     if (!appDataDir.existsSync()) return;
 
     final kept = keepLibraries

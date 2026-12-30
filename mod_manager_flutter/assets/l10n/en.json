@@ -1,63 +1,33 @@
 {
   "app": {
-    "title": "Modlinq",
-    "brand_subtitle": "Modlinq"
+    "title": "Modlinq"
+  },
+  "instance": {
+    "title": "Modlinq is already running",
+    "text": "Two copies would overwrite each other's changes. Close the other one, then try again.",
+    "retry": "Try again",
+    "quit": "Quit"
   },
   "navigation": {
     "mods": "Mods",
     "marketplace": "Marketplace",
     "settings": "Settings",
     "expand": "Expand",
-    "collapse": "Collapse"
-  },
-  "marketplace": {
-    "back": "Back",
-    "forward": "Forward",
-    "reload": "Reload",
-    "home": "Home",
-    "search_hint": "Search mods on GameBanana",
-    "search": "Search",
-    "download_title": "Download mod?",
-    "download_message": "Do you want to download {filename}?",
-    "unknown_file": "Unknown file",
-    "download_cancel": "Cancel",
-    "download_only": "Download only",
-    "download_install": "Download & install",
-    "download_saved": "Archive saved to {path}",
-    "download_failed": "Download failed: {message}",
-    "downloading": "Downloading...",
-    "download_progress_unknown": "Receiving data...",
-    "install_success": "Imported mods: {mods}",
-    "install_success_default": "mod",
-    "install_missing_path": "Mods folder is not configured. Set it up in Settings.",
-    "install_unsupported": "Archive format is not supported. Please extract manually.",
-    "install_duplicate": "Nothing imported. The mod may already exist.",
-    "install_tags": "Auto-tags: {tags}",
-    "install_empty": "Archive doesn't contain any mod folders.",
-    "install_7zip_missing": "7-Zip not found. Install 7-Zip or add it to PATH to extract RAR/7z files.",
-    "install_extract_failed": "Failed to extract archive.",
-    "unsupported_title": "Marketplace isn't available on this platform yet",
-    "unsupported_body": "Open {url} in your browser to explore mods while we add support for this platform.",
-    "copy_link": "Copy link",
-    "copy_success": "Marketplace link copied to clipboard.",
-    "linux_title": "GameBanana Marketplace",
-    "linux_body": "On Linux, the marketplace opens in a separate window. Click the button below to browse and download mods.",
-    "open_marketplace": "Open Marketplace",
-    "watching_downloads": "Watching Downloads folder...",
-    "start_watching": "Start watching",
-    "stop_watching": "Stop watching",
-    "open_browser": "Open in Browser",
-    "webview_unavailable": "WebView is not available. Please install webkit2gtk-4.1.",
-    "error_opening": "Error opening marketplace"
+    "collapse": "Collapse",
+    "games": "Games",
+    "favorites": "Favorites",
+    "view": "View",
+    "add_game": "Add game",
+    "game_broken": "{game}: files are missing or damaged, repair them under Games",
+    "update": "Update to {version}"
   },
   "mods": {
     "favorites": "Favorites",
-    "all": "ALL",
+    "all": "All",
     "loading": {
       "title": "Loading mods..."
     },
     "errors": {
-      "load_title": "Failed to load",
       "load": "Error loading mods",
       "retry": "Try again",
       "generic": "Error: {message}"
@@ -75,8 +45,7 @@
       "clipboard_empty": "Clipboard is empty",
       "import_no_folders": "Please drop mod folders",
       "import_duplicates": "Mods already exist or an error occurred",
-      "import_success_title": "Imported successfully!",
-      "import_error": "Import error: {message}",
+      "import_success_title": "Import finished",
       "tag_saved": "Tag updated",
       "paste_error": "Paste error: {message}"
     },
@@ -85,43 +54,106 @@
       "auto_f10_off": "Auto F10 disabled",
       "reload": "Reload mods (F10)",
       "refresh": "Refresh mod list",
-      "card": "Hold to drag\nClick to toggle"
+      "disable_all": "Disable all mods temporarily",
+      "enable_all": "Re-enable all mods",
+      "card": "Click to switch on or off, Ctrl+click to select, hold to drag"
     },
     "actions": {
-      "refresh": "Refresh"
+      "refresh": "Refresh",
+      "disable_all": "Disable all",
+      "enable_all": "Re-enable all",
+      "auto_f10_on": "Auto F10 on",
+      "auto_f10_off": "Auto F10 off",
+      "reload_f10": "Reload F10"
     },
     "headers": {
-      "characters": "Characters",
-      "active_mods": "Active mods"
+      "on": "{active}/{total} on"
+    },
+    "tile": {
+      "on": "On",
+      "off": "Off",
+      "local": "Local",
+      "select": "Select {name}",
+      "keybinds": "Keybinds: {count}, right click to see them",
+      "notes": "Keys and notes, right click to read them"
     },
     "characters": {
-      "empty": "No characters found",
-      "search": "Search…"
+      "keybinds": "Keybinds: {count}"
+    },
+    "filter": {
+      "search": "Search mods",
+      "all": "All",
+      "on": "On",
+      "off": "Off",
+      "favorites": "Favorites",
+      "updates": "Updates",
+      "unassigned": "Unassigned",
+      "nothing": "No mod matches",
+      "by_search": "Search: \"{text}\"",
+      "by_filter": "Filter: {name}",
+      "by_character": "Character: {name}",
+      "reset": "Show all mods"
+    },
+    "updates": {
+      "badge": "Update",
+      "queued": "Queued",
+      "running": "Updating",
+      "tooltip": "There is a newer upload on GameBanana. Click to update, your settings stay.",
+      "check": "Check now",
+      "checking": "Checking",
+      "all": "Update all",
+      "none": "Every marketplace mod is up to date",
+      "no_answer": "GameBanana did not answer, try again later",
+      "done": "{mods} updated"
+    },
+    "conflicts": {
+      "badge": "Conflict",
+      "character": "has {count} mods on in multi mode: {mods} may overwrite each other.",
+      "priority": "{mods} have the same load order number and may overwrite each other.",
+      "more": "{count} more",
+      "hide": "Hide",
+      "title": "Mods that may overwrite each other",
+      "number": "Load order number {number}"
+    },
+    "bulk": {
+      "selected": "{count} selected",
+      "hidden": "{count} not shown",
+      "enable": "Enable",
+      "disable": "Disable",
+      "assign": "Assign character",
+      "delete": "Delete",
+      "clear": "Clear",
+      "many": "{count} mods",
+      "more": "and {count} more",
+      "busy": "Working on {mods}",
+      "done_enable": "{mods} on",
+      "done_disable": "{mods} off",
+      "done_assign": "{mods} assigned to {character}",
+      "done_delete": "{mods} deleted",
+      "refused": "Nothing was changed. In single mode a character has room for one mod:",
+      "delete_title": "Delete {mods}?",
+      "delete_text": "The files are deleted from disk for good."
     },
     "empty": {
-      "title": "Import mods",
+      "title": "No mods yet",
       "cta": "Add mods",
       "drag": "Drop folders here\nor click",
       "prompt": "Drop here",
       "add_folders": "Add folders"
     },
     "dialog": {
-      "edit_title": "Edit Mod",
-      "character_tag": "Character Tag:",
+      "edit_title": "Edit mod",
+      "character_tag": "Character",
       "cancel": "Cancel",
       "save": "Save",
       "add_mods_title": "Add mods",
       "add_mods_description": "Drag mod folders into the app window, press Ctrl+V to paste from clipboard, or copy them directly into the mods folder.",
-      "hint": "If the folder name contains a character name, the tag will be set automatically!",
+      "hint": "If a folder name contains a character name, the tag is set automatically.",
       "got_it": "Got it",
       "import_progress": "Importing {count} {plural}",
       "import_progress_hint": "This may take a moment",
-      "import_auto_tags": "Auto-detected tags:",
-      "import_ready": "Mods are ready to use!",
-      "great": "Great!",
-      "favorites": "Favorites",
-      "move_to_character": "Assign to {character}",
-      "saving_tag": "Saving tag...",
+      "import_auto_tags": "Detected tags",
+      "great": "OK",
       "mod_assigned": "Mod \"{mod}\" assigned to {character}",
       "unsupported_title": "Unsupported file type",
       "unsupported_body": "These files are not mod archives and were skipped:",
@@ -137,8 +169,6 @@
       "deactivate": "Deactivate"
     },
     "import": {
-      "tag_hint": "Automatically tags {count} characters",
-      "auto_tag_summary": "Automatically assigned {count} {plural}",
       "auto_tag_and_more": "and {count} more...",
       "single": "mod",
       "plural": "mods",
@@ -157,6 +187,7 @@
     },
     "profiles": {
       "tooltip": "Mod profiles. Mods you switch on are saved in the profile.",
+      "current": "Profile: {name}",
       "create": "New profile",
       "create_hint": "Starts with every mod off. \"{name}\" keeps the current selection.",
       "create_button": "Create",
@@ -179,21 +210,16 @@
     "no_valid": "No valid mod folders found"
   },
   "settings": {
-    "title": "Settings",
     "loading": "Loading settings...",
     "save_success": "Configuration saved",
     "errors": {
       "generic": "Error: {message}"
     },
     "sections": {
-      "paths": "Mod directories",
-      "paths_zzz": "Zenless Zone Zero — Mod directories",
-      "paths_ww": "Wuthering Waves — Mod directories",
       "language": "Language",
       "auto_tag": "Automatic tagging",
       "auto_f10": "Automatic mod reload",
-      "appearance": "Appearance",
-      "general": "General"
+      "appearance": "Appearance"
     },
     "paths": {
       "mods": "Mods folder",
@@ -208,10 +234,7 @@
       "detect_pick": "Pick the XXMI Mods folder of {game}"
     },
     "language": {
-      "title": "Language",
       "label": "App language",
-      "english": "English",
-      "ukrainian": "Ukrainian",
       "changed": "Language changed to {language}",
       "error": "Failed to change language: {message}"
     },
@@ -224,10 +247,9 @@
     "appearance": {
       "dark_mode": "Dark mode",
       "real_size_tiles": "Show mod thumbnails uncropped",
-      "real_size_tiles_note": "Each mod tile takes the proportions of its thumbnail instead of cropping it to 16:9."
+      "real_size_tiles_note": "Each mod tile takes the proportions of its thumbnail instead of the same shape for all."
     },
     "auto_tag": {
-      "title": "Automatic tagging",
       "description": "The system detects characters from mod folder names and sets tags automatically.",
       "import_hint": "Automatically when importing new mods",
       "characters_supported": "Recognizes {count} characters",
@@ -237,21 +259,20 @@
       "dialog_title": "Detecting tags...",
       "dialog_message": "Analyzing mod names",
       "no_mods": "No mods found for auto tagging",
-      "success_title": "Tags detected!",
-      "success_message": "Mods grouped by characters!",
-      "ok": "Great!",
+      "success_title": "Tags detected",
+      "success_message": "Your mods are grouped by character now.",
+      "ok": "OK",
       "note": "This function analyzes all mods without tags and tries to determine characters automatically",
       "summary": "Automatically assigned {count} {plural}",
       "tag_single": "tag",
       "tag_plural": "tags",
-      "list_title": "Detected tags:",
+      "list_title": "Detected tags",
       "error": "Auto-tagging error: {message}"
     },
     "auto_f10": {
-      "title": "Automatic mod reload",
       "description": "This app automatically sends F10 to reload mods in 3DMigoto/XXMI after activation/deactivation.",
-      "enabled": "Enabled - F10 is sent automatically when toggling mods",
-      "disabled": "Disabled - press F10 manually",
+      "enabled": "F10 is sent automatically when you switch a mod on or off.",
+      "disabled": "Press F10 in the game yourself after you switch a mod on or off.",
       "install_dependencies": "Install dependencies",
       "show_instructions": "Show instructions",
       "status_title": "Automatic F10",
@@ -277,12 +298,11 @@
         "workflow_step2": "2. Alt+Tab to the mod manager",
         "workflow_step3": "3. Activate a mod",
         "workflow_step4": "4. Alt+Tab back to the game",
-        "workflow_step5": "5. ✅ F10 will be sent automatically",
+        "workflow_step5": "5. F10 is sent automatically",
         "details_file": "See WAYLAND_SETUP.md for detailed instructions"
       }
     },
     "dialogs": {
-      "dependencies_title": "F10 Setup",
       "dependencies_message": "Check the terminal for installation instructions",
       "instructions_title": "F10 instructions",
       "ok": "Got it"
@@ -295,7 +315,7 @@
     "unknown": "Unknown"
   },
   "welcome": {
-    "title": "Welcome to Modlinq!",
+    "title": "Welcome to Modlinq",
     "subtitle": "Let's set up the app for first use",
     "step_of": "Step {current} of {total}",
     "language": {
@@ -314,7 +334,6 @@
       "save_mods_label": "Links folder",
       "save_mods_hint": "Path where symlinks will be created",
       "browse": "Browse",
-      "validation_error": "Please specify both directories",
       "tabs_hint": "Set up only the games you play. Anything left blank can be configured later in Settings.",
       "nte_game_label": "Game folder",
       "nte_game_hint": "Neverness to Everness install directory",
@@ -322,14 +341,11 @@
       "nte_library_hint": "Where downloaded NTE mods are kept",
       "detect": "Detect",
       "detect_found": "Found install at {path}",
-      "detect_none": "No install found, pick the folder manually",
-      "configured": "Configured",
-      "not_configured": "Not set up"
+      "detect_none": "No install found, pick the folder manually"
     },
     "complete": {
-      "title": "All set!",
-      "description": "You're ready to start managing your mods",
-      "start": "Start using"
+      "title": "All set",
+      "description": "You're ready to start managing your mods"
     },
     "actions": {
       "next": "Next",
@@ -340,26 +356,15 @@
   },
   "nte": {
     "setup": {
+      "detecting": "Looking for {game}",
       "not_found": "No {game} install was found automatically. Select your game folder manually.",
       "invalid_folder": "That folder is not a valid {game} install",
-      "change_folder": "Change folder",
       "select_folder": "Select folder",
       "detect_again": "Detect again"
     },
     "mods": {
-      "search": "Search mods…",
-      "count": "{enabled} of {total} enabled",
-      "import_folder": "Import folder",
-      "import_zip": "Import zip",
       "imported": "Imported {count} mod(s)",
-      "empty": "No mods yet. Drop a folder or zip here, or use the import buttons.",
-      "no_matches": "No mods match your search",
-      "not_installable": "no .pak or .asi",
-      "pending": "pending — close the game",
-      "locked": "The game is holding these files open. Close it and hit refresh.",
-      "delete_title": "Delete mod",
-      "delete_message": "Remove \"{mod}\" from your library? Files installed in the game are removed too.",
-      "delete_confirm": "Delete"
+      "locked": "The game is holding these files open. Close it and hit refresh."
     }
   },
   "update": {
@@ -369,6 +374,10 @@
     "verifying": "Verifying checksum...",
     "applying": "Applying update, the app will restart...",
     "later": "Later",
-    "install": "Update now"
+    "install": "Update now",
+    "reinstall_title": "Reinstall Modlinq {version}",
+    "reinstall_body": "Downloads version {version} again, checks its sha256 and restarts Modlinq. Settings, game files and mods stay as they are.",
+    "reinstall": "Reinstall",
+    "cancel": "Cancel"
   }
 }

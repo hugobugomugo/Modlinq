@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import '../games/game_icon_store.dart';
 import '../models/character_info.dart';
 import '../models/game_type.dart';
 import '../services/api_service.dart';
@@ -11,6 +13,7 @@ import '../services/marketplace_installer.dart';
 import '../services/marketplace_queue.dart';
 import '../services/marketplace_queue_store.dart';
 import '../services/update_service.dart';
+import 'path_helper.dart';
 
 export '../models/game_type.dart';
 
@@ -22,6 +25,11 @@ final modManagerServiceProvider = FutureProvider<ModManagerService>((ref) async 
 /// The config store settings widgets read and write. Tests override it with
 /// one on a temp folder, so a widget test never touches the real profile.
 final configServiceProvider = FutureProvider<ConfigService>((ref) => ApiService.getConfigService());
+
+/// The icons the user set for games. Tests override it with a temp folder too.
+final gameIconStoreProvider = Provider<GameIconStore>(
+  (ref) => GameIconStore(p.join(PathHelper.getAppDataPath(), 'game_icons')),
+);
 
 /// The General "persist settings across skin swaps" switch, shared so a
 /// change there reaches every game page that is already open.
@@ -50,15 +58,6 @@ final persistModSettingsProvider = AsyncNotifierProvider<PersistModSettingsNotif
   PersistModSettingsNotifier.new,
 );
 
-class _DoubleNotifier extends Notifier<double> {
-  final double _initial;
-  _DoubleNotifier(this._initial);
-  @override
-  double build() => _initial;
-
-  void setValue(double value) => state = value;
-}
-
 class _IntNotifier extends Notifier<int> {
   final int _initial;
   _IntNotifier(this._initial);
@@ -77,11 +76,13 @@ class _BoolNotifier extends Notifier<bool> {
   void setValue(bool value) => state = value;
 }
 
-class _StringNotifier extends Notifier<String> {
-  final String _initial;
-  _StringNotifier(this._initial);
+class _SearchQueryNotifier extends Notifier<String> {
+  /// Another game starts without a search.
   @override
-  String build() => _initial;
+  String build() {
+    final _ = ref.watch(selectedGameProvider);
+    return '';
+  }
 
   void setValue(String value) => state = value;
 }
@@ -116,11 +117,6 @@ class _ActivationModeNotifier extends Notifier<ActivationMode> {
   void setValue(ActivationMode value) => state = value;
 }
 
-// Zoom scale provider
-final zoomScaleProvider = NotifierProvider<_DoubleNotifier, double>(
-  () => _DoubleNotifier(1.0),
-);
-
 // Tab index provider
 final tabIndexProvider = NotifierProvider<_IntNotifier, int>(
   () => _IntNotifier(0),
@@ -142,53 +138,12 @@ final modsProvider = NotifierProvider<_ModsNotifier, List<ModInfo>>(
 );
 
 // Search query provider
-final searchQueryProvider = NotifierProvider<_StringNotifier, String>(
-  () => _StringNotifier(''),
+final searchQueryProvider = NotifierProvider<_SearchQueryNotifier, String>(
+  _SearchQueryNotifier.new,
 );
-
-// Filtered characters based on search - optimized with select
-final filteredCharactersProvider = Provider<List<CharacterInfo>>((ref) {
-  final characters = ref.watch(charactersProvider);
-  final query = ref.watch(searchQueryProvider);
-
-  if (query.isEmpty) {
-    return characters;
-  }
-
-  final lowerQuery = query.toLowerCase();
-  return characters.where((character) {
-    return character.name.toLowerCase().contains(lowerQuery) ||
-        character.id.toLowerCase().contains(lowerQuery);
-  }).toList();
-});
-
-// Skins for selected character - optimized
-final currentCharacterSkinsProvider = Provider<List<ModInfo>>((ref) {
-  final characters = ref.watch(charactersProvider);
-  final selectedIndex = ref.watch(selectedCharacterIndexProvider);
-
-  if (characters.isEmpty || selectedIndex < 0 || selectedIndex >= characters.length) {
-    return const [];
-  }
-
-  return characters[selectedIndex].skins;
-});
 
 // Theme mode provider (dark/light)
 final isDarkModeProvider = NotifierProvider<_BoolNotifier, bool>(
-  () => _BoolNotifier(true),
-);
-
-// Settings providers
-final modsPathProvider = NotifierProvider<_StringNotifier, String>(
-  () => _StringNotifier(''),
-);
-final autoRefreshProvider = NotifierProvider<_BoolNotifier, bool>(
-  () => _BoolNotifier(false),
-);
-
-// View mode: grid or carousel
-final isGridViewProvider = NotifierProvider<_BoolNotifier, bool>(
   () => _BoolNotifier(true),
 );
 
@@ -212,20 +167,22 @@ final autoF10ReloadProvider = NotifierProvider<_BoolNotifier, bool>(
   () => _BoolNotifier(false),
 );
 
-// "all mods off" kill switch - stores which mods were active before disabling
-class _StringListNotifier extends Notifier<List<String>> {
-  @override
-  List<String> build() => [];
+class _SavedActiveModsNotifier extends Notifier<List<String>> {
+  final Map<GameType, List<String>> _byGame = {};
 
-  void setValue(List<String> value) => state = value;
+  @override
+  List<String> build() => _byGame[ref.watch(selectedGameProvider)] ?? const [];
+
+  void setValue(List<String> value) {
+    _byGame[ref.read(selectedGameProvider)] = value;
+    state = value;
+  }
 }
 
-final allModsDisabledProvider = NotifierProvider<_BoolNotifier, bool>(
-  () => _BoolNotifier(false),
-);
-
-final savedActiveModsProvider = NotifierProvider<_StringListNotifier, List<String>>(
-  _StringListNotifier.new,
+/// The mods of the selected game that "Disable all" switched off, to put them
+/// back. Empty when it is not in effect.
+final savedActiveModsProvider = NotifierProvider<_SavedActiveModsNotifier, List<String>>(
+  _SavedActiveModsNotifier.new,
 );
 
 class _GameTypeNotifier extends Notifier<GameType> {

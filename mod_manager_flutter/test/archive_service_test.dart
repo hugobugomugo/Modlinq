@@ -4,6 +4,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:modlinq/packs/pack_installer.dart';
 import 'package:modlinq/services/archive_service.dart';
 
 import 'nte_mod_library_archive_test.dart' show locateSevenZip;
@@ -201,6 +202,102 @@ void main() {
       expect(error, contains('not supported'));
     });
   });
+
+  group('a cancelled unpack', () {
+    /// Many files, so there is a middle to stop in.
+    Archive bigArchive() {
+      final archive = Archive();
+      for (var i = 0; i < 3000; i++) {
+        archive.add(ArchiveFile.bytes('Skin/$i.dds', List.filled(20000, i % 251)));
+      }
+      return archive;
+    }
+
+    int filesIn(Directory dir) => dir.listSync(recursive: true).whereType<File>().length;
+
+    test('stops a zip between two files', () async {
+      final file = fixture('Skin.zip', ZipEncoder().encodeBytes(bigArchive()));
+      final destination = Directory(p.join(tmp.path, 'raw'))..createSync();
+      final cancel = PackCancel();
+
+      final pending = ArchiveService.unpackInto(
+        archiveFile: file,
+        destination: destination,
+        cancel: cancel,
+      );
+      for (var i = 0; i < 5000 && destination.listSync().isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      cancel.cancel();
+
+      expect(await pending, isNotNull);
+      expect(filesIn(destination), lessThan(3000));
+    });
+
+    test('that was cancelled before it began writes next to nothing', () async {
+      final file = fixture('Skin.zip', ZipEncoder().encodeBytes(bigArchive()));
+      final destination = Directory(p.join(tmp.path, 'raw'))..createSync();
+      final cancel = PackCancel()..cancel();
+
+      final error = await ArchiveService.unpackInto(
+        archiveFile: file,
+        destination: destination,
+        cancel: cancel,
+      );
+
+      expect(error, isNotNull);
+      expect(filesIn(destination), lessThan(100));
+    });
+
+    test('ends the 7-Zip process', () async {
+      final file = fixture('Skin.zip', ZipEncoder().encodeBytes(bigArchive()));
+      final packed = p.join(tmp.path, 'Skin.7z');
+      final source = Directory(p.join(tmp.path, 'source'))..createSync();
+      final _ = ArchiveService.extractZipSync(file.path, source.path);
+      expect(
+        Process.runSync(sevenZip!, ['a', '-mx=1', packed, source.path]).exitCode,
+        0,
+      );
+      final destination = Directory(p.join(tmp.path, 'raw'))..createSync();
+      final cancel = PackCancel()..cancel();
+
+      final error = await ArchiveService.unpackInto(
+        archiveFile: File(packed),
+        destination: destination,
+        cancel: cancel,
+      );
+
+      expect(error, isNotNull);
+      expect(filesIn(destination), lessThan(3000));
+    }, skip: noSevenZip);
+
+    test('one that is never cancelled unpacks everything', () async {
+      final file = fixture('Skin.zip', ZipEncoder().encodeBytes(bigArchive()));
+      final destination = Directory(p.join(tmp.path, 'raw'))..createSync();
+
+      final error = await ArchiveService.unpackInto(
+        archiveFile: file,
+        destination: destination,
+        cancel: PackCancel(),
+      );
+
+      expect(error, isNull);
+      expect(filesIn(destination), 3000);
+    });
+  });
+
+  test('a 7z with a password fails instead of waiting for one', () async {
+    final plain = fixture('mod.ini', [1, 2, 3]);
+    final packed = p.join(tmp.path, 'Skin.7z');
+    expect(
+      Process.runSync(sevenZip!, ['a', '-psecret', packed, plain.path]).exitCode,
+      0,
+    );
+
+    final result = await extract(File(packed)).timeout(const Duration(seconds: 20));
+
+    expect(result.success, isFalse);
+  }, skip: noSevenZip);
 
   test('fails for a file that is not an archive', () async {
     final file = fixture('Skin.pak', [1, 2, 3]);

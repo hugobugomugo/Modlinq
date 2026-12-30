@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../services/app_log.dart';
 import '../../services/gamebanana_client.dart';
 import '../../services/mod_notes.dart';
+import '../../theme/hud_colors.dart';
+import '../../theme/hud_text.dart';
 import '../../utils/html_text.dart';
 
 /// The readme files of a pak mod, plus its GameBanana description when it
@@ -79,15 +81,7 @@ class _ModNotesDialogState extends State<ModNotesDialog> {
     final description = _description;
 
     return AlertDialog(
-      title: Row(
-        children: [
-          const Icon(Icons.description_outlined, size: 24),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text('Keys & notes: ${widget.modName}', style: const TextStyle(fontSize: 18)),
-          ),
-        ],
-      ),
+      title: Text('Keys and notes: ${widget.modName}'),
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(
@@ -167,7 +161,7 @@ class _NoteSection extends StatelessWidget {
           if (text == null)
             const _QuietLine('This file uses an encoding Modlinq cannot read')
           else
-            SelectableText(text, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+            SelectableText(text, style: HudText.mono),
           if (note.truncated)
             const _QuietLine('Only the first 64 KB of this file are shown'),
         ],
@@ -183,7 +177,7 @@ class _Heading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold));
+    return Text(text, style: HudText.title);
   }
 }
 
@@ -194,9 +188,6 @@ class _QuietLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: TextStyle(fontStyle: FontStyle.italic, color: Theme.of(context).hintColor),
-    );
+    return Text(text, style: HudText.small.copyWith(color: HudColors.of(context).muted));
   }
 }

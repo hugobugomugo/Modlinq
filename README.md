@@ -6,7 +6,7 @@
 **Your imported originals are never touched.**
 
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/6qhjDDkANC)
-[![Download](https://img.shields.io/github/v/release/hugobugomugo/Modlinq?style=for-the-badge&label=Download&color=0EA5E9)](https://github.com/hugobugomugo/Modlinq/releases/latest)
+[![Download](https://img.shields.io/github/v/release/hugobugomugo/Modlinq?style=for-the-badge&label=Download&color=E8A33D)](https://github.com/hugobugomugo/Modlinq/releases/latest)
 
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
 ![Flutter](https://img.shields.io/badge/Flutter-3.44.8-02569B?logo=flutter&logoColor=white)
@@ -27,16 +27,35 @@
 | Arknights: Endfield | 3DMigoto / XXMI (EFMI) | mods folder found automatically, or manual path |
 | Neverness to Everness | native | automatic (Steam, Wine and Proton prefixes) |
 | Deadlock | native | automatic, or manual path |
-| Silver Palace | none | automatic, or manual path |
+| Silver Palace | Everlight, installed from its settings page | automatic, or manual path |
 
-Silver Palace ignores pak mods since game patch 1.0.1.9 (December 2026). Modlinq still manages the files, but the game does not load them.
+Silver Palace ignores pak mods since game patch 1.0.1.9 (December 2026) unless Everlight is in the game folder. Settings, Silver Palace installs, repairs and removes it. It is downloaded from [Aurora](https://github.com/Daturaxoxo/Aurora) and checked against a known sha256 first, and only offered for game versions it is known to work with. On Linux the game also needs the Steam launch option shown there.
 
-## Platforms
+> [!WARNING]
+> Everlight injects code into Silver Palace. AntiCheatExpert can detect it and ban your account.
 
-| Platform | Status |
-|----------|--------|
-| Linux | tested |
-| Windows | builds, untested and unverified |
+## What works where
+
+The table is about Linux. On Windows everything builds, but nothing there has been tested or verified.
+
+| Feature | Zenless Zone Zero | Wuthering Waves | Arknights: Endfield | Neverness to Everness | Deadlock | Silver Palace |
+|---|---|---|---|---|---|---|
+| Install detection | untested | untested | untested | untested | untested | untested |
+| Mod install | untested | untested | verified | verified | untested | verified |
+| Enable and disable | untested | untested | verified | verified | untested | untested, needs Everlight |
+| Marketplace | untested | untested | verified | verified | untested | untested |
+| Character icons | untested | n/a, none yet | untested | verified | untested | untested |
+| Mod loader | n/a, uses XXMI | n/a, uses XXMI | verified with EFMI | verified | untested | untested |
+| F10 reload | untested | n/a | n/a | n/a | n/a | n/a |
+| Profiles | untested | untested | untested | untested | untested | untested |
+| Filters, bulk actions, conflict warnings | untested | untested | untested | untested | untested | untested |
+| Update mods in place | untested | untested | untested | untested | untested | untested |
+| File check and repair | untested | untested | untested | untested | untested | untested |
+| Add and remove the game | untested | untested | untested | untested | untested | untested |
+
+- **verified**: used with the real game on Linux
+- **untested**: built and covered by automated tests, not yet confirmed with the real game
+- **n/a**: the game does not have or need it
 
 ## Screenshots
 
@@ -51,20 +70,28 @@ Questions, mod help, bug reports and release pings: [discord.gg/6qhjDDkANC](http
 ## Features
 
 - Enable and disable mods with a click: symlinks for 3DMigoto games, copies into the game folder for the others
-- Profiles: save which mods are on and switch between sets
-- Marketplace: search and install mods from GameBanana
+- Profiles: save which mods are on and switch between sets, with a note when a mod of the set is gone
+- Marketplace: search and install mods from GameBanana; downloads wait in a queue where each one can be removed or cancelled
+- Updates in place for all six games: a badge on the cover installs the newer upload, and the mod keeps its name, cover, character and saved settings
+- Search over mod and character names, filters for on, off, favorites, updates and no character
+- Bulk actions: select with Ctrl or Shift, then enable, disable, assign or delete all of them at once
+- Warning when two enabled mods may overwrite each other
+- Check files: finds changed, missing and leftover files of Modlinq, of installed mods and in your mod library, and repairs them
 - Per-game character rosters with automatic tagging from folder names
 - `Misc` bucket for manual grouping and `Unknown` bucket for unmatched mods
 - Import by drag and drop, path paste (Ctrl+V), file picker, or `.zip` / `.rar` / `.7z` archive
 - Single mode (one mod per character) or multi mode (many)
-- Character search and filtering
 - NTE: automatic install discovery, dedicated mod library and installer
 - ZZZ: F10 auto-reload sent to the game on mod change
-- Per-game settings, dark and light theme, English and Ukrainian
+- Per-game settings, dark and light theme
 
 ## Install
 
 Download the release build for your platform from [Releases](https://github.com/hugobugomugo/Modlinq/releases).
+
+Pick your games on the first start, or in the Windows installer. Only the games you pick are downloaded, each as its own pack, and you can add or remove games later under Settings, Games. Removing a game takes back what Modlinq put into the game folder; your mods are kept unless you say otherwise.
+
+No internet on that machine? Put the `modlinq-<version>-pack-<game>.zip` files and `SHA256SUMS.txt` from the same release into a folder named `packs` next to the Modlinq program. It installs from there and never goes online for them.
 
 Linux runtime dependencies: `gtk3`, `glib2`, `libx11`.
 

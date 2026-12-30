@@ -23,7 +23,7 @@ const String nteFilesDamagedMessage = 'NTE game files are damaged. Repair them u
 /// The game folder is treated as derived state: enabled mods are whatever is
 /// currently installed there. Settings only record intent, so a mod the game
 /// had locked is retried on the next apply.
-class NteModManager implements FileModManager {
+class NteModManager extends FileModManager {
   @override
   final NteModLibrary library;
   final NteModInstaller installer;
@@ -57,7 +57,10 @@ class NteModManager implements FileModManager {
     if (gamePath == null || gamePath.isEmpty) return null;
 
     return NteModManager(
-      library: NteModLibrary(resolveLibraryPath(config)),
+      library: NteModLibrary(
+        resolveLibraryPath(config),
+        hashes: config.libraryHashes?.forGame('nte'),
+      ),
       installer: NteModInstaller(gamePath),
       config: config,
       loader: NteLoaderService.fromConfig(config),
@@ -100,24 +103,31 @@ class NteModManager implements FileModManager {
     return categories;
   }
 
-  /// Turns a single mod on or off, applying the change immediately.
   @override
-  Future<NteApplyResult> setEnabled(String modName, bool enabled) async {
-    final mod = _resolve(modName);
-    if (mod == null) {
-      return NteApplyResult(errors: {modName: 'Mod is no longer in the library'});
+  Future<NteApplyResult> applyEnabled(List<String> modNames, bool enabled) async {
+    final errors = <String, String>{};
+    final mods = <NteMod>[];
+    for (final name in modNames) {
+      final mod = _resolve(name);
+      if (mod == null) {
+        errors[name] = 'Mod is no longer in the library';
+      } else {
+        mods.add(mod);
+      }
     }
+    if (mods.isEmpty) return NteApplyResult(errors: errors);
 
+    final names = {for (final mod in mods) mod.name};
     final intent = config.nteEnabledMods.toSet();
-    enabled ? intent.add(modName) : intent.remove(modName);
+    enabled ? intent.addAll(names) : intent.removeAll(names);
     await config.setNteEnabledMods(intent.toList());
 
     final loaderError = enabled ? await _ensureLoader() : null;
-
-    return _withLoaderError(
-      installer.apply([mod], enabled ? {modName} : const {}),
-      loaderError,
+    final result = await installer.applyInBackground(
+      mods,
+      enabled ? names : const {},
     );
+    return result.withErrors({...errors, loaderResultKey: ?loaderError});
   }
 
   /// Installs mods that should be enabled but are not, such as one the game
@@ -127,7 +137,7 @@ class NteModManager implements FileModManager {
   /// into the stored intent, so mods enabled before this app managed them — or
   /// by any other tool — are kept rather than removed.
   @override
-  Future<NteApplyResult> syncWithIntent() async {
+  Future<NteApplyResult> applyIntent() async {
     final mods = listMods();
     final installed = mods.where((mod) => mod.enabled).map((mod) => mod.name).toSet();
     final intent = config.nteEnabledMods.toSet();
@@ -147,7 +157,9 @@ class NteModManager implements FileModManager {
     // missing" is exactly the case where the loader is silently gone.
     final repaired = await _repairLoaderIfNeeded();
 
-    final missing = mods.where((mod) => adopted.contains(mod.name) && !mod.enabled);
+    final missing = mods
+        .where((mod) => adopted.contains(mod.name) && !mod.enabled)
+        .toList();
     if (missing.isEmpty) {
       return NteApplyResult(
         loaderRepaired: repaired,
@@ -157,7 +169,7 @@ class NteModManager implements FileModManager {
 
     final loaderError = await _ensureLoader();
     final applied = _withLoaderError(
-      installer.apply(missing, adopted),
+      await installer.applyInBackground(missing, adopted),
       loaderError,
       loaderRepaired: repaired,
     );
@@ -306,20 +318,22 @@ class NteModManager implements FileModManager {
   /// Moves a mod into [category], or to the root when null. The mod is
   /// reinstalled so the game folder matches its new grouping.
   @override
-  Future<NteApplyResult> setCategory(String modName, String? category) async {
-    await config.setNteModCategory(modName, category);
-
-    final mod = _resolve(modName);
-    if (mod == null || !installer.isEnabled(mod)) return const NteApplyResult();
-
-    try {
-      installer.enable(mod);
-      return NteApplyResult(applied: [modName]);
-    } catch (e) {
-      return NteModInstaller.isLockedError(e)
-          ? NteApplyResult(locked: [modName])
-          : NteApplyResult(errors: {modName: e.toString()});
+  Future<NteApplyResult> applyCategory(
+    List<String> modNames,
+    String? category,
+  ) async {
+    if (!await config.setModGroups(gameType.key, modNames, category)) {
+      return NteApplyResult(
+        errors: {for (final name in modNames) name: 'Could not save the change'},
+      );
     }
+    final installed = [
+      for (final name in modNames)
+        if (_resolve(name) case final mod? when installer.isEnabled(mod)) mod,
+    ];
+    return installer.applyInBackground(installed, {
+      for (final mod in installed) mod.name,
+    }, reinstall: true);
   }
 
   /// Renames a mod, carrying its category, enabled state and favourite flag
@@ -328,7 +342,7 @@ class NteModManager implements FileModManager {
   /// An enabled mod is uninstalled first, because the copy in the game folder
   /// is keyed by the old name and would otherwise be left behind.
   @override
-  Future<NteMod> rename(String oldName, String newName) async {
+  Future<NteMod> applyRename(String oldName, String newName) async {
     final existing = _resolve(oldName);
     if (existing == null) {
       throw StateError('Mod "$oldName" is not in the library');
@@ -419,18 +433,13 @@ class NteModManager implements FileModManager {
     return imported;
   }
 
-  /// Removes a mod from the game folder and then from the library.
+  /// Removes a mod from the game folder and then from the library. Throws
+  /// with the library copy still there when the game keeps a file: without
+  /// it nothing could take that file out later.
   @override
-  Future<void> delete(String modName) async {
+  Future<void> applyDelete(String modName) async {
     final mod = _resolve(modName);
-    if (mod != null) {
-      try {
-        installer.disable(mod);
-      } catch (_) {
-        // The library copy is removed regardless; a locked game file is
-        // cleaned up by the next sync.
-      }
-    }
+    if (mod != null) installer.disable(mod);
 
     library.deleteMod(modName);
     await config.setNteModCategory(modName, null);

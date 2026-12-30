@@ -25,6 +25,9 @@ class NteModule extends GameModule {
   String get displayName => 'Neverness to Everness';
 
   @override
+  String get sidebarName => 'Neverness';
+
+  @override
   int get marketplaceGameId => 23012;
 
   @override
@@ -53,6 +56,8 @@ class NteModule extends GameModule {
     'mod_categories_nte',
     'favorite_mods_nte',
     'marketplace_installed_nte',
+    'marketplace_installed_at_nte',
+    'marketplace_updates_nte',
     'mod_profiles_nte',
   ];
 
@@ -64,6 +69,13 @@ class NteModule extends GameModule {
 
   @override
   String? libraryPath(ConfigService config) => NteModManager.resolveLibraryPath(config);
+
+  @override
+  Future<String?> loaderProblem(ConfigService config) async {
+    final loader = NteLoaderService.fromConfig(config);
+    if (loader == null || loader.status.valid) return null;
+    return 'the mod loader is missing or incomplete';
+  }
 
   /// Removes the loader, the bundled extras and every installed mod. The
   /// `.asi` mods live next to the loader, outside `~mods`, so they are named.

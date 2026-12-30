@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../utils/mod_conflicts.dart';
 import 'app_log.dart';
 import 'config_service.dart';
 
@@ -64,18 +65,21 @@ class ModProfiles {
 
   List<String> get currentSelection => selections[current]!;
 
-  /// Why [name] cannot be a new profile, or null when it can.
-  String? problemWith(String name) {
+  /// Why [name] cannot be a new profile, or the new name of the profile
+  /// [renaming]. Null when it can.
+  String? problemWith(String name, {String? renaming}) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return 'Enter a name';
     if (trimmed.length > maxNameLength) {
       return 'At most $maxNameLength characters';
     }
-    if (selections.length >= maxProfiles) {
+    if (renaming == null && selections.length >= maxProfiles) {
       return 'At most $maxProfiles profiles';
     }
     final lower = trimmed.toLowerCase();
-    final taken = names.any((other) => other.toLowerCase() == lower);
+    final taken = names.any(
+      (other) => other != renaming && other.toLowerCase() == lower,
+    );
     return taken ? 'This profile already exists' : null;
   }
 
@@ -111,6 +115,33 @@ class ModProfiles {
     return _copy(selections: {...selections}..remove(name));
   }
 
+  /// Gives the profile [oldName] the name [newName]. It keeps its place.
+  ModProfiles withRenamed(String oldName, String newName) {
+    final problem = selections.containsKey(oldName)
+        ? problemWith(newName, renaming: oldName)
+        : 'No such profile';
+    if (problem != null) throw ArgumentError.value(newName, 'newName', problem);
+    final name = newName.trim();
+    return _copy(
+      current: current == oldName ? name : current,
+      selections: {
+        for (final entry in selections.entries)
+          entry.key == oldName ? name : entry.key: entry.value,
+      },
+    );
+  }
+
+  /// Drops the deleted [mods] from every profile.
+  ModProfiles withoutMods(Set<String> mods) => _copy(
+    selections: {
+      for (final entry in selections.entries)
+        entry.key: [
+          for (final mod in entry.value)
+            if (!mods.contains(mod)) mod,
+        ],
+    },
+  );
+
   /// Follows a renamed mod in every profile.
   ModProfiles withRenamedMod(String oldName, String newName) {
     if (oldName.isEmpty || newName.isEmpty) {
@@ -143,8 +174,9 @@ abstract class SwitchableMods {
 
   Future<Set<String>> active();
 
-  /// False when the mod could not be switched.
-  Future<bool> setActive(String modName, bool active);
+  /// Switches [modNames] in one go. Returns why the ones that failed did, by
+  /// name.
+  Future<Map<String, String>> setActive(List<String> modNames, bool active);
 }
 
 /// What a switch did. [failed] mods kept the state they had, [missing] ones
@@ -155,11 +187,20 @@ class ProfileSwitch {
   final List<String> failed;
   final List<String> missing;
 
+  /// The characters the profile has two mods for, in single mode. When there
+  /// are any, nothing was stored or switched.
+  final List<ModConflict> refused;
+
+  /// Whether the game was told to load its mods again.
+  final bool reloaded;
+
   const ProfileSwitch({
     required this.profiles,
     required this.active,
-    required this.failed,
-    required this.missing,
+    this.failed = const [],
+    this.missing = const [],
+    this.refused = const [],
+    this.reloaded = false,
   });
 }
 
@@ -218,17 +259,17 @@ class ModProfileSwitcher {
     if (before.length > maxMods || wanted.length > maxMods) {
       throw StateError('too many mods to switch');
     }
-    final failed = <String>[];
-    for (final mod in before.difference(wanted)) {
-      if (!await mods.setActive(mod, false)) failed.add(mod);
-    }
-    for (final mod in wanted.difference(before)) {
-      if (!await mods.setActive(mod, true)) failed.add(mod);
-    }
+    final failed = {
+      ...await mods.setActive(before.difference(wanted).toList(), false),
+      ...await mods.setActive(wanted.difference(before).toList(), true),
+    };
     if (failed.isNotEmpty) {
-      AppLog.warn('Could not switch ${failed.length} mods for $gameKey');
+      AppLog.warn(
+        'Could not switch ${failed.length} mods for $gameKey',
+        details: failed,
+      );
     }
-    return failed;
+    return failed.keys.toList();
   }
 
   Future<void> _store(ModProfiles profiles) async {

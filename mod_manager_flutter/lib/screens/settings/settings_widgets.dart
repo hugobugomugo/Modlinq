@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../games/game_module.dart';
 import '../../l10n/app_localizations.dart';
+import '../../theme/hud_colors.dart';
+import '../../theme/hud_text.dart';
+import '../../theme/hud_widgets.dart';
 import '../../utils/state_providers.dart';
 
 /// Most characters a piece of settings copy may hold.
@@ -14,6 +17,55 @@ const int _maxCopy = 2000;
 void _checkCopy(String text, String name) {
   if (text.trim().isEmpty) throw ArgumentError.value(text, name, 'must not be empty');
   if (text.length > _maxCopy) throw ArgumentError.value(text.length, name, 'too long');
+}
+
+/// One page of settings: heading and content, scrolling as a whole.
+class SettingsPageFrame extends StatelessWidget {
+  /// Wider than this, a control ends up too far from its label.
+  static const double _maxWidth = 760;
+
+  final String title;
+
+  /// Text that belongs to the heading and stands right under it.
+  final String? lead;
+  final Widget child;
+
+  const SettingsPageFrame({super.key, required this.title, this.lead, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    _checkCopy(title, 'title');
+    final lead = this.lead;
+    if (lead != null) _checkCopy(lead, 'lead');
+    return SingleChildScrollView(
+      primary: false,
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _maxWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: HudText.heading.copyWith(color: HudColors.of(context).strong),
+                ),
+              ),
+              if (lead != null) ...[
+                const SizedBox(height: 4),
+                Align(alignment: Alignment.topLeft, child: SettingNote(lead)),
+              ],
+              const SizedBox(height: 14),
+              child,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Heading above a group of settings.
@@ -26,14 +78,11 @@ class SettingsSectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     _checkCopy(title, 'title');
     if (title.contains('\n')) throw ArgumentError.value(title, 'title', 'one line only');
-    return Text(
-      title,
-      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: 0.5),
-    );
+    return Semantics(header: true, child: HudLabel(title));
   }
 }
 
-/// Small grey explanation under a setting.
+/// Small explanation under a setting.
 class SettingNote extends StatelessWidget {
   final String text;
 
@@ -43,106 +92,56 @@ class SettingNote extends StatelessWidget {
   Widget build(BuildContext context) {
     _checkCopy(text, 'text');
     if (!context.mounted) throw StateError('note built without a context');
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Text(text, style: TextStyle(fontSize: 12, color: Colors.grey[600], height: 1.4)),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 560),
+      child: Text(text, style: HudText.small.copyWith(color: HudColors.of(context).muted)),
     );
   }
 }
 
 /// A labelled row with a control at its end, such as a switch.
-class SettingRow extends ConsumerWidget {
+class SettingRow extends StatelessWidget {
   final String label;
   final Widget trailing;
 
   const SettingRow({super.key, required this.label, required this.trailing});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     _checkCopy(label, 'label');
     if (label.contains('\n')) throw ArgumentError.value(label, 'label', 'one line only');
-    final isDarkMode = ref.watch(isDarkModeProvider);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: isDarkMode
-              ? Colors.white.withValues(alpha: 0.1)
-              : Colors.black.withValues(alpha: 0.05),
+    return HudBox(
+      padding: const EdgeInsets.fromLTRB(12, 6, 10, 6),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 28),
+        child: Row(
+          children: [
+            Expanded(child: Text(label, style: HudText.body)),
+            const SizedBox(width: 12),
+            trailing,
+          ],
         ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-          trailing,
-        ],
       ),
     );
   }
 }
 
-/// Framed block for one feature: header, description and actions.
-class FeatureCard extends ConsumerWidget {
+/// Framed block for one feature: description and actions.
+class FeatureCard extends StatelessWidget {
   final List<Widget> children;
 
   const FeatureCard({super.key, required this.children});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     if (children.isEmpty) throw ArgumentError.value(children, 'children', 'must not be empty');
     if (children.length > 64) throw ArgumentError.value(children.length, 'children', 'too many');
-    final isDarkMode = ref.watch(isDarkModeProvider);
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDarkMode ? Colors.grey[850] : Colors.grey[50],
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isDarkMode ? Colors.grey[700]! : Colors.grey[200]!),
+    return SizedBox(
+      width: double.infinity,
+      child: HudBox(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
-    );
-  }
-}
-
-/// Icon tile and title at the top of a [FeatureCard].
-class FeatureHeader extends ConsumerWidget {
-  final IconData icon;
-  final List<Color> gradient;
-  final String title;
-
-  const FeatureHeader({super.key, required this.icon, required this.gradient, required this.title});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    _checkCopy(title, 'title');
-    if (gradient.length < 2) throw ArgumentError.value(gradient, 'gradient', 'needs two colors');
-    final isDarkMode = ref.watch(isDarkModeProvider);
-
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: gradient),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, color: Colors.white, size: 20),
-        ),
-        const SizedBox(width: 12),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: isDarkMode ? Colors.white : Colors.black87,
-          ),
-        ),
-      ],
     );
   }
 }
@@ -157,42 +156,35 @@ class FeatureDescription extends StatelessWidget {
   Widget build(BuildContext context) {
     _checkCopy(text, 'text');
     if (!context.mounted) throw StateError('description built without a context');
-    return Text(text, style: TextStyle(fontSize: 14, color: Colors.grey[600], height: 1.5));
+    return Text(text, style: HudText.body);
   }
 }
 
-/// One line of a requirements list: a status glyph and what it means.
+/// One line of a list of things a feature does or needs.
 class RequirementRow extends StatelessWidget {
-  final String icon;
   final String text;
-  final Color color;
 
-  const RequirementRow({super.key, required this.icon, required this.text, required this.color});
+  const RequirementRow(this.text, {super.key});
 
   @override
   Widget build(BuildContext context) {
-    _checkCopy(icon, 'icon');
     _checkCopy(text, 'text');
+    if (!context.mounted) throw StateError('requirement built without a context');
+    final colors = HudColors.of(context);
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 20,
-          alignment: Alignment.center,
-          child: Text(
-            icon,
-            style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.bold),
-          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(0, 6, 10, 0),
+          child: SizedBox.square(dimension: 4, child: ColoredBox(color: colors.accent)),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(text, style: TextStyle(fontSize: 13, color: Colors.grey[600])),
-        ),
+        Expanded(child: Text(text, style: HudText.small.copyWith(color: colors.muted))),
       ],
     );
   }
 }
 
-/// The full-width Save button under a page's paths.
+/// The Save button under a page's paths.
 class SettingsSaveButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final String label;
@@ -203,19 +195,7 @@ class SettingsSaveButton extends StatelessWidget {
   Widget build(BuildContext context) {
     _checkCopy(label, 'label');
     if (label.contains('\n')) throw ArgumentError.value(label, 'label', 'one line only');
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: onPressed,
-        icon: const Icon(Icons.save_outlined, size: 18),
-        label: Text(label),
-        style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFF0EA5E9),
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
-      ),
-    );
+    return FilledButton(onPressed: onPressed, child: Text(label));
   }
 }
 
@@ -231,13 +211,7 @@ void showSettingsSaved(BuildContext context) {
   if (!context.mounted) return;
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text(context.loc.t('settings.save_success')),
-      behavior: SnackBarBehavior.floating,
-      width: 200,
-    ),
-  );
+  messenger.showSnackBar(hudSnackBar(context, context.loc.t('settings.save_success')));
 }
 
 /// A red note for a setting that could not be saved.
@@ -246,14 +220,15 @@ void showSettingsError(BuildContext context, Object error) {
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
   messenger.showSnackBar(
-    SnackBar(
-      content: Text(context.loc.t('settings.errors.generic', params: {'message': '$error'})),
-      backgroundColor: Colors.red,
+    hudSnackBar(
+      context,
+      context.loc.t('settings.errors.generic', params: {'message': '$error'}),
+      failed: true,
     ),
   );
 }
 
-/// What the XXMI games' Save does to the folders, in a blue info box.
+/// What the XXMI games' Save does to the folders.
 class SymlinkInfo extends StatelessWidget {
   const SymlinkInfo({super.key});
 
@@ -261,23 +236,7 @@ class SymlinkInfo extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = context.loc.t('settings.info.symlinks');
     if (text.isEmpty) throw StateError('symlink note missing from the translations');
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0EA5E9).withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF0EA5E9).withValues(alpha: 0.1)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.info_outline, size: 20, color: Color(0xFF0EA5E9)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(text, style: TextStyle(fontSize: 13, color: Colors.grey[600])),
-          ),
-        ],
-      ),
-    );
+    return SettingNote(text);
   }
 }
 
@@ -304,7 +263,7 @@ class PersistModSettingsRow extends ConsumerWidget {
       children: [
         SettingRow(
           label: _persistLabel,
-          trailing: Switch(
+          trailing: HudSwitch(
             value: value ?? true,
             onChanged: value == null ? null : (next) => _set(context, ref, next),
           ),
@@ -368,7 +327,7 @@ class _GamePersistModSettingsRowState extends ConsumerState<GamePersistModSettin
       children: [
         SettingRow(
           label: _persistLabel,
-          trailing: Switch(
+          trailing: HudSwitch(
             value: value ?? true,
             onChanged: usable ? (next) => unawaited(_set(next)) : null,
           ),

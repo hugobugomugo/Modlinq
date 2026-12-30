@@ -22,6 +22,9 @@ class ZzzModule extends GameModule {
   String get displayName => 'Zenless Zone Zero';
 
   @override
+  String get sidebarName => 'Zenless';
+
+  @override
   int get marketplaceGameId => 19567;
 
   @override
@@ -46,6 +49,8 @@ class ZzzModule extends GameModule {
     'mod_character_tags',
     'favorite_mods',
     'marketplace_installed_zzz',
+    'marketplace_installed_at_zzz',
+    'marketplace_updates_zzz',
     'mod_profiles_zzz',
   ];
 

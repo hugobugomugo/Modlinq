@@ -1,13 +1,12 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as path;
-import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
@@ -22,10 +21,9 @@ import '../services/app_log.dart';
 import '../services/archive_formats.dart';
 import '../services/archive_service.dart';
 import '../services/broken_mods.dart';
-import '../utils/dialog_close.dart';
 import '../utils/state_providers.dart';
+import '../utils/bulk_mods_provider.dart';
 import '../utils/cancellation_token.dart';
-import '../utils/cover_grid_delegate.dart';
 import '../utils/cover_ratios.dart';
 import '../utils/path_helper.dart';
 import '../utils/reload_queue.dart';
@@ -33,28 +31,40 @@ import '../l10n/app_localizations.dart';
 import 'components/mode_toggle_widget.dart';
 import 'components/nte_setup_panel.dart';
 import '../utils/mod_categories.dart';
+import '../utils/mod_conflicts.dart';
+import '../utils/mod_filter.dart';
+import '../utils/mod_updates_provider.dart';
+import '../utils/name_list.dart';
+import '../utils/shown_mods_provider.dart';
 import '../utils/game_roster.dart';
 import '../services/config_service.dart';
 import '../services/ini_parser_service.dart';
+import '../services/marketplace_queue.dart';
 import '../services/mod_profiles.dart';
-import '../services/switchable_mods.dart';
+import '../services/mod_updates.dart';
 import '../games/deadlock/deadlock_manager.dart';
 import '../games/game_module.dart';
 import '../games/game_registry.dart';
+import '../integrity/integrity_provider.dart';
 import '../games/silver_palace/silver_palace_manager.dart';
 import '../games/silver_palace/silver_palace_module.dart';
 import '../services/nte_mod_manager.dart';
 import '../services/nte_mods_adapter.dart';
-import 'components/character_cards_list_widget.dart';
-import 'components/mod_card_widget.dart';
-import 'components/mod_cover_image.dart';
+import '../services/serial_section.dart';
+import '../theme/hud_widgets.dart';
+import 'components/add_mod_tile.dart';
+import 'components/bulk_bar.dart';
+import 'components/character_strip.dart';
+import 'components/conflict_banner.dart';
+import 'components/marketplace_dialogs.dart';
+import 'components/mod_dialogs.dart';
+import 'components/mod_filter_bar.dart';
+import 'components/mod_grid.dart';
 import 'components/mod_notes_dialog.dart';
+import 'components/mod_tile.dart';
+import 'components/mods_header.dart';
 import 'components/profile_menu.dart';
-
-/// The mod grid: six fixed columns with 16px gutters. Named because the row
-/// height is derived from them at layout time.
-const int _modGridColumns = 6;
-const double _modGridSpacing = 16;
+import 'components/update_badge.dart';
 
 class ModsScreen extends ConsumerStatefulWidget {
   const ModsScreen({super.key});
@@ -63,27 +73,17 @@ class ModsScreen extends ConsumerStatefulWidget {
   ConsumerState<ModsScreen> createState() => _ModsScreenState();
 }
 
-class _ModsScreenState extends ConsumerState<ModsScreen>
-    with TickerProviderStateMixin {
+class _ModsScreenState extends ConsumerState<ModsScreen> {
   AppLocalizations get loc => context.loc;
   bool isLoading = false;
   String? errorMessage;
   Map<String, String> modCharacterTags = {}; // modId -> characterId
   Set<String> favoriteMods = {};
   ConfigService? _cachedConfigService;
-  late AnimationController _loadingAnimationController;
-  late Animation<double> _loadingAnimation;
-
-  // Animation controller for mode toggle liquid effect
-  late AnimationController _modeToggleAnimationController;
-  late Animation<double> _modeToggleAnimation;
-
-  // Debounce timers to prevent rapid rebuilds
-  Timer? _rebuildDebounce;
-  Timer? _characterSelectionDebounce;
 
   // Prevent multiple simultaneous operations
   bool _isOperationInProgress = false;
+  final SerialSection _paksToggle = SerialSection();
 
   // Serialises mod loads so a game switch during a slow load is deferred
   // rather than dropped.
@@ -102,35 +102,38 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   final CoverRatios _coverRatios = CoverRatios();
 
   final FocusNode _focusNode = FocusNode();
-  late final ScrollController _modsScrollController = ScrollController();
+
+  /// The search outlives a visit to another tab, so the field takes it over.
+  late final TextEditingController _search;
+
+  /// Resolved while the widget is mounted: the listener has to come off in
+  /// dispose(), where `ref` is unusable.
+  late final MarketplaceQueue _queue;
+
+  /// Installs that were through when the screen last looked.
+  Set<MarketplaceJob> _finishedJobs = const {};
+
+  /// Updates that finished while others were still waiting: null for done,
+  /// else the reason.
+  final Map<String, String?> _updated = {};
+
+  bool _checkingUpdates = false;
+
+  /// Library names of the ticked mods, the one ticked last at the end.
+  final Set<String> _ticked = {};
 
   @override
   void initState() {
     super.initState();
-    _loadingAnimationController = AnimationController(
-      duration: const Duration(milliseconds: 1500),
-      vsync: this,
-    );
-    _loadingAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _loadingAnimationController,
-        curve: Curves.easeInOut,
-      ),
-    );
-
-    // Initialize liquid animation controller
-    _modeToggleAnimationController = AnimationController(
-      duration: const Duration(milliseconds: 800),
-      vsync: this,
-    );
-    _modeToggleAnimation = CurvedAnimation(
-      parent: _modeToggleAnimationController,
-      curve: Curves.easeInOutCubic,
-    );
-
+    _search = TextEditingController(text: ref.read(searchQueryProvider));
+    HardwareKeyboard.instance.addHandler(_onSelectAll);
+    _queue = ref.read(marketplaceQueueProvider);
+    _finishedJobs = _jobsDone();
+    _queue.addListener(_onQueueChanged);
     unawaited(_loadTagsThenNotice());
     unawaited(_probeExternalTool());
     unawaited(loadMods());
+    unawaited(ref.read(modUpdatesProvider.notifier).check());
   }
 
   /// The notice needs the config [_loadTags] caches, so it waits for it.
@@ -150,12 +153,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
   @override
   void dispose() {
-    _loadingAnimationController.dispose();
-    _modeToggleAnimationController.dispose();
-    _rebuildDebounce?.cancel();
-    _characterSelectionDebounce?.cancel();
+    HardwareKeyboard.instance.removeHandler(_onSelectAll);
+    _queue.removeListener(_onQueueChanged);
     _focusNode.dispose();
-    _modsScrollController.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -288,6 +289,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
     // Reapply intent so a mod the game had locked earlier is retried.
     final sync = await adapter.manager.syncWithIntent();
+    unawaited(_noticeDifferingMods());
 
     await _loadHiddenMods();
     final mods = _withoutHidden(adapter.listMods());
@@ -319,19 +321,16 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     // reload, so these results are already stale.
     if (_modReloads.isSuperseded) return;
 
+    final selectedId = _selectedCharacterId;
     ref.read(charactersProvider.notifier).setValue(characters);
     ref.read(modsProvider.notifier).setValue(mods);
+    _selectCharacter(selectedId, characters);
 
     AppLog.info(
       'Loaded ${mods.length} mods for ${ref.read(selectedGameProvider).key} '
       'in ${DateTime.now().difference(startedAt).inMilliseconds} ms',
       details: '${_hiddenMods.length} hidden, ${characters.length} groups',
     );
-
-    final selectedIndex = ref.read(selectedCharacterIndexProvider);
-    if (selectedIndex >= characters.length) {
-      ref.read(selectedCharacterIndexProvider.notifier).setValue(0);
-    }
 
     setState(() {
       _lastCharactersState = List.from(characters);
@@ -356,16 +355,29 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (sync.loaderRepaired) {
       _showSnack(
         sync.gameRunning
-            ? 'Mod loader was missing and was restored — restart the game for '
-                  'mods to load'
+            ? 'Mod loader was missing and was restored. Restart the game for '
+                  'mods to load.'
             : 'Mod loader was missing after a game update and was restored',
       );
     } else if (sync.gameRunning && sync.applied.isNotEmpty) {
       _showSnack(
-        'Mods changed while the game is running — restart the game '
-        'for them to load',
+        'Mods changed while the game is running. Restart the game '
+        'for them to load.',
       );
     }
+  }
+
+  /// Says once per game and app run that game files are not what the library
+  /// has, and where the full check is.
+  Future<void> _noticeDifferingMods() async {
+    final module = GameRegistry.of(ref.read(selectedGameProvider));
+    final n = await ref.read(integrityProvider.notifier).quickCheck(module);
+    if (n == 0) return;
+    _showSnack(
+      '$n installed mod${n == 1 ? '' : 's'} of ${module.displayName} '
+      '${n == 1 ? 'differs' : 'differ'} from your library. '
+      'Settings > Maintenance > Check files',
+    );
   }
 
   /// XXMI games the broken mod notice already ran for in this app run.
@@ -398,13 +410,14 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     }
   }
 
-  void _showSnack(String message, {bool isError = false}) {
+  void _showSnack(
+    String message, {
+    bool isError = false,
+    Duration duration = const Duration(seconds: 4),
+  }) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? const Color(0xFFDC2626) : null,
-      ),
+      hudSnackBar(context, message, failed: isError, duration: duration),
     );
   }
 
@@ -444,6 +457,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       final loadedMods = await ApiService.getMods(cancelled: cancelled);
       await _loadHiddenMods();
       final configService = await ApiService.getConfigService();
+      if (CancellationToken.isCancelledOrNull(cancelled)) return;
       final favoriteSet = configService.favoriteMods.toSet();
       final currentGame = ref.read(selectedGameProvider);
       final roster = GameRoster.of(currentGame);
@@ -452,15 +466,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
       final Map<String, List<ModInfo>> characterMods = {};
       final List<ModInfo> allMods = [];
-      final List<String> validModIds = [];
 
       for (var oldMod in loadedMods) {
         if (_hiddenMods.contains(oldMod.id)) continue;
-        // One filesystem check per mod, so a switch should not have to sit
-        // through the whole library before the new game starts loading.
-        if (CancellationToken.isCancelledOrNull(cancelled)) return;
-
-        validModIds.add(oldMod.id);
 
         String charId = modCharacterTags[oldMod.id] ?? 'unknown';
 
@@ -468,21 +476,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           charId = roster.idInModName(oldMod.id) ?? roster.idInModName(oldMod.name) ?? charId;
         }
 
-        final localImagePath = path.join(
-          PathHelper.getModImagesPath(game: gameStr),
-          '${oldMod.id}.png',
-        );
-        final localImageFile = File(localImagePath);
-        final imagePath = await localImageFile.exists()
-            ? localImagePath
-            : oldMod.imagePath;
-
         final mod = ModInfo(
           id: oldMod.id,
           name: oldMod.name,
           characterId: charId,
           isActive: oldMod.isActive,
-          imagePath: imagePath,
+          imagePath: oldMod.imagePath,
           isFavorite: favoriteSet.contains(oldMod.id),
         );
 
@@ -493,8 +492,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         }
         characterMods[charId]!.add(mod);
       }
-
-      await configService.cleanupInvalidTags(validModIds);
 
       setState(() {
         modCharacterTags = configService.modCharacterTags;
@@ -551,20 +548,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         AppLog.error('Failed to load keybinds: $e');
       }
 
-      // Only update state if it actually changed to prevent unnecessary rebuilds
-      final previousCharacters = ref.read(charactersProvider);
-      final selectedIndex = ref.read(selectedCharacterIndexProvider);
-      String? previousSelectedId;
-      if (previousCharacters.isNotEmpty &&
-          selectedIndex >= 0 &&
-          selectedIndex < previousCharacters.length) {
-        previousSelectedId = previousCharacters[selectedIndex].id;
-      }
+      final selectedId = _selectedCharacterId;
 
       // A switch made mid-load already queued its own reload, so publishing
       // these results now would only flash the old game's mods on screen.
       if (_modReloads.isSuperseded) return;
 
+      // Only update state if it actually changed to prevent unnecessary rebuilds
       if (_charactersActuallyChanged(characters)) {
         _lastCharactersState = List.from(characters);
         ref.read(charactersProvider.notifier).setValue(characters);
@@ -577,16 +567,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       );
       unawaited(_noticeBrokenMods(gameStr));
 
-      if (previousSelectedId != null && characters.isNotEmpty) {
-        final newIndex = characters.indexWhere(
-          (char) => char.id == previousSelectedId,
-        );
-        ref
-            .read(selectedCharacterIndexProvider.notifier)
-            .setValue(newIndex != -1 ? newIndex : 0);
-      } else if (characters.isNotEmpty) {
-        ref.read(selectedCharacterIndexProvider.notifier).setValue(0);
-      }
+      _selectCharacter(selectedId, characters);
 
       if (showLoading) {
         setState(() => isLoading = false);
@@ -599,6 +580,26 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         isLoading = false;
       });
     }
+  }
+
+  /// Id of the picked character. Null without mods: what is picked then is
+  /// only the first entry of an empty list, not the user's choice.
+  String? get _selectedCharacterId => ref.read(loadedModsProvider).isEmpty
+      ? null
+      : ref
+            .read(charactersProvider)
+            .elementAtOrNull(ref.read(selectedCharacterIndexProvider))
+            ?.id;
+
+  /// Keeps the character [id] picked in the new list [characters]: a favorite
+  /// or a first mod of somebody puts entries in front of it. All mods when
+  /// there is no such character, as at the start.
+  void _selectCharacter(String? id, List<CharacterInfo> characters) {
+    var index = characters.indexWhere((character) => character.id == id);
+    if (index < 0) index = characters.indexWhere((it) => it.id == 'all');
+    ref
+        .read(selectedCharacterIndexProvider.notifier)
+        .setValue(index < 0 ? 0 : index);
   }
 
   Future<void> toggleMod(ModInfo mod) async {
@@ -614,9 +615,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (_isOperationInProgress) return;
 
     _isOperationInProgress = true;
-
-    // Cancel any pending debounce
-    _rebuildDebounce?.cancel();
 
     try {
       final wasActive = mod.isActive;
@@ -642,17 +640,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         ref.read(charactersProvider.notifier).setValue(updatedCharacters);
         _lastCharactersState = List.from(updatedCharacters);
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              wasActive
-                  ? loc.t('mods.snackbar.deactivated')
-                  : loc.t('mods.snackbar.activated'),
-            ),
-            duration: AppConstants.snackBarDuration,
-            behavior: SnackBarBehavior.floating,
-            width: 200,
-          ),
+        _showSnack(
+          wasActive
+              ? loc.t('mods.snackbar.deactivated')
+              : loc.t('mods.snackbar.activated'),
+          duration: AppConstants.snackBarDuration,
         );
       }
     } catch (e) {
@@ -667,19 +659,28 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (adapter == null) return;
     if (!await _acceptAntiCheatRisk(adapter.gameType, !mod.isActive)) return;
 
-    // Single mode is a library rule, not a 3DMigoto one: pak games used to
-    // ignore it because this branch returns before the shared handling.
-    final result = await adapter.toggle(
-      mod,
-      exclusive: ref.read(activationModeProvider) == ActivationMode.single,
-    );
-    if (result.locked.isNotEmpty) {
-      _showSnack(loc.t('nte.mods.locked'), isError: true);
+    // A click during a copy waits instead of getting lost, and then sees what
+    // the one before it switched.
+    await _paksToggle.enter();
+    try {
+      if (!mounted) return;
+      // Single mode is a library rule, not a 3DMigoto one: pak games used to
+      // ignore it because this branch returns before the shared handling.
+      final result = await adapter.toggle(
+        mod,
+        exclusive: ref.read(activationModeProvider) == ActivationMode.single,
+      );
+      if (!mounted) return;
+      if (result.locked.isNotEmpty) {
+        _showSnack(loc.t('nte.mods.locked'), isError: true);
+      }
+      for (final error in result.errors.values) {
+        _showSnack(error, isError: true);
+      }
+      await _loadNteMods(showLoading: false);
+    } finally {
+      _paksToggle.leave();
     }
-    for (final error in result.errors.values) {
-      _showSnack(error, isError: true);
-    }
-    await _loadNteMods(showLoading: false);
   }
 
   /// The roster after [mod] was switched; in single mode activating it also
@@ -711,13 +712,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
   void _showGenericError(Object e) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          loc.t('mods.errors.generic', params: {'message': e.toString()}),
-        ),
-        backgroundColor: Colors.red,
+    _showSnack(
+      loc.t(
+        'mods.errors.generic',
+        params: {'message': e is StateError ? e.message : e.toString()},
       ),
+      isError: true,
     );
   }
 
@@ -735,28 +735,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       final success = await modManagerService.reloadMods();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                Icon(
-                  success ? Icons.check_circle : Icons.error,
-                  color: Colors.white,
-                  size: 20,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  success
-                      ? loc.t('mods.snackbar.reload_success')
-                      : loc.t('mods.snackbar.reload_failure'),
-                ),
-              ],
-            ),
-            backgroundColor: success ? Colors.green : Colors.red,
-            duration: const Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-            width: 300,
-          ),
+        _showSnack(
+          success
+              ? loc.t('mods.snackbar.reload_success')
+              : loc.t('mods.snackbar.reload_failure'),
+          isError: !success,
+          duration: const Duration(seconds: 2),
         );
       }
     } catch (e) {
@@ -803,17 +787,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           favoriteMods = updatedFavorites;
         });
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              isFavorite
-                  ? loc.t('mods.snackbar.favorites_removed')
-                  : loc.t('mods.snackbar.favorites_added'),
-            ),
-            duration: const Duration(seconds: 1),
-            behavior: SnackBarBehavior.floating,
-            width: 240,
-          ),
+        _showSnack(
+          isFavorite
+              ? loc.t('mods.snackbar.favorites_removed')
+              : loc.t('mods.snackbar.favorites_added'),
+          duration: const Duration(seconds: 1),
         );
       }
 
@@ -827,13 +805,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (_modReloads.isRunning) return;
     await loadMods(showLoading: false);
     if (!mounted || errorMessage != null) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(loc.t('mods.snackbar.list_refreshed')),
-        duration: const Duration(seconds: 1),
-        behavior: SnackBarBehavior.floating,
-        width: 220,
-      ),
+    _showSnack(
+      loc.t('mods.snackbar.list_refreshed'),
+      duration: const Duration(seconds: 1),
     );
   }
 
@@ -876,27 +850,15 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     final next = profiles.names.where((other) => other != name).firstOrNull;
     if (next == null) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(loc.t('mods.profiles.delete', params: {'name': name})),
-        content: Text(
-          loc.t('mods.profiles.delete_text', params: {'next': next}),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(loc.t('mods.dialog.cancel')),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(loc.t('mods.profiles.delete_button')),
-          ),
-        ],
-      ),
+    final confirmed = await askUser(
+      context,
+      title: loc.t('mods.profiles.delete', params: {'name': name}),
+      text: loc.t('mods.profiles.delete_text', params: {'next': next}),
+      cancel: loc.t('mods.dialog.cancel'),
+      action: loc.t('mods.profiles.delete_button'),
+      danger: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     final switched = await _switchProfile(game, profiles, next);
     if (switched == null) return;
@@ -917,380 +879,169 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   ) async {
     final turnsModsOn = from.selections[name]?.isNotEmpty ?? false;
     if (!await _acceptAntiCheatRisk(game, turnsModsOn)) return null;
-    final config = await ApiService.getConfigService();
-    final mods = await _switchableMods(game, config);
-    if (mods == null || !mounted || _isOperationInProgress) return null;
+    if (!mounted || _isOperationInProgress) return null;
 
-    // Covers the whole window, so neither a mod nor the game can be changed
-    // before the switch is through.
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final progress = DialogRoute<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _profileProgress(name),
+    final busy = _startBusy(
+      loc.t('mods.profiles.switching', params: {'name': name}),
     );
-    setState(() => _isOperationInProgress = true);
-    unawaited(navigator.push(progress));
     try {
-      final paused = ref.read(savedActiveModsProvider);
-      final result = await ModProfileSwitcher(
-        config: config,
-        gameKey: game.key,
-        mods: mods,
-      ).switchTo(from, name, paused: paused);
-      _forgetPausedMods(paused, result.profiles.selections[from.current]);
-      await _reportProfileSwitch(game, result);
+      final result = await ref.read(bulkModsProvider).switchProfile(from, name);
+      _reportProfileSwitch(game, result);
+      if (result.refused.isNotEmpty) return null;
+      // The profile that was left has taken over what "Disable all" put aside.
+      ref.read(savedActiveModsProvider.notifier).setValue(const []);
       return result.profiles;
     } catch (e, stack) {
       AppLog.error('Profile switch failed', error: e, stack: stack);
       _showGenericError(e);
       return null;
     } finally {
-      if (progress.isActive) navigator.removeRoute(progress);
-      _isOperationInProgress = false;
-      if (mounted) await loadMods(showLoading: false);
-      if (mounted) setState(() {});
+      await _endBusy(busy);
     }
   }
 
-  Future<SwitchableMods?> _switchableMods(
-    GameType game,
-    ConfigService config,
-  ) async {
-    if (game.usesPakMods) {
-      final adapter = _nteAdapter;
-      return adapter == null ? null : PakSwitchableMods(adapter.manager);
-    }
-    return XxmiSwitchableMods(
-      manager: await ApiService.getModManagerService(),
-      config: config,
-      gameKey: game.key,
+  void _reportProfileSwitch(GameType game, ProfileSwitch result) {
+    if (!mounted) return;
+    final refused = _refusalLines(game, result.refused);
+    final failed = result.failed;
+    final missing = result.missing;
+    _showSnack(
+      refused.isNotEmpty
+          ? refused.join('\n')
+          : [
+              loc.t(
+                'mods.profiles.switched',
+                params: {'name': result.profiles.current},
+              ),
+              if (failed.isNotEmpty)
+                loc.t('mods.profiles.failed', params: {'mods': inWords(failed)}),
+              if (missing.isNotEmpty)
+                loc.t(
+                  'mods.profiles.missing',
+                  params: {'mods': inWords(missing)},
+                ),
+              if (!game.usesPakMods && !result.reloaded)
+                loc.t('mods.profiles.press_f10'),
+            ].join('\n'),
+      isError: refused.isNotEmpty || failed.isNotEmpty,
+      duration: Duration(
+        seconds: [...refused, ...failed, ...missing].isEmpty ? 4 : 10,
+      ),
     );
   }
 
-  Widget _profileProgress(String name) => AlertDialog(
-    content: Row(
-      children: [
-        const CircularProgressIndicator(),
-        const SizedBox(width: 20),
-        Expanded(
-          child: Text(
-            loc.t('mods.profiles.switching', params: {'name': name}),
+  /// Takes every mod out of the game and remembers which ones were on, or
+  /// puts those back.
+  Future<void> _toggleAllMods() async {
+    final game = ref.read(selectedGameProvider);
+    final mods = ref.read(loadedModsProvider);
+    final paused = ref.read(savedActiveModsProvider);
+    if (paused.isEmpty) {
+      final result = await _changeMods(BulkAction.disable, [
+        for (final mod in mods)
+          if (mod.isActive) mod.id,
+      ]);
+      if (result == null || !mounted) return;
+      ref.read(savedActiveModsProvider.notifier).setValue(result.done);
+      return;
+    }
+
+    if (!await _acceptAntiCheatRisk(game, true)) return;
+    final back = [
+      for (final mod in mods)
+        if (paused.contains(mod.id)) mod.id,
+    ];
+    final result = await _changeMods(BulkAction.enable, back);
+    if (!mounted || (back.isNotEmpty && result == null)) return;
+    if (result != null && result.refused.isNotEmpty) return;
+    ref.read(savedActiveModsProvider.notifier).setValue(const []);
+  }
+
+  /// What the header offers, left to right. The F10 reload drives 3DMigoto
+  /// through the ZZZ launcher, so only that game has it.
+  List<Widget> _buildActions(GameType game) {
+    final profiles = _profilesOf(game);
+    final reloadsByKey = game == GameType.zzz;
+    return [
+      if (profiles != null)
+        ProfileMenuButton(profiles: profiles, onChoice: _onProfileChoice),
+      Tooltip(
+        message: loc.t('mods.add.tooltip'),
+        child: Builder(
+          builder: (button) => FilledButton(
+            onPressed: () => unawaited(_showAddModsMenu(button)),
+            child: Text(loc.t('mods.add.button')),
           ),
         ),
-      ],
-    ),
-  );
-
-  /// Ends "all mods off" once a profile took over the mods it had put aside.
-  /// Mods put aside in another game stay remembered.
-  void _forgetPausedMods(List<String> paused, List<String>? stored) {
-    if (!mounted) return;
-    final taken = stored != null && paused.any(stored.contains);
-    if (paused.isNotEmpty && !taken) return;
-    ref.read(allModsDisabledProvider.notifier).setValue(false);
-    ref.read(savedActiveModsProvider.notifier).setValue([]);
-  }
-
-  Future<void> _reportProfileSwitch(GameType game, ProfileSwitch result) async {
-    final reloads =
-        game == GameType.zzz &&
-        ref.read(autoF10ReloadProvider) &&
-        await (await ApiService.getModManagerService()).reloadMods();
-    if (!mounted) return;
-
-    final name = result.profiles.current;
-    final failed = result.failed.take(5).join(', ');
-    final missing = result.missing.take(5).join(', ');
-    _showSnack(
-      [
-        loc.t('mods.profiles.switched', params: {'name': name}),
-        if (failed.isNotEmpty)
-          loc.t('mods.profiles.failed', params: {'mods': failed}),
-        if (missing.isNotEmpty)
-          loc.t('mods.profiles.missing', params: {'mods': missing}),
-        if (!game.usesPakMods && !reloads) loc.t('mods.profiles.press_f10'),
-      ].join('\n'),
-      isError: failed.isNotEmpty,
-    );
-  }
-
-  Future<void> _toggleAllMods() async {
-    final isDisabled = ref.read(allModsDisabledProvider);
-
-    if (!isDisabled) {
-      // Save which mods are currently active, then kill all of them
-      final allCharacters = ref.read(charactersProvider);
-      final allChar = allCharacters.firstWhere(
-        (c) => c.id == 'all',
-        orElse: () =>
-            CharacterInfo(id: 'all', name: '', iconPath: null, skins: []),
-      );
-      final activeIds = allChar.skins
-          .where((m) => m.isActive)
-          .map((m) => m.id)
-          .toList();
-      ref.read(savedActiveModsProvider.notifier).setValue(activeIds);
-
-      setState(() => _isOperationInProgress = true);
-      for (final id in activeIds) {
-        await ApiService.toggleMod(id, currentlyActive: true);
-      }
-      setState(() => _isOperationInProgress = false);
-
-      ref.read(allModsDisabledProvider.notifier).setValue(true);
-      await loadMods(showLoading: false);
-    } else {
-      // Re-enable whatever was active before
-      final savedIds = ref.read(savedActiveModsProvider);
-      setState(() => _isOperationInProgress = true);
-      for (final id in savedIds) {
-        await ApiService.toggleMod(id, currentlyActive: false);
-      }
-      setState(() => _isOperationInProgress = false);
-
-      ref.read(allModsDisabledProvider.notifier).setValue(false);
-      ref.read(savedActiveModsProvider.notifier).setValue([]);
-      await loadMods(showLoading: false);
-    }
+      ),
+      _buildDisableAllToggle(),
+      _buildRefreshModsButton(),
+      if (reloadsByKey) _buildAutoF10Toggle(),
+      if (reloadsByKey)
+        Tooltip(
+          message: loc.t('mods.tooltips.reload'),
+          child: OutlinedButton(
+            onPressed: _isOperationInProgress ? null : _reloadMods,
+            child: Text(loc.t('mods.actions.reload_f10')),
+          ),
+        ),
+      ModeToggleWidget(
+        activationMode: ref.watch(activationModeProvider),
+        onModeChanged: (ActivationMode newMode) {
+          _isOperationInProgress = false;
+          ref.read(activationModeProvider.notifier).setValue(newMode);
+        },
+      ),
+    ];
   }
 
   Widget _buildDisableAllToggle() {
-    final isDisabled = ref.watch(allModsDisabledProvider);
-
+    final isDisabled = ref.watch(savedActiveModsProvider).isNotEmpty;
+    final anyOn = ref.watch(loadedModsProvider).any((mod) => mod.isActive);
+    final isIdle = !isDisabled && !anyOn;
     return Tooltip(
-      message: isDisabled
-          ? 'Re-enable all mods'
-          : 'Disable all mods temporarily',
-      child: GestureDetector(
-        onTap: _isOperationInProgress ? null : _toggleAllMods,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOut,
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: isDisabled
-                ? const Color(0xFFF59E0B)
-                : const Color(0xFF64748B),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color:
-                    (isDisabled
-                            ? const Color(0xFFF59E0B)
-                            : const Color(0xFF64748B))
-                        .withValues(alpha: 0.4),
-                blurRadius: 12,
-                spreadRadius: 1,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Icon(
-            isDisabled ? Icons.layers_clear : Icons.layers,
-            color: Colors.white,
-            size: 20,
-          ),
+      message: loc.t(
+        isDisabled
+            ? 'mods.tooltips.enable_all'
+            : 'mods.tooltips.disable_all',
+      ),
+      child: HudToggleButton(
+        label: loc.t(
+          isDisabled ? 'mods.actions.enable_all' : 'mods.actions.disable_all',
         ),
+        on: isDisabled,
+        onPressed: _isOperationInProgress || isIdle ? null : _toggleAllMods,
       ),
     );
   }
 
   Widget _buildAutoF10Toggle() {
     final autoF10Enabled = ref.watch(autoF10ReloadProvider);
-
     return Tooltip(
       message: autoF10Enabled
           ? loc.t('mods.tooltips.auto_f10_on')
           : loc.t('mods.tooltips.auto_f10_off'),
-      child: GestureDetector(
-        onTap: () {
-          ref.read(autoF10ReloadProvider.notifier).setValue(!autoF10Enabled);
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOut,
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: autoF10Enabled
-                ? const Color(0xFF10B981)
-                : const Color(0xFFEF4444),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color:
-                    (autoF10Enabled
-                            ? const Color(0xFF10B981)
-                            : const Color(0xFFEF4444))
-                        .withValues(alpha: 0.4),
-                blurRadius: 12,
-                spreadRadius: 1,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Icon(
-            autoF10Enabled ? Icons.power : Icons.power_off,
-            color: Colors.white,
-            size: 20,
-          ),
+      child: HudToggleButton(
+        label: loc.t(
+          autoF10Enabled
+              ? 'mods.actions.auto_f10_on'
+              : 'mods.actions.auto_f10_off',
         ),
-      ),
-    );
-  }
-
-  Widget _buildF10ReloadButton() {
-    return Tooltip(
-      message: loc.t('mods.tooltips.reload'),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-          ),
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-              blurRadius: 8,
-              spreadRadius: 1,
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: _isOperationInProgress ? null : _reloadMods,
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedRotation(
-                    turns: _isOperationInProgress ? 1 : 0,
-                    duration: const Duration(milliseconds: 1000),
-                    child: Icon(Icons.refresh, color: Colors.white, size: 18),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'F10',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Manual import, for when dragging a folder onto the window is awkward.
-  Widget _buildAddModsButton() {
-    return Tooltip(
-      message: loc.t('mods.add.tooltip'),
-      child: Builder(
-        builder: (buttonContext) => ElevatedButton.icon(
-          onPressed: () {
-            // Anchor the menu under the button that opened it.
-            final box = buttonContext.findRenderObject() as RenderBox?;
-            final origin = box == null
-                ? Offset.zero
-                : box.localToGlobal(Offset(0, box.size.height));
-            unawaited(_showAddModsMenu(origin));
-          },
-          icon: const Icon(Icons.add, size: 18),
-          label: Text(loc.t('mods.add.button')),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF0EA5E9),
-            foregroundColor: Colors.white,
-            elevation: 4,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-          ),
-        ),
+        on: autoF10Enabled,
+        onPressed: () =>
+            ref.read(autoF10ReloadProvider.notifier).setValue(!autoF10Enabled),
       ),
     );
   }
 
   Widget _buildRefreshModsButton() {
     final isBusy = isLoading || _modReloads.isRunning;
-
     return Tooltip(
       message: loc.t('mods.tooltips.refresh'),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-          ),
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF6366F1).withValues(alpha: 0.3),
-              blurRadius: 8,
-              spreadRadius: 1,
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: isBusy ? null : _refreshModsList,
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildRefreshIndicator(isBusy),
-                  const SizedBox(width: 6),
-                  Text(
-                    loc.t('mods.actions.refresh'),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+      child: OutlinedButton(
+        onPressed: isBusy ? null : _refreshModsList,
+        child: Text(loc.t('mods.actions.refresh')),
       ),
-    );
-  }
-
-  Widget _buildRefreshIndicator(bool isBusy) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 200),
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(scale: animation, child: child),
-      ),
-      child: isBusy
-          ? const SizedBox(
-              key: ValueKey('loader'),
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-              ),
-            )
-          : const Icon(
-              Icons.sync,
-              key: ValueKey('icon'),
-              color: Colors.white,
-              size: 18,
-            ),
     );
   }
 
@@ -1330,14 +1081,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     try {
       final imageBytes = await Pasteboard.image;
       if (imageBytes == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(loc.t('mods.snackbar.clipboard_empty')),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
+        _showSnack(loc.t('mods.snackbar.clipboard_empty'), isError: true);
         return;
       }
 
@@ -1360,12 +1104,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
 
         setState(() {});
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(loc.t('mods.snackbar.photo_updated')),
-            backgroundColor: Colors.green,
-            duration: const Duration(seconds: 1),
-          ),
+        _showSnack(
+          loc.t('mods.snackbar.photo_updated'),
+          duration: const Duration(seconds: 1),
         );
       }
     } catch (e) {
@@ -1428,59 +1169,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   /// The format list is the live one, so a machine without 7-Zip explains the
   /// rejection with the formats that do work there rather than advertising rar.
   Future<void> _showUnsupportedFormatDialog(List<String> fileNames) async {
-    if (!mounted) return;
-    final loc = context.loc;
-
+    if (!mounted || fileNames.isEmpty) return;
     await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.block, color: Colors.orange, size: 22),
-            const SizedBox(width: 10),
-            Expanded(child: Text(loc.t('mods.dialog.unsupported_title'))),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(loc.t('mods.dialog.unsupported_body')),
-            const SizedBox(height: 12),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 180),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final name in fileNames)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Text(
-                          '• $name',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              loc.t(
-                'mods.dialog.unsupported_formats',
-                params: {'formats': _supportedArchiveLabel},
-              ),
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(loc.t('mods.dialog.got_it')),
-          ),
-        ],
+      builder: (_) => UnsupportedFilesDialog(
+        names: fileNames,
+        formats: _supportedArchiveLabel,
       ),
     );
   }
@@ -1508,55 +1202,15 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   }
 
   /// Offers the two ways of adding mods by hand, next to drag and drop.
-  Future<void> _showAddModsMenu(Offset position) async {
-    final loc = context.loc;
-
-    final choice = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromLTRB(
-        position.dx,
-        position.dy,
-        position.dx,
-        position.dy,
-      ),
+  Future<void> _showAddModsMenu(BuildContext button) async {
+    final choice = await showHudMenu<String>(
+      button,
       items: [
-        PopupMenuItem(
-          value: 'folder',
-          child: Row(
-            children: [
-              const Icon(Icons.folder_open, size: 18),
-              const SizedBox(width: 8),
-              Text(loc.t('mods.add.folder')),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'archive',
-          child: Row(
-            children: [
-              const Icon(Icons.archive_outlined, size: 18),
-              const SizedBox(width: 8),
-              // The list grew past what fits on one menu line, so the formats
-              // sit underneath the label instead of inside it.
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 280),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(loc.t('mods.add.archive')),
-                    Text(
-                      _supportedArchiveLabel,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.grey.shade400,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        hudMenuItem('folder', loc.t('mods.add.folder')),
+        hudMenuItem(
+          'archive',
+          loc.t('mods.add.archive'),
+          note: _supportedArchiveLabel,
         ),
       ],
     );
@@ -1614,30 +1268,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   }
 
   Future<void> _showRenameDialog(ModInfo mod) async {
-    final controller = TextEditingController(text: mod.name);
     final newName = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Rename mod'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'New name'),
-          onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Rename'),
-          ),
-        ],
-      ),
+      builder: (_) => RenameModDialog(modName: mod.name),
     );
-    controller.dispose();
 
     if (newName == null || newName.isEmpty || newName == mod.name) return;
 
@@ -1662,30 +1296,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (success) {
       await _followRename(mod.id, newName);
       await loadMods(showLoading: false);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('"${mod.name}" renamed to "$newName"')),
-      );
+      _showSnack('"${mod.name}" renamed to "$newName"');
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Rename failed — name may already be taken'),
-        ),
-      );
+      _showSnack('Rename failed, the name may be taken already', isError: true);
     }
-  }
-
-  /// Lets the marketplace card go back to "Install" once the mod is gone.
-  ///
-  /// The install is remembered by GameBanana id, which a deleted mod no
-  /// longer carries, so the lookup goes through the library name the install
-  /// was recorded under.
-  Future<void> _forgetMarketplaceInstall(String libraryName) async {
-    final config = await ApiService.getConfigService();
-    await config.forgetMarketplaceInstall(
-      ref.read(selectedGameProvider).key,
-      libraryName,
-    );
   }
 
   /// The GameBanana page the mod was installed from, or null when it did not
@@ -1701,21 +1315,24 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   }
 
   /// The GameBanana id [mod] was installed from, or null.
-  int? _marketplaceIdFor(ModInfo mod) {
+  int? _marketplaceIdFor(ModInfo mod) => _marketplaceIds()[mod.id];
+
+  /// GameBanana ids of the mods that came from the marketplace, by mod id.
+  Map<String, int> _marketplaceIds() {
     final config = _cachedConfigService;
-    if (config == null) return null;
+    if (config == null) return const {};
 
     final installs = config.marketplaceInstalls(
       ref.read(selectedGameProvider).key,
     );
-
+    final ids = <String, int>{};
     for (final entry in installs.entries) {
-      if (entry.value != mod.id) continue;
       final id = int.tryParse(entry.key);
-      if (id != null && id > 0) return id;
+      final name = entry.value;
+      if (id == null || id <= 0 || name == null) continue;
+      final _ = ids.putIfAbsent(name, () => id);
     }
-
-    return null;
+    return ids;
   }
 
   /// Opens the readme files of a pak mod, plus its GameBanana description
@@ -1753,6 +1370,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       newName,
     );
 
+    final paused = ref.read(savedActiveModsProvider);
+    if (paused.contains(oldName)) {
+      ref.read(savedActiveModsProvider.notifier).setValue([
+        for (final name in paused) name == oldName ? newName : name,
+      ]);
+    }
+
     final game = ref.read(selectedGameProvider);
     final profiles = _profilesOf(game);
     if (profiles == null) return;
@@ -1772,24 +1396,15 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (config == null) return false;
     if (!needsAntiCheatNotice(game, enabling, config)) return true;
 
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(notice.title),
-        content: Text(notice.text),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Enable'),
-          ),
-        ],
-      ),
+    if (!mounted) return false;
+    final accepted = await askUser(
+      context,
+      title: notice.title,
+      text: notice.text,
+      cancel: 'Cancel',
+      action: 'Enable',
     );
-    if (accepted != true) return false;
+    if (!accepted) return false;
 
     if (!await config.setNoticeShown(notice.id)) {
       AppLog.warn('Could not remember the anti-cheat notice');
@@ -1806,21 +1421,14 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (!needsLoaderNotice(game, config)) return;
 
     _loaderNoticeOpen = true;
-    final read = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Silver Palace mods need an injecting loader'),
-        content: const Text(loaderNoticeText),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Got it'),
-          ),
-        ],
-      ),
+    final read = await askUser(
+      context,
+      title: 'Silver Palace mods need an injecting loader',
+      text: loaderNoticeText,
+      action: 'Got it',
     );
     _loaderNoticeOpen = false;
-    if (read != true) return;
+    if (!read) return;
 
     if (!await config.setNoticeShown(loaderNoticeId)) {
       AppLog.warn('Could not remember the loader notice');
@@ -1828,301 +1436,36 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   }
 
   Future<void> _deleteMod(ModInfo mod) async {
-    final confirmed = await showDialog<bool>(
+    if (!await _confirmDelete([mod.id])) return;
+    final _ = await _changeMods(BulkAction.delete, [mod.id]);
+  }
+
+  Future<void> _showEditDialog(ModInfo mod) async {
+    final characterId = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete mod'),
-        content: Text(
-          'Delete "${mod.name}"? This will permanently remove the mod folder from disk.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
+      builder: (_) => EditTagDialog(
+        title: loc.t('mods.dialog.edit_title'),
+        modName: mod.name,
+        characterId: mod.characterId,
+        roster: GameRoster.of(ref.read(selectedGameProvider)),
       ),
     );
-
-    if (confirmed != true) return;
-
-    if (ref.read(selectedGameProvider).usesPakMods) {
-      final adapter = _nteAdapter;
-      if (adapter == null) return;
-
-      await adapter.delete(mod);
-      await _forgetMarketplaceInstall(mod.id);
-      await _loadNteMods(showLoading: false);
-      _showSnack('"${mod.name}" deleted');
-      return;
-    }
-
-    final success = await ApiService.deleteMod(mod.id);
-    if (!mounted) return;
-
-    if (success) {
-      await _forgetMarketplaceInstall(mod.id);
-      if (!mounted) return;
-
-      final characters = ref.read(charactersProvider);
-      final updatedCharacters = characters.map((char) {
-        return char.copyWith(
-          skins: char.skins.where((s) => s.id != mod.id).toList(),
-        );
-      }).toList();
-      ref.read(charactersProvider.notifier).setValue(updatedCharacters);
-
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('"${mod.name}" deleted')));
-    } else {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to delete "${mod.name}"')));
-    }
-  }
-
-  void _showEditDialog(ModInfo mod) {
-    final selectedChar = ValueNotifier<String>(mod.characterId);
-
-    unawaited(
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(loc.t('mods.dialog.edit_title')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                mod.name,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                loc.t('mods.dialog.character_tag'),
-                style: const TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 8),
-              _buildCharacterDropdown(selectedChar),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(loc.t('mods.dialog.cancel')),
-            ),
-            FilledButton(
-              onPressed: () => _saveEditedTag(context, mod, selectedChar.value),
-              child: Text(loc.t('mods.dialog.save')),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _saveEditedTag(
-    BuildContext dialogContext,
-    ModInfo mod,
-    String characterId,
-  ) async {
-    final nav = Navigator.of(dialogContext);
-    final messenger = ScaffoldMessenger.of(dialogContext);
-    if (!closeIfCurrent(nav, ModalRoute.of(dialogContext))) return;
+    if (characterId == null) return;
     await _saveTag(mod.id, characterId);
     await loadMods(showLoading: false);
-    if (!mounted) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(loc.t('mods.snackbar.tag_saved')),
-        duration: const Duration(seconds: 1),
-      ),
+    _showSnack(
+      loc.t('mods.snackbar.tag_saved'),
+      duration: const Duration(seconds: 1),
     );
   }
 
-  Widget _buildCharacterDropdown(ValueNotifier<String> selectedChar) {
-    return ValueListenableBuilder<String>(
-      valueListenable: selectedChar,
-      builder: (context, value, _) {
-        final roster = GameRoster.of(ref.read(selectedGameProvider));
-        final options = roster.assignableIds;
-
-        return DropdownButtonFormField<String>(
-          initialValue: options.contains(value) ? value : options.first,
-          decoration: InputDecoration(
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
-            isDense: true,
-          ),
-          items: [
-            for (final charId in options) _characterOption(roster, charId),
-          ],
-          onChanged: (newValue) {
-            if (newValue != null) {
-              selectedChar.value = newValue;
-            }
-          },
-        );
-      },
+  Future<void> _editKeybind(ModInfo mod, KeybindInfo keybind) async {
+    final edited = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => EditKeybindDialog(keybind: keybind),
     );
-  }
-
-  DropdownMenuItem<String> _characterOption(GameRoster roster, String charId) {
-    return DropdownMenuItem(
-      value: charId,
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: Image.file(
-              File(roster.iconPathFor(charId)),
-              width: 24,
-              height: 24,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Icon(
-                ModCategories.isSpecial(charId)
-                    ? Icons.folder_outlined
-                    : Icons.person,
-                size: 24,
-                color: Colors.grey[600],
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            roster.labelFor(
-              charId,
-              miscLabel: loc.t('mods.categories.misc'),
-              unknownLabel: loc.t('mods.categories.unknown'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showEditKeybindDialog(ModInfo mod, KeybindInfo keybind) {
-    final controllers = {
-      for (final entry in keybind.keys.entries)
-        entry.key: TextEditingController(text: entry.value),
-    };
-
-    unawaited(
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Row(
-            children: [
-              const Icon(Icons.edit_outlined, size: 24),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Edit Keybind: ${keybind.displayName}',
-                  style: const TextStyle(fontSize: 18),
-                ),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildCycleVarTip(),
-                const SizedBox(height: 16),
-                for (final entry in controllers.entries)
-                  _buildKeybindField(entry.key, entry.value),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  _submitKeybindEdit(context, mod, keybind, controllers),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCycleVarTip() {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B).withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: const Color(0xFF334155)),
-      ),
-      child: const Text(
-        'Tip: For cycle variables (e.g. \$swapvar = 0, 1, 2), move your preferred default to the first position to persist that variant across reloads.',
-        style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-      ),
-    );
-  }
-
-  Widget _buildKeybindField(String key, TextEditingController controller) {
-    final isKeyField = key.toLowerCase() == 'key';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        controller: controller,
-        autofocus: isKeyField,
-        decoration: InputDecoration(
-          labelText: key,
-          hintText: isKeyField ? 'e.g., VK_F1, CTRL VK_A' : null,
-          prefixIcon: Icon(
-            isKeyField ? Icons.keyboard : Icons.tune,
-            color: const Color(0xFFFBBF24),
-            size: 20,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: Color(0xFF334155)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: Color(0xFF334155)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: Color(0xFFFBBF24), width: 2),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _submitKeybindEdit(
-    BuildContext dialogContext,
-    ModInfo mod,
-    KeybindInfo keybind,
-    Map<String, TextEditingController> controllers,
-  ) async {
-    final nav = Navigator.of(dialogContext);
-    final updatedValues = {
-      for (final entry in controllers.entries)
-        if (entry.value.text.trim().isNotEmpty)
-          entry.key: entry.value.text.trim(),
-    };
-    if (!closeIfCurrent(nav, ModalRoute.of(dialogContext))) return;
-    await _saveKeybindValues(mod, keybind, updatedValues);
+    if (edited == null) return;
+    await _saveKeybindValues(mod, keybind, edited);
     await loadMods(showLoading: false);
   }
 
@@ -2147,21 +1490,14 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         if (updatedCount == 0) continue;
 
         await iniFile.writeAsString(lines.join('\n'));
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Saved $updatedCount field(s) in [${keybind.section}]',
-              ),
-              backgroundColor: const Color(0xFF10B981),
-            ),
-          );
-        }
+        final service = await ApiService.getModManagerService();
+        service.recordIniWrite(mod.id, iniFile.path);
+        _showSnack('Saved $updatedCount field(s) in [${keybind.section}]');
         break;
       }
     } catch (e) {
       AppLog.error('Error saving keybind: $e');
-      _showSnack('Error saving keybind: $e');
+      _showSnack('Error saving keybind: $e', isError: true);
     }
   }
 
@@ -2197,123 +1533,20 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     return iniFiles;
   }
 
-  void _showKeybindsDialog(ModInfo mod) {
+  Future<void> _showKeybindsDialog(ModInfo mod) async {
     final validKeybinds = [
       for (final kb in mod.keybinds ?? const <KeybindInfo>[])
         if (kb.keyValue?.isNotEmpty ?? false) kb,
     ];
-
     if (validKeybinds.isEmpty) return;
 
-    unawaited(
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Row(
-            children: [
-              const Icon(Icons.keyboard_outlined, size: 24),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Keybinds: ${mod.name}',
-                  style: const TextStyle(fontSize: 18),
-                ),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: 400,
-            child: SingleChildScrollView(
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final keybind in validKeybinds)
-                    _buildKeybindChip(context, mod, keybind),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
-            ),
-          ],
-        ),
-      ),
+    final picked = await showDialog<KeybindInfo>(
+      context: context,
+      builder: (_) =>
+          KeybindsDialog(modName: mod.name, keybinds: validKeybinds),
     );
-  }
-
-  /// One keybind as name plus key; tapping it opens the editor.
-  Widget _buildKeybindChip(
-    BuildContext dialogContext,
-    ModInfo mod,
-    KeybindInfo keybind,
-  ) {
-    return InkWell(
-      onTap: () {
-        Navigator.pop(dialogContext);
-        _showEditKeybindDialog(mod, keybind);
-      },
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              const Color(0xFF1E293B).withValues(alpha: 0.8),
-              const Color(0xFF0F172A).withValues(alpha: 0.9),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFF334155), width: 1.5),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              keybind.displayName,
-              style: const TextStyle(
-                color: Color(0xFFE2E8F0),
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(width: 10),
-            _buildKeyCap(keybind.keyValue ?? ''),
-            const SizedBox(width: 6),
-            const Icon(Icons.edit_outlined, size: 14, color: Color(0xFF94A3B8)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildKeyCap(String key) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0F172A),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: const Color(0xFFFBBF24).withValues(alpha: 0.3),
-          width: 1.5,
-        ),
-      ),
-      child: Text(
-        key,
-        style: const TextStyle(
-          color: Color(0xFFFBBF24),
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
-          fontFamily: 'monospace',
-          letterSpacing: 0.5,
-        ),
-      ),
-    );
+    if (picked == null || !mounted) return;
+    await _editKeybind(mod, picked);
   }
 
   /// Hides a mod from the grid, optionally uninstalling it as well.
@@ -2323,28 +1556,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
   Future<void> _hideMod(ModInfo mod) async {
     final alsoUninstall = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('Hide "${mod.name}"'),
-        content: const Text(
-          'The mod disappears from the grid. Its files in the game are left '
-          'alone unless you also uninstall it. Both can be undone in '
-          'settings.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(null),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Hide only'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Hide and uninstall'),
-          ),
-        ],
-      ),
+      builder: (_) => HideModDialog(modName: mod.name),
     );
 
     if (alsoUninstall == null) return;
@@ -2360,77 +1572,40 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     _showSnack('"${mod.name}" hidden');
   }
 
-  void _showContextMenu(BuildContext context, ModInfo mod, Offset position) {
-    unawaited(_runContextMenu(context, mod, position));
-  }
-
-  /// Opens the card menu and runs whatever was picked once it has closed.
-  Future<void> _runContextMenu(
-    BuildContext context,
-    ModInfo mod,
-    Offset position,
-  ) async {
+  /// Opens the menu of a tile and runs whatever was picked once it has closed.
+  Future<void> _runContextMenu(ModInfo mod, Offset position) async {
     final storePage = _storePageFor(mod);
     final keybindCount = mod.keybinds?.length ?? 0;
     final hasNotes = mod.notes?.isNotEmpty ?? false;
 
-    final picked = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromLTRB(
-        position.dx,
-        position.dy,
-        position.dx,
-        position.dy,
-      ),
+    final picked = await showHudMenu<String>(
+      context,
+      at: position,
       items: [
-        _contextMenuItem('hide', Icons.visibility_off_rounded, 'Hide'),
-        _contextMenuItem('edit', Icons.edit, loc.t('mods.context_menu.edit')),
-        _contextMenuItem('rename', Icons.drive_file_rename_outline, 'Rename'),
-        _contextMenuItem(
-          'add_image',
-          Icons.image,
-          loc.t('mods.context_menu.add_image'),
-        ),
+        hudMenuItem('hide', 'Hide'),
+        hudMenuItem('edit', loc.t('mods.context_menu.edit')),
+        hudMenuItem('rename', 'Rename'),
+        hudMenuItem('add_image', loc.t('mods.context_menu.add_image')),
         if (mod.imagePath != null)
-          _contextMenuItem(
-            'remove_image',
-            Icons.hide_image_outlined,
-            loc.t('mods.context_menu.remove_image'),
-          ),
+          hudMenuItem('remove_image', loc.t('mods.context_menu.remove_image')),
         if (keybindCount > 0)
-          _contextMenuItem(
-            'keybinds',
-            Icons.keyboard_outlined,
-            'Keybinds ($keybindCount)',
-          ),
-        if (hasNotes)
-          _contextMenuItem('notes', Icons.description_outlined, 'Keys & notes'),
-        _contextMenuItem(
+          hudMenuItem('keybinds', 'Keybinds ($keybindCount)'),
+        if (hasNotes) hudMenuItem('notes', 'Keys & notes'),
+        hudMenuItem(
           'favorite',
-          mod.isFavorite ? Icons.star : Icons.star_border,
           mod.isFavorite
               ? loc.t('mods.context_menu.favorite_remove')
               : loc.t('mods.context_menu.favorite_add'),
         ),
-        if (storePage != null)
-          _contextMenuItem(
-            'store',
-            Icons.open_in_new_rounded,
-            'GameBanana page',
-          ),
-        _contextMenuItem(
+        if (storePage != null) hudMenuItem('store', 'GameBanana page'),
+        hudMenuItem(
           'toggle',
-          mod.isActive ? Icons.toggle_off : Icons.toggle_on,
           mod.isActive
               ? loc.t('mods.context_menu.deactivate')
               : loc.t('mods.context_menu.activate'),
         ),
-        _contextMenuItem(
-          'delete',
-          Icons.delete_outline,
-          'Delete',
-          color: Colors.red,
-        ),
+        const PopupMenuDivider(height: 10),
+        hudMenuItem('delete', 'Delete', danger: true),
       ],
     );
 
@@ -2447,7 +1622,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       case 'hide':
         await _hideMod(mod);
       case 'edit':
-        _showEditDialog(mod);
+        await _showEditDialog(mod);
       case 'rename':
         await _showRenameDialog(mod);
       case 'add_image':
@@ -2455,7 +1630,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       case 'remove_image':
         await _removeModImage(mod);
       case 'keybinds':
-        _showKeybindsDialog(mod);
+        await _showKeybindsDialog(mod);
       case 'notes':
         _showNotesDialog(mod);
       case 'favorite':
@@ -2471,43 +1646,48 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     }
   }
 
-  PopupMenuItem<String> _contextMenuItem(
-    String value,
-    IconData icon,
-    String label, {
-    Color? color,
-  }) {
-    return PopupMenuItem<String>(
-      value: value,
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: 8),
-          Text(label, style: color == null ? null : TextStyle(color: color)),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final characters = ref.watch(charactersProvider);
-    final selectedIndex = ref.watch(selectedCharacterIndexProvider);
-    final currentSkins = ref.watch(currentCharacterSkinsProvider);
-    final isDarkMode = ref.watch(isDarkModeProvider);
-
     ref.listen<GameType>(selectedGameProvider, (previous, next) async {
       if (previous != next) {
+        _search.clear();
+        _ticked.clear();
+        _updated.clear();
         await ApiService.setCurrentGame(next);
         await _loadTags();
         unawaited(loadMods());
+        unawaited(ref.read(modUpdatesProvider.notifier).check());
         await _showLoaderNotice(next);
       }
     });
 
+    ref.listen(loadedModsProvider, (_, mods) {
+      final left = {for (final mod in mods) mod.id};
+      if (!left.containsAll(_ticked)) {
+        setState(() => _ticked.retainAll(left));
+      }
+    });
+
+    final game = ref.watch(selectedGameProvider);
+    final standIn = _buildStandIn(game);
+    if (standIn != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [const ModsHeader(), Expanded(child: standIn)],
+      );
+    }
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: true,
+      onKeyEvent: _onKeyEvent,
+      child: _buildLibrary(game),
+    );
+  }
+
+  /// What fills the screen as long as there are no mods to show on it.
+  Widget? _buildStandIn(GameType game) {
     // Copy-based games need their game folder before the grid has anything
     // to show.
-    final game = ref.watch(selectedGameProvider);
     if (game.usesPakMods && _nteAdapter == null) {
       return NteSetupPanel(
         key: ValueKey(game),
@@ -2515,30 +1695,463 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
         onInstallReady: () => loadMods(showLoading: false),
       );
     }
+    if (isLoading) return HudLoading(loc.t('mods.loading.title'));
+    final error = errorMessage;
+    return error == null ? null : _buildLoadError(error);
+  }
 
-    if (isLoading) return _buildLoading();
-    if (errorMessage != null) return _buildLoadError(errorMessage!);
+  Widget _buildLibrary(GameType game) {
+    final characters = ref.watch(charactersProvider);
+    final selectedIndex = ref.watch(selectedCharacterIndexProvider);
+    final shown = ref.watch(shownModsProvider);
+    final conflicts = ref.watch(modConflictsProvider);
+    final isEmpty = ref.watch(loadedModsProvider).isEmpty;
 
-    return Focus(
-      focusNode: _focusNode,
-      autofocus: true,
-      onKeyEvent: _onKeyEvent,
-      child: Column(
-        children: [
-          _buildCharacterHeader(characters, selectedIndex, isDarkMode),
-          // Counter for active mods
-          if (currentSkins.isNotEmpty) _buildActiveCounter(currentSkins),
-          Expanded(
-            child: _buildModArea(characters, selectedIndex, currentSkins),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ModsHeader(
+          active: shown.counts[ModFilter.on]!,
+          total: shown.counts[ModFilter.all]!,
+          actions: _buildActions(game),
+        ),
+        if (!isEmpty) ...[
+          ModFilterBar(
+            search: _search,
+            onEscape: _clearTicked,
+            actions: ref.watch(modFilterProvider) == ModFilter.updates
+                ? _buildUpdateActions(shown.mods)
+                : const [],
           ),
+          CharacterStrip(
+            characters: characters,
+            selectedIndex: selectedIndex,
+            onSelected: ref
+                .read(selectedCharacterIndexProvider.notifier)
+                .setValue,
+            onAssign: (mod, character) =>
+                unawaited(_assignCharacter(mod, character)),
+          ),
+          if (conflicts.isNotEmpty &&
+              _cachedConfigService?.hiddenConflictsOf(game.key) !=
+                  conflictsKey(conflicts))
+            _buildConflicts(game, conflicts),
+          if (_ticked.isNotEmpty) _buildBulkBar(shown.mods),
         ],
+        Expanded(
+          child: DropTarget(
+            onDragEntered: (_) => setState(() => _isDragging = true),
+            onDragExited: (_) => setState(() => _isDragging = false),
+            onDragDone: (details) =>
+                unawaited(_importModsFromFolders(details.files)),
+            child: isEmpty
+                ? _buildEmptyLibrary()
+                : _buildShownMods(
+                    characters.elementAtOrNull(selectedIndex),
+                    shown.mods,
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _buildUpdateActions(List<ModInfo> shown) => [
+    OutlinedButton(
+      onPressed: _checkingUpdates ? null : _checkForUpdates,
+      child: Text(
+        loc.t(_checkingUpdates ? 'mods.updates.checking' : 'mods.updates.check'),
+      ),
+    ),
+    if (shown.length > 1)
+      FilledButton(
+        onPressed: () =>
+            unawaited(_update([for (final mod in shown) mod.id])),
+        child: Text(loc.t('mods.updates.all')),
+      ),
+  ];
+
+  Future<void> _checkForUpdates() async {
+    setState(() => _checkingUpdates = true);
+    final answered = await ref
+        .read(modUpdatesProvider.notifier)
+        .check(force: true);
+    if (!mounted) return;
+    final found = await ref.read(modUpdatesProvider.future);
+    if (!mounted) return;
+    setState(() => _checkingUpdates = false);
+    if (!answered) {
+      _showSnack(loc.t('mods.updates.no_answer'), isError: true);
+    } else if (found.isEmpty) {
+      _showSnack(loc.t('mods.updates.none'));
+    }
+  }
+
+  /// Queues the update of the mods called [names] that have one.
+  Future<void> _update(List<String> names) async {
+    final known = ref.read(modUpdatesProvider).value ?? const {};
+    // The rest of the last batch may have been cancelled.
+    if (!_queue.pending.any((job) => job.replaces != null)) _updated.clear();
+    final _ = await queueUpdates(
+      context,
+      ref.read(modUpdatesProvider.notifier),
+      [for (final name in names) ?known[name]],
+    );
+  }
+
+  Set<MarketplaceJob> _jobsDone() => {
+    for (final job in _queue.value)
+      if (job.isFinished) job,
+  };
+
+  /// The queue also calls for every percent of a download.
+  void _onQueueChanged() {
+    final done = _jobsDone();
+    final news = done.difference(_finishedJobs);
+    _finishedJobs = done;
+    final gameKey = ref.read(selectedGameProvider).key;
+    news.removeWhere((job) => job.gameKey != gameKey);
+    if (news.isNotEmpty && mounted) unawaited(_onInstallsDone(news));
+  }
+
+  /// Shows the tiles anew after installs, and says how updates went. While
+  /// more of them are waiting it is one message that grows.
+  Future<void> _onInstallsDone(Set<MarketplaceJob> jobs) async {
+    for (final job in jobs) {
+      final name = job.replaces;
+      if (name == null) continue;
+      _updated[name] = job.status == MarketplaceJobStatus.failed
+          ? job.error ?? loc.t('common.unknown')
+          : null;
+    }
+    if (jobs.any((job) => job.status == MarketplaceJobStatus.done)) {
+      // Covers and keys may have changed, which the comparison does not see.
+      _lastCharactersState = null;
+      await loadMods(showLoading: false);
+    }
+    if (!mounted || _updated.isEmpty) return;
+
+    final done = [
+      for (final MapEntry(key: name, value: reason) in _updated.entries)
+        if (reason == null) name,
+    ];
+    final failed = {
+      for (final MapEntry(key: name, value: reason) in _updated.entries)
+        name: ?reason,
+    };
+    final gameKey = ref.read(selectedGameProvider).key;
+    final isLast = !_queue.pending.any(
+      (job) => job.replaces != null && job.gameKey == gameKey,
+    );
+    if (isLast) _updated.clear();
+    ScaffoldMessenger.of(context).clearSnackBars();
+    _reportChange(
+      ref.read(selectedGameProvider),
+      BulkResult(done: done, failed: failed),
+      done: loc.t('mods.updates.done', params: {'mods': _modsInWords(done)}),
+      needsReload: ref
+          .read(loadedModsProvider)
+          .any((mod) => mod.isActive && done.contains(mod.id)),
+    );
+  }
+
+  Widget _buildConflicts(GameType game, List<ModConflict> conflicts) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+    child: ConflictBanner(
+      conflicts: conflicts,
+      roster: GameRoster.of(game),
+      onHide: () => unawaited(_hideConflicts(game, conflicts)),
+    ),
+  );
+
+  Future<void> _hideConflicts(
+    GameType game,
+    List<ModConflict> conflicts,
+  ) async {
+    final config = await ApiService.getConfigService();
+    if (!await config.setHiddenConflictsOf(game.key, conflictsKey(conflicts))) {
+      AppLog.warn('Could not remember the hidden conflicts of ${game.key}');
+    }
+    if (mounted) setState(() {});
+  }
+
+  Widget _buildBulkBar(List<ModInfo> shown) {
+    final onScreen = shown.where((mod) => _ticked.contains(mod.id)).length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: BulkBar(
+        selected: _ticked.length,
+        hidden: _ticked.length - onScreen,
+        onAction: _isOperationInProgress
+            ? null
+            : (action) => unawaited(_changeTicked(action)),
+        onClear: _clearTicked,
       ),
     );
   }
 
+  /// False when nothing was ticked, so that Esc can do something else.
+  bool _clearTicked() {
+    if (_ticked.isEmpty) return false;
+    setState(_ticked.clear);
+    return true;
+  }
+
+  void _onTileClick(ModInfo mod) {
+    final keys = HardwareKeyboard.instance;
+    if (keys.isControlPressed || keys.isShiftPressed) {
+      _tick(mod);
+    } else {
+      unawaited(toggleMod(mod));
+    }
+  }
+
+  /// Ticks or unticks [mod]. With Shift held down it ticks everything from
+  /// the mod ticked last up to [mod].
+  void _tick(ModInfo mod) {
+    final shown = [for (final mod in ref.read(shownModsProvider).mods) mod.id];
+    final from = _ticked.isEmpty ? -1 : shown.indexOf(_ticked.last);
+    final to = shown.indexOf(mod.id);
+    setState(() {
+      final wasTicked = _ticked.remove(mod.id);
+      if (!HardwareKeyboard.instance.isShiftPressed) {
+        if (!wasTicked) final _ = _ticked.add(mod.id);
+        return;
+      }
+      if (from >= 0 && to >= 0) {
+        _ticked.addAll(shown.sublist(min(from, to), max(from, to) + 1));
+      }
+      // Once more at the end: the next range starts here.
+      final _ = _ticked.remove(mod.id);
+      final _ = _ticked.add(mod.id);
+    });
+  }
+
+  /// Ctrl+A ticks every mod on the screen. A dialog or menu on top and a text
+  /// field keep the keys for themselves.
+  bool _onSelectAll(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted || isLoading || _isTyping) {
+      return false;
+    }
+    if (event.logicalKey != LogicalKeyboardKey.keyA ||
+        !HardwareKeyboard.instance.isControlPressed ||
+        !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return false;
+    }
+    setState(() {
+      _ticked.addAll([
+        for (final mod in ref.read(shownModsProvider).mods) mod.id,
+      ]);
+    });
+    return true;
+  }
+
+  Future<void> _changeTicked(BulkAction action) async {
+    final names = _ticked.toList();
+    final game = ref.read(selectedGameProvider);
+    var characterId = '';
+    switch (action) {
+      case BulkAction.enable:
+        if (!await _acceptAntiCheatRisk(game, true)) return;
+      case BulkAction.assign:
+        final picked = await _askForCharacter(names);
+        if (picked == null) return;
+        characterId = picked;
+      case BulkAction.delete:
+        if (!await _confirmDelete(names)) return;
+      case BulkAction.disable:
+        break;
+    }
+    final _ = await _changeMods(action, names, characterId: characterId);
+  }
+
+  Future<String?> _askForCharacter(List<String> names) {
+    final characters = {
+      for (final mod in ref.read(loadedModsProvider))
+        if (names.contains(mod.id)) mod.characterId,
+    };
+    return showDialog<String>(
+      context: context,
+      builder: (_) => EditTagDialog(
+        title: loc.t('mods.bulk.assign'),
+        modName: _modsInWords(names),
+        characterId: characters.length == 1
+            ? characters.single
+            : ModCategories.unknown,
+        roster: GameRoster.of(ref.read(selectedGameProvider)),
+      ),
+    );
+  }
+
+  static const int _mostNamesToDelete = 8;
+
+  Future<bool> _confirmDelete(List<String> names) {
+    final rest = names.length - _mostNamesToDelete;
+    return askUser(
+      context,
+      title: loc.t(
+        'mods.bulk.delete_title',
+        params: {'mods': _modsInWords(names)},
+      ),
+      text: [
+        if (names.length > 1) ...[
+          ...names.take(_mostNamesToDelete),
+          if (rest > 0) loc.t('mods.bulk.more', params: {'count': '$rest'}),
+          '',
+        ],
+        loc.t('mods.bulk.delete_text'),
+      ].join('\n'),
+      cancel: loc.t('mods.dialog.cancel'),
+      action: loc.t('mods.bulk.delete'),
+      danger: true,
+    );
+  }
+
+  /// One mod by its name, several by their number.
+  String _modsInWords(List<String> names) => names.length == 1
+      ? '"${names.single}"'
+      : loc.t('mods.bulk.many', params: {'count': '${names.length}'});
+
+  /// Runs [action] on the mods called [names] and says what came of it. Null
+  /// when it did not start or broke off.
+  Future<BulkResult?> _changeMods(
+    BulkAction action,
+    List<String> names, {
+    String characterId = '',
+  }) async {
+    if (names.isEmpty || !mounted || _isOperationInProgress) return null;
+    final game = ref.read(selectedGameProvider);
+    final bulk = ref.read(bulkModsProvider);
+    final wereOn = ref
+        .read(loadedModsProvider)
+        .any((mod) => mod.isActive && names.contains(mod.id));
+    final busy = _startBusy(
+      loc.t('mods.bulk.busy', params: {'mods': _modsInWords(names)}),
+    );
+    try {
+      final result = await switch (action) {
+        BulkAction.enable => bulk.setActive(names, true),
+        BulkAction.disable => bulk.setActive(names, false),
+        BulkAction.assign => bulk.assign(names, characterId),
+        BulkAction.delete => bulk.delete(names),
+      };
+      final needsReload = switch (action) {
+        BulkAction.enable => true,
+        BulkAction.disable || BulkAction.delete => wereOn,
+        BulkAction.assign => false,
+      };
+      _reportChange(
+        game,
+        result,
+        done: loc.t(
+          'mods.bulk.done_${action.name}',
+          params: {
+            'mods': _modsInWords(result.done),
+            'character': _characterLabel(game, characterId),
+          },
+        ),
+        needsReload: needsReload,
+      );
+      return result;
+    } catch (e, stack) {
+      AppLog.error('Could not ${action.name} mods', error: e, stack: stack);
+      _showGenericError(e);
+      return null;
+    } finally {
+      await _endBusy(busy);
+    }
+  }
+
+  String _characterLabel(GameType game, String id) => id.isEmpty
+      ? ''
+      : GameRoster.of(game).labelFor(
+          id,
+          miscLabel: loc.t('mods.categories.misc'),
+          unknownLabel: loc.t('mods.categories.unknown'),
+        );
+
+  static const int _mostReasons = 5;
+
+  /// Says how a change to several mods went: [done], what failed and why, and
+  /// in single mode which mods are in each other's way.
+  void _reportChange(
+    GameType game,
+    BulkResult result, {
+    required String done,
+    required bool needsReload,
+  }) {
+    final reasons = _refusalLines(game, result.refused);
+    if (reasons.isEmpty) {
+      reasons.addAll([
+        for (final MapEntry(key: name, value: reason) in result.failed.entries)
+          '$name: $reason',
+      ]);
+    }
+    final rest = reasons.length - _mostReasons;
+    _showSnack(
+      [
+        if (result.done.isNotEmpty) done,
+        ...reasons.take(_mostReasons),
+        if (rest > 0) loc.t('mods.bulk.more', params: {'count': '$rest'}),
+        if (needsReload &&
+            result.done.isNotEmpty &&
+            !game.usesPakMods &&
+            !result.reloaded)
+          loc.t('mods.profiles.press_f10'),
+      ].join('\n'),
+      isError: reasons.isNotEmpty,
+      duration: Duration(seconds: reasons.isEmpty ? 4 : 10),
+    );
+  }
+
+  /// The characters that would wear several mods in single mode, a line each.
+  List<String> _refusalLines(GameType game, List<ModConflict> refused) => [
+    if (refused.isNotEmpty) loc.t('mods.bulk.refused'),
+    for (final conflict in refused)
+      '${_characterLabel(game, conflict.key)}: ${inWords(conflict.names)}',
+  ];
+
+  /// Covers the whole window, so neither a mod nor the game can be changed
+  /// until [_endBusy].
+  DialogRoute<void> _startBusy(String title) {
+    final busy = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => BusyDialog(title: title),
+    );
+    setState(() => _isOperationInProgress = true);
+    unawaited(Navigator.of(context, rootNavigator: true).push(busy));
+    return busy;
+  }
+
+  Future<void> _endBusy(DialogRoute<void> busy) async {
+    if (busy.isActive) busy.navigator?.removeRoute(busy);
+    _isOperationInProgress = false;
+    if (mounted) await loadMods(showLoading: false);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _assignCharacter(ModInfo mod, CharacterInfo character) async {
+    await _saveTag(mod.id, character.id);
+    if (!mounted) return;
+    _showSnack(
+      loc.t(
+        'mods.dialog.mod_assigned',
+        params: {'mod': mod.name, 'character': character.name},
+      ),
+      duration: const Duration(seconds: 2),
+    );
+  }
+
+  /// Whether keys go into a text field at the moment.
+  static bool get _isTyping =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<EditableText>() !=
+      null;
+
   /// Ctrl+V (Cmd+V) pastes a mod or image from the clipboard.
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is KeyDownEvent) {
+    if (event is KeyDownEvent && !_isTyping) {
       final isControlPressed =
           HardwareKeyboard.instance.isControlPressed ||
           HardwareKeyboard.instance.isMetaPressed;
@@ -2550,326 +2163,24 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     return KeyEventResult.ignored;
   }
 
-  Widget _buildLoading() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          AnimatedBuilder(
-            animation: _loadingAnimation,
-            builder: (context, child) {
-              return Transform.scale(
-                scale: 0.8 + (_loadingAnimation.value * 0.2),
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
-                    ),
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-                        blurRadius: 20,
-                        spreadRadius: 5,
-                      ),
-                    ],
-                  ),
-                  child: const CircularProgressIndicator(
-                    strokeWidth: 3,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 24),
-          AnimatedBuilder(
-            animation: _loadingAnimation,
-            builder: (context, child) {
-              return Opacity(
-                opacity: _loadingAnimation.value,
-                child: Text(
-                  loc.t('mods.loading.title'),
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: Colors.grey[600],
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
+  Widget _buildLoadError(String message) => HudNotice(
+    title: loc.t('mods.errors.load'),
+    text: message,
+    actions: [
+      OutlinedButton(
+        onPressed: () => unawaited(loadMods()),
+        child: Text(loc.t('mods.errors.retry')),
       ),
-    );
-  }
+    ],
+  );
 
-  Widget _buildLoadError(String message) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.error_outline, size: 48, color: Colors.grey[400]),
-          const SizedBox(height: 16),
-          Text(
-            loc.t('mods.errors.load'),
-            style: TextStyle(fontSize: 16, color: Colors.grey[600]),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            message,
-            style: TextStyle(fontSize: 12, color: Colors.grey[500]),
-          ),
-          const SizedBox(height: 24),
-          TextButton.icon(
-            onPressed: () => loadMods(),
-            icon: const Icon(Icons.refresh),
-            label: Text(loc.t('mods.errors.retry')),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildEmptyLibrary() => HudNotice(
+    title: loc.t('mods.empty.title'),
+    actions: [SizedBox(width: 280, height: 160, child: _buildAddModTile())],
+  );
 
-  Widget _buildCharacterHeader(
-    List<CharacterInfo> characters,
-    int selectedIndex,
-    bool isDarkMode,
-  ) {
-    return Container(
-      height: 140,
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        border: Border(
-          bottom: BorderSide(
-            color: isDarkMode
-                ? Colors.white.withValues(alpha: 0.1)
-                : Colors.black.withValues(alpha: 0.05),
-          ),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: EdgeInsets.all(AppConstants.defaultPadding),
-            child: _buildHeaderToolbar(characters.length),
-          ),
-          Expanded(
-            child: CharacterCardsListWidget(
-              characters: characters,
-              selectedIndex: selectedIndex,
-              onCharacterSelected: (int index) {
-                ref
-                    .read(selectedCharacterIndexProvider.notifier)
-                    .setValue(index);
-              },
-              onCharacterTagSaved: _saveTag,
-              modCharacterTags: modCharacterTags,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeaderToolbar(int characterCount) {
-    // F10 reload drives 3DMigoto through the ZZZ launcher.
-    final game = ref.watch(selectedGameProvider);
-    final isZzz = game == GameType.zzz;
-    final profiles = _profilesOf(game);
-
-    return Row(
-      children: [
-        Text(
-          loc.t('mods.headers.characters'),
-          style: TextStyle(
-            fontSize: AppConstants.headerTextSize,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(width: 12),
-        _countBadge('$characterCount', AppConstants.activeModBorderColor),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: profiles == null
-                ? null
-                : ProfileMenuButton(
-                    profiles: profiles,
-                    onChoice: _onProfileChoice,
-                  ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        _buildAddModsButton(),
-        const SizedBox(width: 12),
-        // Disable all mods toggle
-        _buildDisableAllToggle(),
-        const SizedBox(width: 12),
-        if (isZzz) ...[_buildAutoF10Toggle(), const SizedBox(width: 12)],
-        _buildRefreshModsButton(),
-        const SizedBox(width: 12),
-        if (isZzz) ...[_buildF10ReloadButton(), const SizedBox(width: 12)],
-        // Mode toggle buttons
-        ModeToggleWidget(
-          modeToggleAnimationController: _modeToggleAnimationController,
-          modeToggleAnimation: _modeToggleAnimation,
-          activationMode: ref.watch(activationModeProvider),
-          onModeChanged: (ActivationMode newMode) {
-            _rebuildDebounce?.cancel();
-            _characterSelectionDebounce?.cancel();
-            _isOperationInProgress = false;
-            ref.read(activationModeProvider.notifier).setValue(newMode);
-          },
-        ),
-      ],
-    );
-  }
-
-  /// Small tinted pill with a number in it.
-  Widget _countBadge(String text, int color) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppConstants.smallPadding,
-        vertical: AppConstants.tinyPadding,
-      ),
-      decoration: BoxDecoration(
-        color: Color(color).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(AppConstants.smallPadding),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: AppConstants.captionTextSize,
-          color: Color(color),
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildActiveCounter(List<ModInfo> currentSkins) {
-    final active = currentSkins.where((mod) => mod.isActive).length;
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppConstants.defaultPadding,
-        vertical: AppConstants.smallPadding,
-      ),
-      child: Row(
-        children: [
-          Text(
-            loc.t('mods.headers.active_mods'),
-            style: TextStyle(
-              fontSize: AppConstants.titleTextSize,
-              fontWeight: FontWeight.w500,
-              color: Colors.grey[600],
-            ),
-          ),
-          SizedBox(width: AppConstants.smallMargin),
-          _countBadge(
-            '$active/${currentSkins.length}',
-            AppConstants.activeModCountColor,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildModArea(
-    List<CharacterInfo> characters,
-    int selectedIndex,
-    List<ModInfo> currentSkins,
-  ) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 500),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: _modAreaTransition,
-      child: Padding(
-        key: ValueKey('character_${selectedIndex}_${currentSkins.length}'),
-        padding: EdgeInsets.all(AppConstants.defaultPadding),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return DropTarget(
-              onDragEntered: (details) {
-                setState(() => _isDragging = true);
-              },
-              onDragExited: (details) {
-                setState(() => _isDragging = false);
-              },
-              onDragDone: (details) {
-                unawaited(_importModsFromFolders(details.files));
-              },
-              child: currentSkins.isEmpty && characters.isEmpty
-                  ? _buildEmptyLibrary()
-                  : _buildModGrid(context, currentSkins),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  /// The old grid slides out to the left while the new one slides in from
-  /// the right, growing as it comes.
-  Widget _modAreaTransition(Widget child, Animation<double> animation) {
-    final outOffset = Tween<Offset>(
-      begin: Offset.zero,
-      end: const Offset(-1.0, 0),
-    ).animate(CurvedAnimation(parent: animation, curve: Curves.easeInCubic));
-
-    final inOffset = Tween<Offset>(
-      begin: const Offset(1.0, 0),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic));
-
-    final scaleAnimation = Tween<double>(
-      begin: 0.8,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic));
-
-    return SlideTransition(
-      position: animation.status == AnimationStatus.reverse
-          ? outOffset
-          : inOffset,
-      child: FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(scale: scaleAnimation, child: child),
-      ),
-    );
-  }
-
-  Widget _buildEmptyLibrary() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.inbox_outlined, size: 64, color: Colors.grey[400]),
-          const SizedBox(height: 16),
-          Text(
-            loc.t('mods.empty.title'),
-            style: TextStyle(fontSize: 16, color: Colors.grey[600]),
-          ),
-          const SizedBox(height: 24),
-          SizedBox(
-            width: 250,
-            height: 250 * 9 / 16 + ModCardWidget.footerHeight,
-            child: _buildAddModCard(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  static const _gridDragDevices = <PointerDeviceKind>{
-    PointerDeviceKind.touch,
-    PointerDeviceKind.mouse,
-    PointerDeviceKind.trackpad,
-    PointerDeviceKind.stylus,
-  };
+  Widget _buildAddModTile() =>
+      AddModTile(dropping: _isDragging, onPressed: _showImportDialog);
 
   bool get _realSizeTiles => _cachedConfigService?.realSizeTiles ?? false;
 
@@ -2880,329 +2191,107 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     if (changed && mounted) setState(() {});
   }
 
-  SliverGridDelegate _modGridDelegate(double maxWidth, List<ModInfo> mods) {
-    if (_realSizeTiles) {
-      return CoverGridDelegate(
-        columns: _modGridColumns,
-        spacing: _modGridSpacing,
-        footerHeight: ModCardWidget.footerHeight,
-        coverRatios: [
-          for (final mod in mods) _coverRatios.of(mod.imagePath),
-          CoverRatios.fallback, // the card that adds mods
-        ],
-      );
+  /// The tiles that pass the search and the picked filter, or what keeps
+  /// all of them back.
+  Widget _buildShownMods(CharacterInfo? character, List<ModInfo> mods) {
+    final search = ref.watch(searchQueryProvider).trim();
+    final filter = ref.watch(modFilterProvider);
+    final isFiltered = search.isNotEmpty || filter != ModFilter.all;
+    if (mods.isNotEmpty || !isFiltered) {
+      // Another selection starts at the top again.
+      return _buildModGrid(ValueKey((character?.id, filter, search)), mods);
     }
-    return SliverGridDelegateWithFixedCrossAxisCount(
-      crossAxisCount: _modGridColumns,
-      mainAxisExtent:
-          _gridCardWidth(maxWidth) * 9 / 16 + ModCardWidget.footerHeight,
-      crossAxisSpacing: _modGridSpacing,
-      mainAxisSpacing: _modGridSpacing,
+    return HudNotice(
+      title: loc.t('mods.filter.nothing'),
+      text: [
+        if (search.isNotEmpty)
+          loc.t('mods.filter.by_search', params: {'text': search}),
+        if (filter != ModFilter.all)
+          loc.t(
+            'mods.filter.by_filter',
+            params: {'name': loc.t('mods.filter.${filter.name}')},
+          ),
+        if (character != null && character.id != 'all')
+          loc.t('mods.filter.by_character', params: {'name': character.name}),
+      ].join('\n'),
+      actions: [
+        OutlinedButton(
+          onPressed: _resetFilter,
+          child: Text(loc.t('mods.filter.reset')),
+        ),
+      ],
     );
   }
 
-  Widget _buildModGrid(BuildContext context, List<ModInfo> currentSkins) {
-    if (_realSizeTiles) unawaited(_measureCovers(currentSkins));
-    return AnimationLimiter(
-      child: ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context).copyWith(
-          dragDevices: _gridDragDevices,
-          physics: const BouncingScrollPhysics(),
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return GridView.builder(
-              controller: _modsScrollController,
-              padding: EdgeInsets.symmetric(
-                horizontal: AppConstants.smallPadding,
-              ),
-              gridDelegate: _modGridDelegate(constraints.maxWidth, currentSkins),
-              itemCount: currentSkins.length + 1,
-              itemBuilder: (context, index) => index == currentSkins.length
-                  ? _staggeredGridItem(
-                      const ValueKey('add_mod_card'),
-                      index,
-                      _buildAddModCard(),
-                    )
-                  : _staggeredGridItem(
-                      ValueKey(
-                        'mod_${currentSkins[index].id}_${currentSkins[index].isActive}',
-                      ),
-                      index,
-                      _buildModCard(currentSkins[index]),
-                    ),
-            );
-          },
-        ),
-      ),
-    );
+  void _resetFilter() {
+    _search.clear();
+    ref.read(searchQueryProvider.notifier).setValue('');
+    ref.read(modFilterProvider.notifier).setValue(ModFilter.all);
   }
 
-  /// A card is a 16:9 image plus a name strip, so the row height follows
-  /// from the column width. A fixed childAspectRatio cannot do both: the
-  /// value that fits wide cards clips the strip on a narrow window, the value
-  /// that fits narrow cards leaves wide ones half empty.
-  double _gridCardWidth(double maxWidth) {
-    return ((maxWidth -
-                AppConstants.smallPadding * 2 -
-                _modGridSpacing * (_modGridColumns - 1)) /
-            _modGridColumns)
-        .clamp(60.0, double.infinity);
-  }
+  Widget _buildModGrid(Key key, List<ModInfo> mods) {
+    final realSize = _realSizeTiles;
+    if (realSize) unawaited(_measureCovers(mods));
+    final marketplaceIds = _marketplaceIds();
+    final updates = ref.watch(modUpdatesProvider).value ?? const {};
+    final inConflict = {
+      for (final conflict in ref.watch(modConflictsProvider))
+        for (final mod in conflict.mods) mod.id,
+    };
 
-  Widget _staggeredGridItem(Key key, int index, Widget child) {
-    return AnimationConfiguration.staggeredGrid(
+    return ModGrid(
       key: key,
-      position: index,
-      columnCount: 4,
-      duration: const Duration(milliseconds: 500),
-      child: ScaleAnimation(
-        scale: 0.5,
-        curve: Curves.easeOutBack,
-        child: FadeInAnimation(curve: Curves.easeOut, child: child),
-      ),
-    );
-  }
-
-  Widget _buildAddModCard() {
-    final isDarkMode = ref.watch(isDarkModeProvider);
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: _showImportDialog,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOutCubic,
-          decoration: _addCardDecoration(isDarkMode),
-          child: Container(
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(19)),
-            child: _buildAddCardContent(isDarkMode),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Quiet while idle, lit up in the accent colour while files hover over it.
-  BoxDecoration _addCardDecoration(bool isDarkMode) {
-    return BoxDecoration(
-      borderRadius: BorderRadius.circular(20),
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: _isDragging
-            ? [
-                const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-                const Color(0xFF06B6D4).withValues(alpha: 0.3),
-              ]
-            : [
-                isDarkMode
-                    ? const Color(0xFF1F2937).withValues(alpha: 0.5)
-                    : const Color(0xFFF9FAFB),
-                isDarkMode
-                    ? const Color(0xFF111827).withValues(alpha: 0.5)
-                    : const Color(0xFFF3F4F6),
-              ],
-      ),
-      border: Border.all(
-        color: _isDragging
-            ? const Color(0xFF0EA5E9)
-            : isDarkMode
-            ? Colors.white.withValues(alpha: 0.1)
-            : Colors.black.withValues(alpha: 0.08),
-        width: _isDragging ? 2.5 : 2,
-        strokeAlign: BorderSide.strokeAlignInside,
-      ),
-      boxShadow: _isDragging
+      count: mods.length + 1,
+      coverRatios: realSize
           ? [
-              BoxShadow(
-                color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-                blurRadius: 20,
-                spreadRadius: 2,
-              ),
+              for (final mod in mods) _coverRatios.of(mod.imagePath),
+              CoverRatios.fallback, // the tile that adds mods
             ]
-          : [
-              BoxShadow(
-                color: isDarkMode
-                    ? Colors.black.withValues(alpha: 0.2)
-                    : Colors.grey.withValues(alpha: 0.1),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
+          : null,
+      tileBuilder: (context, index) => index == mods.length
+          ? _buildAddModTile()
+          : _buildModTile(
+              mods[index],
+              marketplaceIds[mods[index].id],
+              update: updates[mods[index].id],
+              inConflict: inConflict.contains(mods[index].id),
+            ),
     );
   }
 
-  Widget _buildAddCardContent(bool isDarkMode) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: _isDragging
-                ? const Color(0xFF0EA5E9).withValues(alpha: 0.2)
-                : (isDarkMode
-                      ? Colors.white.withValues(alpha: 0.05)
-                      : Colors.black.withValues(alpha: 0.03)),
-            shape: BoxShape.circle,
+  Widget _buildModTile(
+    ModInfo mod,
+    int? marketplaceId, {
+    ModUpdate? update,
+    required bool inConflict,
+  }) {
+    // Games with hand-set tags keep them in the tag map, the others resolve
+    // the character into the mod itself.
+    final groupId = ModCategories.badgeIdFor(
+      assignedTag: modCharacterTags[mod.id],
+      characterId: mod.characterId,
+    );
+    return ModTile(
+      key: ValueKey(mod.id),
+      mod: mod,
+      group: groupId == null ? null : _getCharacterName(groupId),
+      marketplaceId: marketplaceId,
+      badges: [
+        if (inConflict)
+          HudBadge(loc.t('mods.conflicts.badge'), tone: HudTone.warning),
+        if (update != null)
+          UpdateBadge(
+            update: update,
+            gameKey: ref.read(selectedGameProvider).key,
+            queue: _queue,
+            onUpdate: () => unawaited(_update([mod.id])),
           ),
-          child: Icon(
-            _isDragging ? Icons.file_download : Icons.add,
-            size: 36,
-            color: _isDragging
-                ? const Color(0xFF0EA5E9)
-                : (isDarkMode
-                      ? Colors.white.withValues(alpha: 0.6)
-                      : Colors.black.withValues(alpha: 0.4)),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          _isDragging ? loc.t('mods.empty.prompt') : loc.t('mods.empty.cta'),
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: _isDragging
-                ? const Color(0xFF0EA5E9)
-                : (isDarkMode
-                      ? Colors.white.withValues(alpha: 0.7)
-                      : Colors.black.withValues(alpha: 0.6)),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(
-            _isDragging
-                ? loc.t('mods.empty.add_folders')
-                : loc.t('mods.empty.drag'),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              color: isDarkMode
-                  ? Colors.white.withValues(alpha: 0.5)
-                  : Colors.black.withValues(alpha: 0.4),
-            ),
-          ),
-        ),
       ],
-    );
-  }
-
-  Widget _buildModCard(ModInfo mod) {
-    final isDarkMode = ref.watch(isDarkModeProvider);
-    final coverRatio = _realSizeTiles
-        ? _coverRatios.of(mod.imagePath)
-        : CoverRatios.fallback;
-
-    return LongPressDraggable<ModInfo>(
-      data: mod,
-      delay: AppConstants.dragDelay,
-      hapticFeedbackOnStart: true,
-      feedback: _buildDragFeedback(mod),
-      childWhenDragging: Opacity(
-        opacity: AppConstants.dragFeedbackOpacity,
-        child: ModCardWidget(
-          mod: mod,
-          isDarkMode: isDarkMode,
-          modCharacterTags: modCharacterTags,
-          getCharacterName: _getCharacterName,
-          onFavoriteToggle: () {},
-          coverRatio: coverRatio,
-        ),
-      ),
-      child: Tooltip(
-        message: loc.t('mods.tooltips.card'),
-        child: GestureDetector(
-          onTap: () => toggleMod(mod),
-          onSecondaryTapDown: (details) {
-            _showContextMenu(context, mod, details.globalPosition);
-          },
-          child: ModCardWidget(
-            mod: mod,
-            isDarkMode: isDarkMode,
-            modCharacterTags: modCharacterTags,
-            getCharacterName: _getCharacterName,
-            onFavoriteToggle: () => _toggleFavorite(mod),
-            coverRatio: coverRatio,
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// The small card that follows the pointer while a mod is dragged.
-  Widget _buildDragFeedback(ModInfo mod) {
-    final imagePath = mod.imagePath;
-
-    return Material(
-      elevation: AppConstants.dragFeedbackElevation,
-      borderRadius: BorderRadius.circular(AppConstants.modCardBorderRadius),
-      child: Container(
-        width: 200, // Fixed width for feedback
-        height: 200 * 9 / 16 + ModCardWidget.footerHeight,
-        decoration: _dragFeedbackDecoration(),
-        child: Column(
-          children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(12),
-                ),
-                child: imagePath != null && File(imagePath).existsSync()
-                    ? SizedBox(
-                        width: double.infinity,
-                        child: ModCoverImage.file(File(imagePath)),
-                      )
-                    : Container(
-                        color: Colors.grey.withValues(alpha: 0.1),
-                        child: Icon(
-                          Icons.image_not_supported,
-                          size: 32,
-                          color: Colors.grey[600],
-                        ),
-                      ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Text(
-                mod.name,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  BoxDecoration _dragFeedbackDecoration() {
-    return BoxDecoration(
-      color: Theme.of(context).cardColor,
-      borderRadius: BorderRadius.circular(AppConstants.modCardBorderRadius),
-      border: Border.all(
-        color: const Color(AppConstants.activeModBorderColor),
-        width: AppConstants.modCardBorderWidthActive,
-      ),
-      boxShadow: [
-        BoxShadow(
-          color: const Color(AppConstants.activeModBorderColor)
-              .withValues(alpha: 0.3),
-          blurRadius: AppConstants.modCardBlurRadiusActive,
-          spreadRadius: AppConstants.modCardSpreadRadiusActive,
-        ),
-      ],
+      ticked: _ticked.contains(mod.id),
+      onToggle: () => _onTileClick(mod),
+      onTick: () => _tick(mod),
+      onFavorite: () => unawaited(_toggleFavorite(mod)),
+      onMenu: (position) => unawaited(_runContextMenu(mod, position)),
     );
   }
 
@@ -3322,7 +2411,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       final folderPaths = staged.folders;
 
       if (folderPaths.isEmpty) {
-        _showWarningSnack(loc.t('mods.snackbar.import_no_folders'));
+        _showSnack(loc.t('mods.snackbar.import_no_folders'), isError: true);
         return;
       }
 
@@ -3350,7 +2439,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           );
         }
         await _removeExtractTemps(staged.temps);
-        _showImportDuplicatesSnack();
+        _showSnack(loc.t('mods.snackbar.import_duplicates'), isError: true);
         return;
       }
 
@@ -3366,13 +2455,22 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
       await _removeExtractTemps(staged.temps);
 
       if (mounted) {
-        unawaited(_showImportSuccess(importedMods.length, autoTags));
+        unawaited(
+          showDialog<void>(
+            context: context,
+            builder: (_) => ImportedDialog(
+              count: importedMods.length,
+              autoTags: autoTags,
+              roster: GameRoster.of(ref.read(selectedGameProvider)),
+            ),
+          ),
+        );
       }
     } catch (e) {
       if (mounted && dialogShown) {
         Navigator.of(context).pop();
       }
-      if (mounted) _showImportFailedSnack(e);
+      _showSnack('Import failed: $e', isError: true);
     }
   }
 
@@ -3437,16 +2535,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     AppLog.error(
       'ModsScreen: extract failed for ${archiveFile.name}: ${result.error}',
     );
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Extract failed for ${archiveFile.name}: ${result.error}',
-          ),
-          backgroundColor: Colors.orange,
-        ),
-      );
-    }
+    _showSnack(
+      'Extract failed for ${archiveFile.name}: ${result.error}',
+      isError: true,
+    );
     return null;
   }
 
@@ -3497,280 +2589,34 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     });
   }
 
-  void _showWarningSnack(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.orange),
-    );
-  }
-
-  void _showImportDuplicatesSnack() {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.info_outline, color: Colors.white, size: 20),
-            const SizedBox(width: 8),
-            Expanded(child: Text(loc.t('mods.snackbar.import_duplicates'))),
-          ],
-        ),
-        backgroundColor: Colors.orange,
-        duration: const Duration(seconds: 3),
-      ),
-    );
-  }
-
-  void _showImportFailedSnack(Object e) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.error_outline, color: Colors.white, size: 20),
-            const SizedBox(width: 8),
-            Expanded(child: Text('Import failed: $e')),
-          ],
-        ),
-        backgroundColor: Colors.red,
-        duration: const Duration(seconds: 4),
-      ),
-    );
-  }
-
   Future<void> _showImportProgress(int count) {
+    if (count < 1) throw ArgumentError.value(count, 'count');
     return showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 50,
-                height: 50,
-                child: CircularProgressIndicator(
-                  strokeWidth: 4,
-                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF0EA5E9)),
-                ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                loc.t(
-                  'mods.dialog.import_progress',
-                  params: {
-                    'count': count.toString(),
-                    'plural': count == 1
-                        ? loc.t('mods.import.single')
-                        : loc.t('mods.import.plural'),
-                  },
-                ),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                loc.t('mods.dialog.import_progress_hint'),
-                style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showImportSuccess(int count, Map<String, String> autoTags) {
-    return showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.check_circle, color: Color(0xFF10B981), size: 28),
-            const SizedBox(width: 8),
-            Text(loc.t('mods.snackbar.import_success_title')),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              loc.t(
-                count == 1
-                    ? 'mods.import.success_single'
-                    : 'mods.import.success_plural',
-                params: {'count': count.toString()},
-              ),
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+      builder: (_) => BusyDialog(
+        title: loc.t(
+          'mods.dialog.import_progress',
+          params: {
+            'count': '$count',
+            'plural': loc.t(
+              count == 1 ? 'mods.import.single' : 'mods.import.plural',
             ),
-            if (autoTags.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              _buildAutoTagSummary(autoTags),
-            ],
-            const SizedBox(height: 12),
-            Text(
-              loc.t('mods.dialog.import_ready'),
-              style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-            ),
-          ],
+          },
         ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(loc.t('mods.dialog.great')),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// The first five characters the import tagged on its own, and how many
-  /// more there were.
-  Widget _buildAutoTagSummary(Map<String, String> autoTags) {
-    final roster = GameRoster.of(ref.read(selectedGameProvider));
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0EA5E9).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.auto_awesome,
-                color: Color(0xFF0EA5E9),
-                size: 18,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                loc.t('mods.dialog.import_auto_tags'),
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF0EA5E9),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          for (final entry in autoTags.entries.take(5))
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Text(
-                '• ${entry.key} → ${roster.displayNameOf(entry.value)}',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ),
-          if (autoTags.length > 5)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                loc.t(
-                  'mods.import.auto_tag_and_more',
-                  params: {'count': (autoTags.length - 5).toString()},
-                ),
-                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-              ),
-            ),
-        ],
+        text: loc.t('mods.dialog.import_progress_hint'),
       ),
     );
   }
 
   Future<void> _showImportDialog() async {
     if (_isOperationInProgress) return;
-
     final choice = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.add_circle_outline, color: Color(0xFF0EA5E9)),
-            const SizedBox(width: 8),
-            Text(loc.t('mods.dialog.add_mods_title')),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              loc.t('mods.dialog.add_mods_description'),
-              style: const TextStyle(fontSize: 14),
-            ),
-            const SizedBox(height: 16),
-            _buildImportHint(),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(loc.t('mods.dialog.cancel')),
-          ),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.pop(context, 'archive'),
-            icon: const Icon(Icons.archive_outlined, size: 16),
-            label: Text(
-              loc.t(
-                'mods.add.archive',
-                params: {
-                  'formats': _supportedArchiveExtensions
-                      .map((e) => '.$e')
-                      .join(', '),
-                },
-              ),
-            ),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(context, 'folder'),
-            icon: const Icon(Icons.folder_open, size: 16),
-            label: Text(loc.t('mods.add.folder')),
-          ),
-        ],
-      ),
+      builder: (_) => const AddModsDialog(),
     );
-
     if (choice == 'folder') await _pickModFolder();
     if (choice == 'archive') await _pickModArchives();
-  }
-
-  Widget _buildImportHint() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0EA5E9).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
-        ),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.lightbulb_outline,
-            color: Color(0xFF0EA5E9),
-            size: 20,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              loc.t('mods.dialog.hint'),
-              style: const TextStyle(fontSize: 12, color: Color(0xFF0EA5E9)),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   /// Most paths one paste is checked for. Far above any real drop, and keeps
@@ -3783,7 +2629,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
     try {
       final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
       if (text == null || text.isEmpty) {
-        _showWarningSnack(loc.t('clipboard.empty'));
+        _showSnack(loc.t('clipboard.empty'), isError: true);
         return;
       }
 
@@ -3795,31 +2641,23 @@ class _ModsScreenState extends ConsumerState<ModsScreen>
           .toList();
 
       if (paths.isEmpty) {
-        _showWarningSnack(loc.t('clipboard.no_paths'));
+        _showSnack(loc.t('clipboard.no_paths'), isError: true);
         return;
       }
 
       final validFolders = await _existingFolders(paths);
       if (validFolders.isEmpty) {
-        _showWarningSnack(loc.t('clipboard.no_valid'));
+        _showSnack(loc.t('clipboard.no_valid'), isError: true);
         return;
       }
 
       await _importModsFromFolders(validFolders);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              loc.t(
-                'mods.snackbar.paste_error',
-                params: {'message': e.toString()},
-              ),
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      if (!mounted) return;
+      _showSnack(
+        loc.t('mods.snackbar.paste_error', params: {'message': e.toString()}),
+        isError: true,
+      );
     }
   }
 

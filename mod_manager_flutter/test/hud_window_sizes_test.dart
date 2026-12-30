@@ -1,22 +1,28 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:modlinq/games/game_registry.dart';
 import 'package:modlinq/packs/pack_store.dart';
 import 'package:modlinq/packs/packs_provider.dart';
+import 'package:modlinq/screens/components/bulk_bar.dart';
+import 'package:modlinq/screens/components/conflict_banner.dart';
 import 'package:modlinq/screens/components/marketplace_dialogs.dart';
 import 'package:modlinq/screens/components/marketplace_tile.dart';
+import 'package:modlinq/screens/components/mod_grid.dart';
 import 'package:modlinq/screens/settings/settings_screen.dart';
 import 'package:modlinq/screens/welcome_screen.dart';
 import 'package:modlinq/services/config_service.dart';
 import 'package:modlinq/services/gamebanana_client.dart';
 import 'package:modlinq/services/marketplace_queue.dart';
 import 'package:modlinq/theme/hud_widgets.dart';
+import 'package:modlinq/utils/mod_filter.dart';
 import 'package:modlinq/utils/state_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/hud_screen.dart';
+import 'support/mods_screen_rig.dart';
 
 /// Every game ready, with no pack work behind it.
 class _ReadyPacks extends PacksNotifier {
@@ -76,6 +82,23 @@ MarketplaceQueue _busyQueue() =>
         _job(4, MarketplaceJobStatus.failed),
         _job(5, MarketplaceJobStatus.done),
       ];
+
+/// Two conflicts and two updates among mods with long names.
+Future<ModsScreenRig> _fullModsScreen(WidgetTester tester) async {
+  final rig = await ModsScreenRig.create(tester);
+  var id = 0;
+  for (final character in const ['ellen', 'miyabi']) {
+    for (final kind in const ['the long winter coat', 'the other outfit']) {
+      final name = 'A mod for $character with $kind and more to say';
+      await rig.addMod(name, character: character, on: true);
+      await rig.addUpdate(name, ++id);
+    }
+  }
+  rig.container
+      .read(activationModeProvider.notifier)
+      .setValue(ActivationMode.multi);
+  return rig;
+}
 
 /// Anything that does not fit throws while it is laid out, which fails the
 /// test, so these only have to show the screens at the sizes of small windows.
@@ -143,6 +166,35 @@ void main() {
         await tester.tap(find.text('Next'));
         await settleHud(tester);
         expect(find.text('Finish'), findsOneWidget);
+      });
+
+      testWidgets('mods with every bar shown fit $window', (tester) async {
+        final rig = await _fullModsScreen(tester);
+        // The sidebar takes its part of the window.
+        await rig.open(
+          size: Size(size.width - 180, size.height),
+          brightness: brightness,
+        );
+        await rig.tap(find.byKey(const ValueKey('filter-updates')));
+        await rig.sees('Update all');
+        await rig.press(LogicalKeyboardKey.keyA, holding: LogicalKeyboardKey.controlLeft);
+        expect(find.byType(BulkBar), findsOneWidget);
+        expect(find.byType(ConflictBanner), findsOneWidget);
+        for (final filter in ModFilter.values) {
+          final chip = find.byKey(ValueKey('filter-${filter.name}'));
+          expect(chip.hitTestable(), findsOneWidget);
+        }
+        for (final action in BulkAction.values) {
+          final button = find.byKey(ValueKey('bulk-${action.name}'));
+          expect(button.hitTestable(), findsOneWidget);
+        }
+        // The covers still show their badges, the rest scrolls.
+        expect(tester.getSize(find.byType(ModGrid)).height, greaterThan(90));
+        await tester.drag(find.byType(ModGrid), const Offset(0, -150));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await rig.tapText('1 more');
+        expect(find.byType(ConflictsDialog), findsOneWidget);
       });
 
       testWidgets('marketplace fits $window', (tester) async {

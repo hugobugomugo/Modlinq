@@ -30,14 +30,7 @@ class XxmiSwitchableMods implements SwitchableMods {
   @override
   Future<Set<String>> active() async {
     _checkSelected();
-    final names = await manager.scanMods();
-    if (names.length > ModProfileSwitcher.maxMods) {
-      throw StateError('library too large');
-    }
-    return {
-      for (final name in names)
-        if (await manager.isModActive(name)) name,
-    };
+    return manager.activeNames();
   }
 
   @override

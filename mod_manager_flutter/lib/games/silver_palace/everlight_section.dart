@@ -181,21 +181,18 @@ class _EverlightSectionState extends ConsumerState<EverlightSection> {
       EverlightState.unsupported => ('Game version not supported', colors.warning),
     };
     final unsupported = status.state == EverlightState.unsupported;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(text, style: HudText.small.copyWith(color: color)),
-          if (unsupported && status.anyPresent)
-            Text(
-              'Everlight is installed for another game version. Remove it before you start the game.',
-              style: HudText.small.copyWith(color: colors.warning),
-            )
-          else if (unsupported)
-            SettingNote(everlightUnsupportedMessage(status.gameVersion)),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(text, style: HudText.small.copyWith(color: color)),
+        if (unsupported && status.anyPresent)
+          Text(
+            'Everlight is installed for another game version. Remove it before you start the game.',
+            style: HudText.small.copyWith(color: colors.warning),
+          )
+        else if (unsupported)
+          SettingNote(everlightUnsupportedMessage(status.gameVersion)),
+      ],
     );
   }
 
@@ -259,6 +256,7 @@ class _EverlightSectionState extends ConsumerState<EverlightSection> {
     if (_creditUrl.isEmpty) throw StateError('credit url missing');
     if (!mounted) throw StateError('credit built while unmounted');
     return Wrap(
+      spacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         const SettingNote('Everlight by Daturaxoxo (Aurora), used under the Aurora Application License'),

@@ -16,6 +16,11 @@ import 'ini_parser_service.dart';
 import '../utils/endfield_characters.dart';
 import 'app_log.dart';
 
+typedef ScannedMod = ({String name, bool active, String? image});
+
+/// [stale] are the links in the game whose mod is not in the library.
+typedef LibraryScan = ({List<ScannedMod> mods, List<String> stale});
+
 class ModManagerService {
   final ConfigService _configService;
   final PlatformService _platformService;
@@ -88,75 +93,123 @@ class ModManagerService {
     }
   }
 
-  /// Collects display info for every mod in the library.
-  ///
-  /// Each mod costs several filesystem round trips, so a large library takes a
-  /// while. Pass [cancelled] to abandon the scan when the result is no longer
-  /// wanted, such as when the user switches game mid-load; the partial list
-  /// returned in that case is meant to be discarded by the caller.
+  /// Collects display info for every mod in the library. Pass [cancelled] to
+  /// drop a result that is no longer wanted, such as after a game switch.
   Future<List<ModInfo>> getModsInfo({CancellationToken? cancelled}) async {
+    if (CancellationToken.isCancelledOrNull(cancelled)) return [];
+    final images = PathHelper.getModImagesPath(game: _configService.currentGame);
+    final links = saveModsPath;
     try {
+      final (:mods, :stale) = await _readSelected(images);
       if (CancellationToken.isCancelledOrNull(cancelled)) return [];
 
-      final modNames = await scanMods();
-      final modsInfo = <ModInfo>[];
-      final favoriteSet = _configService.favoriteMods.toSet();
-
-      await _cleanupInvalidLinks(cancelled: cancelled);
-
-      for (final modName in modNames) {
-        if (CancellationToken.isCancelledOrNull(cancelled)) return modsInfo;
-
-        final isActive = await isModActive(modName);
-        final imagePath = await _findModImage(modName);
-
-        modsInfo.add(
+      // An empty list is more likely a drive that is not mounted than a user
+      // without mods, and taking the links out would switch everything off.
+      if (mods.isNotEmpty && links != null) await _dropLinks(links, stale);
+      final favorites = _configService.favoriteMods.toSet();
+      return [
+        for (final mod in mods)
           ModInfo(
-            id: modName,
-            name: modName,
+            id: mod.name,
+            name: mod.name,
             characterId: 'unknown',
-            isActive: isActive,
-            imagePath: imagePath,
-            isFavorite: favoriteSet.contains(modName),
+            isActive: mod.active,
+            imagePath: mod.image,
+            isFavorite: favorites.contains(mod.name),
           ),
-        );
-      }
-
-      return modsInfo;
+      ];
     } catch (e) {
+      AppLog.error('Could not read the mod library', error: e);
       return [];
     }
   }
 
-  Future<void> _cleanupInvalidLinks({CancellationToken? cancelled}) async {
-    try {
-      if (saveModsPath == null) return;
+  /// The mods of the selected game that are linked into it.
+  Future<Set<String>> activeNames() async {
+    final (:mods, stale: _) = await _readSelected(null);
+    return {
+      for (final mod in mods)
+        if (mod.active) mod.name,
+    };
+  }
 
-      final saveModsDir = Directory(saveModsPath!);
-      if (!await saveModsDir.exists()) return;
+  Future<LibraryScan> _readSelected(String? images) async {
+    final library = modsPath;
+    final links = saveModsPath;
+    final (valid, _) = await _validatePaths(library, links);
+    if (!valid || library == null || links == null) {
+      return (mods: const <ScannedMod>[], stale: const <String>[]);
+    }
+    return _readLibrary(library, links, images);
+  }
 
-      final modNames = await scanMods();
-      final validModNames = Set<String>.from(modNames);
+  /// Reads the whole library in one go, away from the UI: there every single
+  /// file lookup waits for a turn of the event loop, and the thousands a large
+  /// library needs add up to many seconds. [images] holds the covers the user
+  /// set; without it no covers are looked up.
+  static Future<LibraryScan> _readLibrary(
+    String library,
+    String links,
+    String? images,
+  ) => Isolate.run(() async {
+    final platform = PlatformServiceFactory.getInstance();
+    final names = [
+      for (final entity in Directory(library).listSync())
+        if (entity is Directory && !_isHidden(entity.path))
+          path.basename(entity.path),
+    ];
+    final mods = <ScannedMod>[];
+    for (final name in names) {
+      final link = path.join(links, name);
+      final there =
+          FileSystemEntity.typeSync(link) != FileSystemEntityType.notFound;
+      mods.add((
+        name: name,
+        active: there && await platform.isModLink(link),
+        image: images == null
+            ? null
+            : _coverOf(path.join(library, name), path.join(images, '$name.png')),
+      ));
+    }
 
-      await for (final entity in saveModsDir.list()) {
-        // Stopping midway only leaves stale links for the next load to clear.
-        if (CancellationToken.isCancelledOrNull(cancelled)) return;
+    final known = names.toSet();
+    final folder = Directory(links);
+    final stale = [
+      if (folder.existsSync())
+        for (final entity in folder.listSync(followLinks: false))
+          if (entity is Link && !known.contains(path.basename(entity.path)))
+            path.basename(entity.path),
+    ];
+    return (mods: mods, stale: stale);
+  });
 
-        if (entity is Link) {
-          final linkName = path.basename(entity.path);
-          
-          if (!validModNames.contains(linkName)) {
-            try {
-              await entity.delete();
-              await _configService.removeActiveMod(linkName);
-            } catch (e) {
-              // ignore delete errors
-            }
-          }
-        }
+  static bool _isHidden(String folder) {
+    final name = path.basename(folder);
+    return name.startsWith('.') || name.startsWith('__');
+  }
+
+  /// The cover the user set wins over whatever the mod folder ships.
+  static String? _coverOf(String folder, String own) {
+    if (File(own).existsSync()) return own;
+    for (final name in AppConstants.imageFileNames) {
+      final shipped = path.join(folder, name);
+      if (File(shipped).existsSync()) return shipped;
+    }
+    return null;
+  }
+
+  /// Takes out links whose mod left the library.
+  Future<void> _dropLinks(String links, List<String> names) async {
+    for (final name in names) {
+      try {
+        Link(path.join(links, name)).deleteSync();
+      } on FileSystemException catch (e) {
+        AppLog.warn('Could not remove the stale link "$name"', details: e);
+        continue;
       }
-    } catch (e) {
-      // ignore
+      if (!await _configService.removeActiveMod(name)) {
+        AppLog.warn('Could not save that "$name" is off');
+      }
     }
   }
 
@@ -552,35 +605,14 @@ class ModManagerService {
     return isActive ? await deactivateMod(modName) : await activateMod(modName);
   }
 
-  Future<String?> _findModImage(String modName) async {
-    try {
-      // user-set image wins over whatever the mod folder ships
-      final override = File(
-        path.join(PathHelper.getModImagesPath(), '$modName.png'),
-      );
-      if (await override.exists()) return override.path;
-
-      final modPath = path.join(modsPath!, modName);
-      final modDir = Directory(modPath);
-      if (!await modDir.exists()) return null;
-
-      for (final imageName in AppConstants.imageFileNames) {
-        final imagePath = path.join(modPath, imageName);
-        final imageFile = File(imagePath);
-        if (await imageFile.exists()) return imagePath;
-      }
-
-      return null;
-    } catch (e) {
-      return null;
-    }
-  }
-
   /// deletes the user-set image so the mod folder image applies again
   Future<bool> clearModImage(String modName) async {
     try {
       final override = File(
-        path.join(PathHelper.getModImagesPath(), '$modName.png'),
+        path.join(
+          PathHelper.getModImagesPath(game: _configService.currentGame),
+          '$modName.png',
+        ),
       );
       if (await override.exists()) {
         await override.delete();

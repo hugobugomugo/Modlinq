@@ -33,6 +33,7 @@ class ApiService {
       _container = container;
       final localeCode = _configService?.language ?? 'en';
       _container!.read(localeProvider.notifier).setValue(Locale(localeCode));
+      _container!.read(isDarkModeProvider.notifier).setValue(_configService?.isDarkTheme ?? true);
     }
 
     _modManager ??= ModManagerService(_configService!, _container!);

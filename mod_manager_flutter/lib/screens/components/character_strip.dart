@@ -94,7 +94,7 @@ class _CharacterStripState extends State<CharacterStrip> {
     final character = widget.characters[index];
     return DragTarget<ModInfo>(
       onWillAcceptWithDetails: (_) {
-        if (character.id == 'favorites') return false;
+        if (character.id == 'favorites' || character.id == 'all') return false;
         setState(() => _target = index);
         return true;
       },

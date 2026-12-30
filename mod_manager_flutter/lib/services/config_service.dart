@@ -708,7 +708,10 @@ class ConfigService {
 
   List<String> get activeMods => _prefs.getStringList(_activeModsKey) ?? [];
   List<String> get favoriteMods => _prefs.getStringList(_favoriteModsKey) ?? [];
-  String get theme => _prefs.getString(_keyTheme) ?? 'dark-blue';
+  String get theme => _prefs.getString(_keyTheme) ?? 'dark';
+
+  /// Everything but light is dark, also the names old versions stored.
+  bool get isDarkTheme => theme != 'light';
   // dropped locales fall back to english instead of loading nothing
   String get language {
     final saved = _prefs.getString(_keyLanguage) ?? 'en';

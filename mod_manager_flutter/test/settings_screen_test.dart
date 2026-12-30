@@ -225,13 +225,14 @@ void main() {
     expect(language.value, config.language);
     expect([for (final item in language.items!) item.value], ConfigService.supportedLanguages);
 
-    // 7. Dark mode flips the app theme.
+    // 7. Dark mode flips the app theme and is saved.
     final darkBefore = container.read(isDarkModeProvider);
     final dark = find.descendant(of: onPage('general', 'dark_mode'), matching: find.byType(HudSwitch));
     await tester.ensureVisible(dark);
     await tester.tap(dark);
     await settle();
     expect(container.read(isDarkModeProvider), !darkBefore);
+    expect(config.isDarkTheme, !darkBefore, reason: 'kept for the next start');
 
     // 8. Auto-F10 turns the reload on.
     await open('zzz');

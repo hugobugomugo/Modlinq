@@ -57,6 +57,13 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
     showSettingsError(context, StateError('could not save Receive test builds'));
   }
 
+  Future<void> _setDarkMode(bool value) async {
+    ref.read(isDarkModeProvider.notifier).setValue(value);
+    final config = await ref.read(configServiceProvider.future);
+    if (await config.setTheme(value ? 'dark' : 'light') || !mounted) return;
+    showSettingsError(context, StateError('could not save the look'));
+  }
+
   Future<void> _setRealSizeTiles(bool value) async {
     if (!_loaded || value == _realSizeTiles) return;
     setState(() => _realSizeTiles = value);
@@ -91,7 +98,7 @@ class _GeneralSettingsPageState extends ConsumerState<GeneralSettingsPage> {
           label: loc.t('settings.appearance.dark_mode'),
           trailing: HudSwitch(
             value: isDarkMode,
-            onChanged: (value) => ref.read(isDarkModeProvider.notifier).setValue(value),
+            onChanged: (value) => unawaited(_setDarkMode(value)),
           ),
         ),
         const SizedBox(height: 8),

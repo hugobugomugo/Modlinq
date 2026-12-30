@@ -208,14 +208,14 @@ void main() {
       ),
     );
 
-    for (final name in const ['Hero with a long name 0', 'Favorites']) {
+    for (final name in const ['Hero with a long name 0', 'Favorites', 'All']) {
       final held = await tester.startGesture(
         tester.getCenter(find.textContaining('[Author]')),
       );
       await tester.pump(const Duration(milliseconds: 600));
       await held.moveTo(tester.getCenter(find.bySemanticsLabel(name)));
       await tester.pump();
-      if (name != 'Favorites') expect(find.text(name), findsOneWidget);
+      if (name.startsWith('Hero')) expect(find.text(name), findsOneWidget);
       await held.up();
       await tester.pumpAndSettle();
     }

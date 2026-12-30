@@ -2,6 +2,12 @@
   "app": {
     "title": "Modlinq"
   },
+  "instance": {
+    "title": "Modlinq is already running",
+    "text": "Two copies would overwrite each other's changes. Close the other one, then try again.",
+    "retry": "Try again",
+    "quit": "Quit"
+  },
   "navigation": {
     "mods": "Mods",
     "marketplace": "Marketplace",

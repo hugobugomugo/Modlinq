@@ -94,7 +94,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
       final fileName = viaInstaller ? info.installerName : info.assetName;
       final expected = await svc.fetchExpectedChecksum(info, fileName: fileName);
-      if (expected == null && widget.reinstall) {
+      if (expected == null) {
         _fail('no sha256 for $fileName');
         return;
       }
@@ -104,7 +104,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           : await svc.downloadAsset(info, onProgress: onProgress);
 
       setState(() => _stage = _Stage.verifying);
-      if (expected != null && !await svc.verifyChecksum(file, expected)) {
+      if (!await svc.verifyChecksum(file, expected)) {
         _fail('checksum mismatch, nothing was installed');
         return;
       }

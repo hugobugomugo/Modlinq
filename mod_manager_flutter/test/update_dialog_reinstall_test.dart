@@ -100,11 +100,15 @@ void main() {
     expect(service.downloads, 0);
   });
 
-  testWidgets('an update still shows its notes', (tester) async {
+  testWidgets('an update shows its notes and needs a sum too', (tester) async {
     final service = await pump(tester, reinstall: false);
     expect(find.text('What is new'), findsOneWidget);
     await tester.tap(find.text('Update now'));
     await tester.pumpAndSettle();
-    expect(service.downloads, 1);
+    expect(
+      find.text('no sha256 for modlinq-9.9.9-linux-x64.zip'),
+      findsOneWidget,
+    );
+    expect(service.downloads, 0);
   });
 }

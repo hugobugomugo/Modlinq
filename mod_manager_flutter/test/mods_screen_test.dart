@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
@@ -6,9 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:modlinq/screens/components/bulk_bar.dart';
 import 'package:modlinq/screens/components/mod_dialogs.dart';
+import 'package:modlinq/services/marketplace_queue.dart';
 import 'package:modlinq/services/mod_profiles.dart';
+import 'package:modlinq/services/mod_updates.dart';
 import 'package:modlinq/theme/hud_widgets.dart';
 import 'package:modlinq/utils/mod_filter.dart';
+import 'package:modlinq/utils/mod_updates_provider.dart';
 import 'package:modlinq/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 
@@ -424,6 +428,128 @@ void main() {
       await rig.sees('In single mode a character has room for one mod');
       expect(find.text('Profile: Raid'), findsOneWidget);
       expect(rig.linked, {'Winter Coat'});
+    });
+  });
+
+  group('updates', () {
+    Future<ModsScreenRig> openWithUpdates(
+      WidgetTester tester, {
+      int files = 1,
+    }) async {
+      final rig = await ModsScreenRig.create(tester);
+      await rig.addMod('Winter Coat', character: 'ellen', on: true);
+      await rig.addMod('Maid Outfit', character: 'ellen');
+      await rig.addMod('Loose');
+      await rig.addUpdate('Winter Coat', 581204, files: files);
+      await rig.addUpdate('Maid Outfit', 577310);
+      await rig.open();
+      await rig.sees('Update');
+      return rig;
+    }
+
+    Finder on(ModsScreenRig rig, String name, String text) =>
+        find.descendant(of: rig.tile(name), matching: find.text(text));
+
+    testWidgets('a badge installs the update and shows how far it is', (
+      tester,
+    ) async {
+      final rig = await openWithUpdates(tester);
+      final jobs = <MarketplaceJob>[];
+      final running = Completer<String>();
+      rig.worker = (job, onProgress) {
+        jobs.add(job);
+        onProgress(0.42);
+        return running.future;
+      };
+      expect(on(rig, 'Loose', 'Update'), findsNothing);
+
+      await rig.tap(on(rig, 'Winter Coat', 'Update'));
+      expect(on(rig, 'Winter Coat', '42%'), findsOneWidget);
+      await rig.tap(on(rig, 'Winter Coat', '42%'));
+      expect(jobs, hasLength(1));
+      expect(jobs.single.replaces, 'Winter Coat');
+      expect(rig.linked, {'Winter Coat'}, reason: 'the click is not a toggle');
+
+      await tester.runAsync(
+        () => rig.config.setMarketplaceInstalled(
+          'zzz',
+          581204,
+          true,
+          name: 'Winter Coat',
+        ),
+      );
+      rig.updates.answer = const ModUpdateAnswer(
+        files: {581204: []},
+        reached: true,
+        problems: [],
+      );
+      await rig.addUpdate('Maid Outfit', 577310);
+      await tester.runAsync(
+        () =>
+            rig.container.read(modUpdatesProvider.notifier).check(force: true),
+      );
+      running.complete('Winter Coat');
+      await rig.sees('"Winter Coat" updated\nPress F10 in the game to reload');
+      expect(on(rig, 'Winter Coat', 'Update'), findsNothing);
+      expect(on(rig, 'Maid Outfit', 'Update'), findsOneWidget);
+    });
+
+    testWidgets('a failed update says why and can be tried again', (
+      tester,
+    ) async {
+      final rig = await openWithUpdates(tester);
+      rig.worker = (_, _) async => throw StateError('the server hung up');
+      await rig.tap(on(rig, 'Maid Outfit', 'Update'));
+      await rig.sees('Maid Outfit: the server hung up');
+      expect(on(rig, 'Maid Outfit', 'Update'), findsOneWidget);
+    });
+
+    testWidgets('several new files are a question first', (tester) async {
+      final rig = await openWithUpdates(tester, files: 2);
+      final picked = <String>[];
+      rig.worker = (job, _) async {
+        picked.add(job.file.name);
+        return job.replaces!;
+      };
+      await rig.tap(on(rig, 'Winter Coat', 'Update'));
+      await rig.tapText('Skip these');
+      expect(picked, isEmpty);
+
+      await rig.tap(on(rig, 'Winter Coat', 'Update'));
+      await rig.tapText('variant0.zip');
+      await rig.tapText('variant1.zip');
+      await rig.tap(find.widgetWithText(FilledButton, 'Update'));
+      expect(picked, ['variant1.zip']);
+    });
+
+    testWidgets('the filter offers a check and all updates at once', (
+      tester,
+    ) async {
+      final rig = await openWithUpdates(tester);
+      final updated = <String>[];
+      rig.worker = (job, _) async {
+        updated.add(job.replaces!);
+        return job.replaces!;
+      };
+      expect(find.text('Check now'), findsNothing);
+      await rig.tap(chip(ModFilter.updates));
+      await rig.shows(['Winter Coat', 'Maid Outfit']);
+      final asked = rig.updates.asked;
+      await rig.tapText('Check now');
+      expect(rig.updates.asked, asked + 1);
+
+      await rig.tapText('Update all');
+      expect(updated.toSet(), {'Winter Coat', 'Maid Outfit'});
+      await rig.sees('2 mods updated');
+
+      rig.updates.answer = const ModUpdateAnswer(
+        files: {},
+        reached: false,
+        problems: [],
+      );
+      await rig.closeMessages();
+      await rig.tapText('Check now');
+      await rig.sees('GameBanana did not answer');
     });
   });
 }

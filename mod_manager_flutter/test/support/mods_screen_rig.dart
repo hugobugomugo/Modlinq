@@ -9,6 +9,7 @@ import 'package:modlinq/screens/components/mod_tile.dart';
 import 'package:modlinq/screens/mods_screen.dart';
 import 'package:modlinq/services/api_service.dart';
 import 'package:modlinq/services/config_service.dart';
+import 'package:modlinq/services/gamebanana_client.dart';
 import 'package:modlinq/services/marketplace_queue.dart';
 import 'package:modlinq/services/mod_manager_service.dart';
 import 'package:modlinq/services/mod_updates.dart';
@@ -128,6 +129,30 @@ class ModsScreenRig {
       }
       if (on) final _ = await manager.activateMod(name);
     });
+  }
+
+  /// Makes [name] a mod from the marketplace with [files] newer uploads.
+  Future<void> addUpdate(String name, int id, {int files = 1}) async {
+    final saved = await tester.runAsync(
+      () => config.setMarketplaceInstalled('zzz', id, true, name: name),
+    );
+    if (saved != true) throw StateError('$name is not from the marketplace');
+    updates.answer = ModUpdateAnswer(
+      reached: true,
+      problems: const [],
+      files: {
+        ...updates.answer.files,
+        id: [
+          for (var i = 0; i < files; i++)
+            GameBananaFile(
+              name: 'variant$i.zip',
+              size: 1,
+              downloadUrl: 'https://example.invalid/$i',
+              addedAt: DateTime.now().add(Duration(days: files - i)),
+            ),
+        ],
+      },
+    );
   }
 
   /// The mods that are on in ZZZ, by what is in its folder.

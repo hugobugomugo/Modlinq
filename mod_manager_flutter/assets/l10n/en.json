@@ -88,6 +88,18 @@
       "by_character": "Character: {name}",
       "reset": "Show all mods"
     },
+    "updates": {
+      "badge": "Update",
+      "queued": "Queued",
+      "running": "Updating",
+      "tooltip": "There is a newer upload on GameBanana. Click to update, your settings stay.",
+      "check": "Check now",
+      "checking": "Checking",
+      "all": "Update all",
+      "none": "Every marketplace mod is up to date",
+      "no_answer": "GameBanana did not answer, try again later",
+      "done": "{mods} updated"
+    },
     "bulk": {
       "selected": "{count} selected",
       "selected_hidden": "{count} selected, {hidden} not shown",

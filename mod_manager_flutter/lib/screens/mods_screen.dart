@@ -33,12 +33,15 @@ import 'components/nte_setup_panel.dart';
 import '../utils/mod_categories.dart';
 import '../utils/mod_conflicts.dart';
 import '../utils/mod_filter.dart';
+import '../utils/mod_updates_provider.dart';
 import '../utils/name_list.dart';
 import '../utils/shown_mods_provider.dart';
 import '../utils/game_roster.dart';
 import '../services/config_service.dart';
 import '../services/ini_parser_service.dart';
+import '../services/marketplace_queue.dart';
 import '../services/mod_profiles.dart';
+import '../services/mod_updates.dart';
 import '../games/deadlock/deadlock_manager.dart';
 import '../games/game_module.dart';
 import '../games/game_registry.dart';
@@ -51,6 +54,7 @@ import '../theme/hud_widgets.dart';
 import 'components/add_mod_tile.dart';
 import 'components/bulk_bar.dart';
 import 'components/character_strip.dart';
+import 'components/marketplace_dialogs.dart';
 import 'components/mod_dialogs.dart';
 import 'components/mod_filter_bar.dart';
 import 'components/mod_grid.dart';
@@ -58,6 +62,7 @@ import 'components/mod_notes_dialog.dart';
 import 'components/mod_tile.dart';
 import 'components/mods_header.dart';
 import 'components/profile_menu.dart';
+import 'components/update_badge.dart';
 
 class ModsScreen extends ConsumerStatefulWidget {
   const ModsScreen({super.key});
@@ -98,6 +103,19 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   /// The search outlives a visit to another tab, so the field takes it over.
   late final TextEditingController _search;
 
+  /// Resolved while the widget is mounted: the listener has to come off in
+  /// dispose(), where `ref` is unusable.
+  late final MarketplaceQueue _queue;
+
+  /// Installs that were through when the screen last looked.
+  Set<MarketplaceJob> _finishedJobs = const {};
+
+  /// Updates that finished while others were still waiting: null for done,
+  /// else the reason.
+  final Map<String, String?> _updated = {};
+
+  bool _checkingUpdates = false;
+
   /// Library names of the ticked mods, the one ticked last at the end.
   final Set<String> _ticked = {};
 
@@ -106,9 +124,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     super.initState();
     _search = TextEditingController(text: ref.read(searchQueryProvider));
     HardwareKeyboard.instance.addHandler(_onSelectAll);
+    _queue = ref.read(marketplaceQueueProvider);
+    _finishedJobs = _jobsDone();
+    _queue.addListener(_onQueueChanged);
     unawaited(_loadTagsThenNotice());
     unawaited(_probeExternalTool());
     unawaited(loadMods());
+    unawaited(ref.read(modUpdatesProvider.notifier).check());
   }
 
   /// The notice needs the config [_loadTags] caches, so it waits for it.
@@ -129,6 +151,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onSelectAll);
+    _queue.removeListener(_onQueueChanged);
     _focusNode.dispose();
     _search.dispose();
     super.dispose();
@@ -687,7 +710,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   void _showGenericError(Object e) {
     if (!mounted) return;
     _showSnack(
-      loc.t('mods.errors.generic', params: {'message': e.toString()}),
+      loc.t(
+        'mods.errors.generic',
+        params: {'message': e is StateError ? e.message : e.toString()},
+      ),
       isError: true,
     );
   }
@@ -1623,9 +1649,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       if (previous != next) {
         _search.clear();
         _ticked.clear();
+        _updated.clear();
         await ApiService.setCurrentGame(next);
         await _loadTags();
         unawaited(loadMods());
+        unawaited(ref.read(modUpdatesProvider.notifier).check());
         await _showLoaderNotice(next);
       }
     });
@@ -1684,7 +1712,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           actions: _buildActions(game),
         ),
         if (!isEmpty) ...[
-          ModFilterBar(search: _search, onEscape: _clearTicked),
+          ModFilterBar(
+            search: _search,
+            onEscape: _clearTicked,
+            actions: ref.watch(modFilterProvider) == ModFilter.updates
+                ? _buildUpdateActions(shown.mods)
+                : const [],
+          ),
           CharacterStrip(
             characters: characters,
             selectedIndex: selectedIndex,
@@ -1711,6 +1745,103 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  List<Widget> _buildUpdateActions(List<ModInfo> shown) => [
+    OutlinedButton(
+      onPressed: _checkingUpdates ? null : _checkForUpdates,
+      child: Text(
+        loc.t(_checkingUpdates ? 'mods.updates.checking' : 'mods.updates.check'),
+      ),
+    ),
+    if (shown.length > 1)
+      FilledButton(
+        onPressed: () =>
+            unawaited(_update([for (final mod in shown) mod.id])),
+        child: Text(loc.t('mods.updates.all')),
+      ),
+  ];
+
+  Future<void> _checkForUpdates() async {
+    setState(() => _checkingUpdates = true);
+    final answered = await ref
+        .read(modUpdatesProvider.notifier)
+        .check(force: true);
+    if (!mounted) return;
+    final found = await ref.read(modUpdatesProvider.future);
+    if (!mounted) return;
+    setState(() => _checkingUpdates = false);
+    if (!answered) {
+      _showSnack(loc.t('mods.updates.no_answer'), isError: true);
+    } else if (found.isEmpty) {
+      _showSnack(loc.t('mods.updates.none'));
+    }
+  }
+
+  /// Queues the update of the mods called [names] that have one.
+  Future<void> _update(List<String> names) async {
+    final known = ref.read(modUpdatesProvider).value ?? const {};
+    final _ = await queueUpdates(
+      context,
+      ref.read(modUpdatesProvider.notifier),
+      [for (final name in names) ?known[name]],
+    );
+  }
+
+  Set<MarketplaceJob> _jobsDone() => {
+    for (final job in _queue.value)
+      if (job.isFinished) job,
+  };
+
+  /// The queue also calls for every percent of a download.
+  void _onQueueChanged() {
+    final done = _jobsDone();
+    final news = done.difference(_finishedJobs);
+    _finishedJobs = done;
+    final gameKey = ref.read(selectedGameProvider).key;
+    news.removeWhere((job) => job.gameKey != gameKey);
+    if (news.isNotEmpty && mounted) unawaited(_onInstallsDone(news));
+  }
+
+  /// Shows the tiles anew after installs, and says how updates went. While
+  /// more of them are waiting it is one message that grows.
+  Future<void> _onInstallsDone(Set<MarketplaceJob> jobs) async {
+    for (final job in jobs) {
+      final name = job.replaces;
+      if (name == null) continue;
+      _updated[name] = job.status == MarketplaceJobStatus.failed
+          ? job.error ?? loc.t('common.unknown')
+          : null;
+    }
+    if (jobs.any((job) => job.status == MarketplaceJobStatus.done)) {
+      // Covers and keys may have changed, which the comparison does not see.
+      _lastCharactersState = null;
+      await loadMods(showLoading: false);
+    }
+    if (!mounted || _updated.isEmpty) return;
+
+    final done = [
+      for (final MapEntry(key: name, value: reason) in _updated.entries)
+        if (reason == null) name,
+    ];
+    final failed = {
+      for (final MapEntry(key: name, value: reason) in _updated.entries)
+        name: ?reason,
+    };
+    final gameKey = ref.read(selectedGameProvider).key;
+    final isLast = !_queue.pending.any(
+      (job) => job.replaces != null && job.gameKey == gameKey,
+    );
+    if (isLast) _updated.clear();
+    ScaffoldMessenger.of(context).clearSnackBars();
+    _reportChange(
+      ref.read(selectedGameProvider),
+      BulkResult(done: done, failed: failed),
+      done: loc.t('mods.updates.done', params: {'mods': _modsInWords(done)}),
+      needsReload: ref
+          .read(loadedModsProvider)
+          .any((mod) => mod.isActive && done.contains(mod.id)),
     );
   }
 
@@ -2072,6 +2203,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     final realSize = _realSizeTiles;
     if (realSize) unawaited(_measureCovers(mods));
     final marketplaceIds = _marketplaceIds();
+    final updates = ref.watch(modUpdatesProvider).value ?? const {};
 
     return ModGrid(
       key: key,
@@ -2084,11 +2216,19 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           : null,
       tileBuilder: (context, index) => index == mods.length
           ? _buildAddModTile()
-          : _buildModTile(mods[index], marketplaceIds[mods[index].id]),
+          : _buildModTile(
+              mods[index],
+              marketplaceIds[mods[index].id],
+              update: updates[mods[index].id],
+            ),
     );
   }
 
-  Widget _buildModTile(ModInfo mod, int? marketplaceId) {
+  Widget _buildModTile(
+    ModInfo mod,
+    int? marketplaceId, {
+    ModUpdate? update,
+  }) {
     // Games with hand-set tags keep them in the tag map, the others resolve
     // the character into the mod itself.
     final groupId = ModCategories.badgeIdFor(
@@ -2100,6 +2240,15 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       mod: mod,
       group: groupId == null ? null : _getCharacterName(groupId),
       marketplaceId: marketplaceId,
+      badges: [
+        if (update != null)
+          UpdateBadge(
+            update: update,
+            gameKey: ref.read(selectedGameProvider).key,
+            queue: _queue,
+            onUpdate: () => unawaited(_update([mod.id])),
+          ),
+      ],
       ticked: _ticked.contains(mod.id),
       onToggle: () => _onTileClick(mod),
       onTick: () => _tick(mod),

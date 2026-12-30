@@ -24,6 +24,9 @@ class ModTile extends StatelessWidget {
 
   /// GameBanana id, null for a mod that was added by hand.
   final int? marketplaceId;
+
+  /// What there is to say about the mod, in the upper left corner.
+  final List<Widget> badges;
   final bool ticked;
   final VoidCallback onToggle;
   final VoidCallback onTick;
@@ -35,6 +38,7 @@ class ModTile extends StatelessWidget {
     required this.mod,
     this.group,
     this.marketplaceId,
+    this.badges = const [],
     this.ticked = false,
     required this.onToggle,
     required this.onTick,
@@ -57,6 +61,7 @@ class ModTile extends StatelessWidget {
       mod: mod,
       group: group,
       marketplaceId: marketplaceId,
+      badges: badges,
       ticked: ticked,
       onTick: onTick,
       onFavorite: onFavorite,
@@ -133,6 +138,7 @@ class _TileFace extends StatelessWidget {
   final ModInfo mod;
   final String? group;
   final int? marketplaceId;
+  final List<Widget> badges;
   final bool ticked;
   final VoidCallback onTick;
   final VoidCallback onFavorite;
@@ -141,6 +147,7 @@ class _TileFace extends StatelessWidget {
     required this.mod,
     required this.group,
     required this.marketplaceId,
+    required this.badges,
     required this.ticked,
     required this.onTick,
     required this.onFavorite,
@@ -157,6 +164,12 @@ class _TileFace extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               ColoredBox(color: colors.control, child: _cover(colors)),
+              Positioned(
+                top: 6,
+                left: 6,
+                right: 32,
+                child: Wrap(spacing: 4, runSpacing: 4, children: badges),
+              ),
               Positioned(
                 top: 6,
                 right: 6,

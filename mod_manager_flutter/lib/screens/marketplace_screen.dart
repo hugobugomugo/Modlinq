@@ -10,9 +10,9 @@ import '../services/api_service.dart';
 import '../services/app_log.dart';
 import '../services/archive_service.dart';
 import '../services/gamebanana_client.dart';
-import '../services/marketplace_installer.dart';
 import '../services/marketplace_queue.dart';
 import '../theme/hud_widgets.dart';
+import '../utils/mod_updates_provider.dart';
 import '../utils/state_providers.dart';
 import 'components/marketplace_dialogs.dart';
 import 'components/marketplace_tile.dart';
@@ -349,7 +349,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
             child: Text(pending > 0 ? '$pending in queue' : 'Queue'),
           ),
         ),
-      if (_game.caps.usesPakMods && _isConfigured)
+      if (_isConfigured)
         Tooltip(
           message: 'Download newer uploads of every mod installed from here',
           child: OutlinedButton(
@@ -596,69 +596,25 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     setState(() {});
   }
 
-  /// Queues a newer upload of every marketplace mod that has one.
-  ///
-  /// Old Deadlock skins broke the camera after a game update and the fix was
-  /// a newer upload of the same mod, so checking 90 mods by hand is not an
-  /// option. A mod with several new files has variants, and which one the
-  /// user had is not recorded, so those are picked in one dialog. Flagged
-  /// files are left out: each would need a confirmation of its own.
+  /// Queues a newer upload of every marketplace mod that has one. Files
+  /// GameBanana flagged are left out: each would need a question of its own.
   Future<void> _updateAll() async {
     setState(() => _checkingUpdates = true);
-
     try {
-      final gameKey = _game.key;
-      final updates = await MarketplaceInstaller.findUpdates(
-        _game.type,
-        _client,
+      final updates = ref.read(modUpdatesProvider.notifier);
+      if (!await updates.check(force: true)) {
+        _snack('GameBanana did not answer, try again later', isError: true);
+        return;
+      }
+      if (!mounted) return;
+      final found = await ref.read(modUpdatesProvider.future);
+      if (!mounted) return;
+      final n = await queueUpdates(context, updates, found.values);
+      _snack(
+        found.isEmpty
+            ? 'Every marketplace mod is up to date'
+            : 'Updating $n mod${n == 1 ? '' : 's'}',
       );
-
-      final ready = <(GameBananaMod, GameBananaFile, String)>[];
-      final variants = <ModVariants>[];
-      var flagged = 0;
-
-      for (final update in updates) {
-        final clean = update.files.where((file) => file.isScanClean).toList();
-        flagged += update.files.length - clean.length;
-
-        if (clean.length == 1) {
-          ready.add((update.mod, clean.single, update.name));
-        } else if (clean.length > 1) {
-          variants.add((mod: update.mod, files: clean, name: update.name));
-        }
-      }
-
-      if (variants.isNotEmpty && mounted) {
-        final picked =
-            await showDialog<Map<String, GameBananaFile?>>(
-              context: context,
-              builder: (_) => PickVariantsDialog(variants: variants),
-            ) ??
-            const {};
-        for (final variant in variants) {
-          final file = picked[variant.name];
-          if (file != null) ready.add((variant.mod, file, variant.name));
-        }
-      }
-
-      for (final (mod, file, name) in ready) {
-        _queue.enqueue(mod, file, gameKey, replaces: name);
-      }
-
-      AppLog.info(
-        'Update check for $gameKey: ${updates.length} with newer files, '
-        '${ready.length} queued',
-        details: ready.map((r) => '${r.$3}: ${r.$2.name}').join('\n'),
-      );
-
-      final n = ready.length;
-      _snack(switch ((n, flagged)) {
-        _ when updates.isEmpty => 'Every marketplace mod is up to date',
-        (_, 0) => 'Updating $n mod${n == 1 ? '' : 's'}',
-        _ =>
-          'Updating $n mod${n == 1 ? '' : 's'}, $flagged file'
-              '${flagged == 1 ? '' : 's'} skipped: flagged by GameBanana',
-      });
     } catch (e) {
       _snack('Update check failed: $e', isError: true);
     } finally {

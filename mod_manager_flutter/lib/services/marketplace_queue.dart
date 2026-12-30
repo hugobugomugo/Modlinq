@@ -302,7 +302,10 @@ class MarketplaceQueue extends ValueNotifier<List<MarketplaceJob>> {
       final current = jobFor(job.mod.id, job.gameKey) ?? job;
       _update(
         current,
-        current.copyWith(status: MarketplaceJobStatus.failed, error: '$e'),
+        current.copyWith(
+          status: MarketplaceJobStatus.failed,
+          error: e is StateError ? e.message : '$e',
+        ),
       );
     }
   }

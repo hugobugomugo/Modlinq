@@ -14,7 +14,15 @@ class ModFilterBar extends ConsumerWidget {
   /// Gets Esc before the search does, see [HudSearchField.onEscape].
   final bool Function() onEscape;
 
-  const ModFilterBar({super.key, required this.search, required this.onEscape});
+  /// Buttons behind the filters, for the one that is picked.
+  final List<Widget> actions;
+
+  const ModFilterBar({
+    super.key,
+    required this.search,
+    required this.onEscape,
+    this.actions = const [],
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -46,6 +54,7 @@ class ModFilterBar extends ConsumerWidget {
               onPressed: () =>
                   ref.read(modFilterProvider.notifier).setValue(filter),
             ),
+          ...actions,
         ],
       ),
     );

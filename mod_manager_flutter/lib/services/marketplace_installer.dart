@@ -23,7 +23,6 @@ import 'config_service.dart';
 import 'file_download.dart';
 import 'gamebanana_client.dart';
 import 'marketplace_queue.dart';
-import 'mod_updates.dart';
 import 'serial_section.dart';
 import 'nte_mod_library.dart';
 import 'nte_mod_manager.dart';
@@ -457,31 +456,6 @@ class MarketplaceInstaller {
       throw StateError('newest file without a date');
     }
     return newest;
-  }
-
-  /// Mods installed from the marketplace that have a newer upload, with every
-  /// newer file. Throws when GameBanana is out of reach.
-  static Future<
-    List<({GameBananaMod mod, List<GameBananaFile> files, String name})>
-  >
-  findUpdates(GameType game, GameBananaClient client) async {
-    final config = await ApiService.getConfigService();
-    final mods = ModUpdateCheck.installedIn(config, game.key);
-    final answer = await ModUpdateCheck.ask(client, mods);
-    if (answer.problems.isNotEmpty) {
-      AppLog.warn('Update check failed for some mods', details: answer.problems.join('\n'));
-    }
-    if (!answer.reached) throw StateError('GameBanana is out of reach');
-
-    return [
-      for (final (:id, :name, dir: _, installedAt: _) in mods)
-        if (answer.files[id] case final files? when files.isNotEmpty)
-          (
-            mod: ModUpdate(modId: id, name: name, files: files).mod,
-            files: files,
-            name: name,
-          ),
-    ];
   }
 
   /// Unpacks a 3DMigoto mod and hands its folders to the existing importer.

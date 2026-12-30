@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import '../../games/game_registry.dart';
 import '../../services/gamebanana_client.dart';
 import '../../services/marketplace_queue.dart';
+import '../../services/mod_updates.dart';
 import '../../theme/hud_colors.dart';
 import '../../theme/hud_text.dart';
 import '../../theme/hud_widgets.dart';
+import '../../utils/mod_updates_provider.dart';
 import '../../utils/state_providers.dart';
 import '../settings/settings_widgets.dart';
 import 'marketplace_tile.dart';
@@ -250,6 +252,35 @@ class MarketplaceQueueDialog extends StatelessWidget {
       MarketplaceJobStatus.failed => job.error ?? 'Failed',
     };
   }
+}
+
+/// Queues [updates] and returns how many of them. Which file to take is asked
+/// first for the mods that have several.
+Future<int> queueUpdates(
+  BuildContext context,
+  ModUpdatesNotifier queue,
+  Iterable<ModUpdate> updates,
+) async {
+  final variants = [
+    for (final update in updates)
+      if (update.files.length > 1)
+        (mod: update.mod, files: update.files, name: update.name),
+  ];
+  var picked = const <String, GameBananaFile?>{};
+  if (variants.isNotEmpty) {
+    picked =
+        await showDialog<Map<String, GameBananaFile?>>(
+          context: context,
+          builder: (_) => PickVariantsDialog(variants: variants),
+        ) ??
+        const {};
+  }
+  var queued = 0;
+  for (final update in updates) {
+    final file = update.files.length > 1 ? picked[update.name] : update.newest;
+    if (file != null && queue.install(update.name, file: file)) queued++;
+  }
+  return queued;
 }
 
 /// One choice per mod with several new files, the first file picked.

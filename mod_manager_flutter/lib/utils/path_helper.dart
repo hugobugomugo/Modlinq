@@ -70,20 +70,16 @@ class PathHelper {
     }
   }
 
-  /// Get the path for mod_images directory for a specific game.
-  /// Defaults to 'zzz' for backward compatibility.
-  /// Paths:
-  ///   Windows: %APPDATA%\modlinq\mod_images[_ww]
-  ///   Linux: ~/.local/share/modlinq/mod_images[_ww]
-  static String getModImagesPath({String game = 'zzz'}) {
-    if (game == 'zzz' && _modImagesPath != null) {
-      return _modImagesPath!;
-    }
+  /// Where the covers the user or the marketplace set are kept, for every
+  /// game. Windows: %APPDATA%\modlinq\mod_images,
+  /// Linux: ~/.local/share/modlinq/mod_images
+  static String getModImagesPath() {
+    final known = _modImagesPath;
+    if (known != null) return known;
 
     try {
-      final dirName = game == 'zzz' ? 'mod_images' : 'mod_images_$game';
-      final result = path.join(getAppDataPath(), dirName);
-      if (game == 'zzz') _modImagesPath = result;
+      final result = path.join(getAppDataPath(), 'mod_images');
+      _modImagesPath = result;
       return result;
     } catch (e) {
       // Fallback for development (relative to current directory)
@@ -96,20 +92,19 @@ class PathHelper {
       for (final possiblePath in possiblePaths) {
         final dir = Directory(possiblePath);
         if (dir.existsSync()) {
-          if (game == 'zzz') _modImagesPath = possiblePath;
+          _modImagesPath = possiblePath;
           return possiblePath;
         }
       }
 
       final fallback = path.join(Directory.current.path, '..', 'assets', 'mod_images');
-      if (game == 'zzz') _modImagesPath = fallback;
+      _modImagesPath = fallback;
       return fallback;
     }
   }
 
-  /// Ensure the mod_images directory exists for a given game
-  static Future<void> ensureModImagesDirectoryExists({String game = 'zzz'}) async {
-    final dir = Directory(getModImagesPath(game: game));
+  static Future<void> ensureModImagesDirectoryExists() async {
+    final dir = Directory(getModImagesPath());
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }

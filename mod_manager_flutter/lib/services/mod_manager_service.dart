@@ -97,7 +97,7 @@ class ModManagerService {
   /// drop a result that is no longer wanted, such as after a game switch.
   Future<List<ModInfo>> getModsInfo({CancellationToken? cancelled}) async {
     if (CancellationToken.isCancelledOrNull(cancelled)) return [];
-    final images = PathHelper.getModImagesPath(game: _configService.currentGame);
+    final images = PathHelper.getModImagesPath();
     final links = saveModsPath;
     try {
       final (:mods, :stale) = await _readSelected(images);
@@ -405,7 +405,7 @@ class ModManagerService {
         final _ = await _configService.setModHidden(game, oldName, false);
         final _ = await _configService.setModHidden(game, newName, true);
       }
-      final covers = PathHelper.getModImagesPath(game: game);
+      final covers = PathHelper.getModImagesPath();
       final cover = File(path.join(covers, '$oldName.png'));
       if (await cover.exists()) {
         final _ = await cover.rename(path.join(covers, '$newName.png'));
@@ -610,7 +610,7 @@ class ModManagerService {
     try {
       final override = File(
         path.join(
-          PathHelper.getModImagesPath(game: _configService.currentGame),
+          PathHelper.getModImagesPath(),
           '$modName.png',
         ),
       );

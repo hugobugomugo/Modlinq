@@ -20,7 +20,7 @@ void main() {
 
       File ini(String name) => File(p.join(tmp.path, 'library', name, 'a.ini'));
       File cover(String name) =>
-          File(p.join(PathHelper.getModImagesPath(game: game), '$name.png'));
+          File(p.join(PathHelper.getModImagesPath(), '$name.png'));
       File userIni() => File(p.join(tmp.path, 'mi', 'd3dx_user.ini'));
 
       setUp(() async {

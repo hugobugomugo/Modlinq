@@ -83,7 +83,7 @@ Questions, mod help, bug reports and release pings: [discord.gg/6qhjDDkANC](http
 - Single mode (one mod per character) or multi mode (many)
 - NTE: automatic install discovery, dedicated mod library and installer
 - ZZZ: F10 auto-reload sent to the game on mod change
-- Per-game settings, dark and light theme, English and Ukrainian
+- Per-game settings, dark and light theme
 
 ## Install
 

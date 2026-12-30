@@ -81,7 +81,11 @@ Wait-ForExit -ProcessId $WaitForPid
 if ($RemoveAppData) {
     $appData = Join-Path $env:APPDATA 'modlinq'
     $keep = @()
-    if ($KeepLibrary) { $keep += (Join-Path $appData 'nte_mods') }
+    if ($KeepLibrary) {
+        foreach ($library in 'nte_mods', 'silver_palace_mods', 'deadlock_mods', 'mods') {
+            $keep += (Join-Path $appData $library)
+        }
+    }
     Remove-TreeExcept -Path $appData -Keep $keep
     Write-Host "removed app data: $appData"
 }

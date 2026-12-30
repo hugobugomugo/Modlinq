@@ -10,6 +10,7 @@ import 'core/constants.dart';
 import 'games/game_registry.dart';
 import 'packs/pack_store.dart';
 import 'packs/packs_provider.dart';
+import 'screens/instance_gate.dart';
 import 'screens/mods_screen.dart';
 import 'screens/settings/games_page.dart';
 import 'screens/settings/settings_screen.dart';
@@ -47,7 +48,7 @@ Future<void> main(List<String> args) async {
   UiStallWatchdog().start();
 
   runZonedGuarded(
-    () => runApp(const ProviderScope(child: MyApp())),
+    () => runApp(const InstanceGate(child: ProviderScope(child: MyApp()))),
     (error, stack) => AppLog.error('Uncaught error', error: error, stack: stack),
   );
 }

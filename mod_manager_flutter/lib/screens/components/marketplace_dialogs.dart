@@ -134,8 +134,9 @@ class MarketplacePreview extends StatelessWidget {
 /// Everything the queue is working on, or already finished this session.
 ///
 /// The button in the header only says how many are left; this says which, how
-/// far along each one is and what went wrong with the ones that failed.
-class MarketplaceQueueDialog extends StatelessWidget {
+/// far along each one is and what went wrong with the ones that failed. Each
+/// job can be taken out again.
+class MarketplaceQueueDialog extends StatefulWidget {
   final MarketplaceQueue queue;
   final ValueChanged<MarketplaceJob> onRetry;
 
@@ -146,10 +147,24 @@ class MarketplaceQueueDialog extends StatelessWidget {
   });
 
   @override
+  State<MarketplaceQueueDialog> createState() => _MarketplaceQueueDialogState();
+}
+
+class _MarketplaceQueueDialogState extends State<MarketplaceQueueDialog> {
+  void _remove(MarketplaceJob job) {
+    if (widget.queue.remove(job.mod.id, job.gameKey)) return;
+    // Its files are on their way into the library: the button says so then.
+    setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: queue,
+    listenable: widget.queue,
     builder: (context, _) {
-      final jobs = queue.value.reversed.toList();
+      final jobs = widget.queue.value.reversed.toList();
+      final waiting = jobs.where(
+        (job) => job.status == MarketplaceJobStatus.queued,
+      );
       return AlertDialog(
         title: const Text('Download queue'),
         content: SizedBox(
@@ -164,9 +179,14 @@ class MarketplaceQueueDialog extends StatelessWidget {
                 ),
         ),
         actions: [
+          if (waiting.length > 1)
+            TextButton(
+              onPressed: widget.queue.clearWaiting,
+              child: const Text('Clear waiting'),
+            ),
           if (jobs.any((job) => job.isFinished))
             TextButton(
-              onPressed: queue.clearFinished,
+              onPressed: widget.queue.clearFinished,
               child: const Text('Clear finished'),
             ),
           TextButton(
@@ -230,19 +250,36 @@ class MarketplaceQueueDialog extends StatelessWidget {
             PackHealthBar(value: job.progress!.clamp(0, 1), label: 'Download'),
           if (failed)
             OutlinedButton(
-              onPressed: () => onRetry(job),
+              onPressed: () => widget.onRetry(job),
               child: const Text('Try again'),
             ),
+          if (job.status != MarketplaceJobStatus.done) _removeButton(job),
         ],
       ),
     );
   }
+
+  Widget _removeButton(MarketplaceJob job) {
+    final running = job.status == MarketplaceJobStatus.running;
+    if (running && _isMoving(job)) {
+      return const OutlinedButton(onPressed: null, child: Text('Finishing'));
+    }
+    return OutlinedButton(
+      onPressed: () => _remove(job),
+      child: Text(running ? 'Cancel' : 'Remove'),
+    );
+  }
+
+  /// Past the point where the install can still be stopped.
+  static bool _isMoving(MarketplaceJob job) => job.cancel?.isSealed ?? false;
 
   static String _statusOf(MarketplaceJob job) {
     final progress = job.progress;
     if (job.mod.name.isEmpty) throw ArgumentError.value(job, 'job');
     return switch (job.status) {
       MarketplaceJobStatus.queued => 'Waiting',
+      MarketplaceJobStatus.running when _isMoving(job) =>
+        'Moving into your library, this cannot be stopped',
       MarketplaceJobStatus.running =>
         progress == null
             ? 'Downloading'

@@ -1788,6 +1788,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   /// Queues the update of the mods called [names] that have one.
   Future<void> _update(List<String> names) async {
     final known = ref.read(modUpdatesProvider).value ?? const {};
+    // The rest of the last batch may have been cancelled.
+    if (!_queue.pending.any((job) => job.replaces != null)) _updated.clear();
     final _ = await queueUpdates(
       context,
       ref.read(modUpdatesProvider.notifier),

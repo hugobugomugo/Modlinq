@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:modlinq/screens/components/resume_queue_dialog.dart';
 import 'package:modlinq/services/config_service.dart';
 import 'package:modlinq/services/gamebanana_client.dart';
 import 'package:modlinq/services/marketplace_queue.dart';
@@ -190,5 +192,29 @@ void main() {
 
       expect(queue.value, isEmpty);
     });
+  });
+
+  testWidgets('a click beside the question keeps the downloads', (tester) async {
+    final store = await storeWith();
+    await store.write([_job(1, 'One')]);
+    final queue = MarketplaceQueue(worker: (_, _) => Completer<String>().future);
+    addTearDown(queue.dispose);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    final asked = ResumeQueueDialog.maybeShow(
+      tester.element(find.byType(Scaffold)),
+      store: store,
+      queue: queue,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(ResumeQueueDialog), findsOneWidget);
+    expect(store.read(), hasLength(1));
+
+    await tester.tap(find.text('Resume'));
+    await tester.pumpAndSettle();
+    await asked;
+    expect(queue.value.map((job) => job.mod.id), [1]);
   });
 }

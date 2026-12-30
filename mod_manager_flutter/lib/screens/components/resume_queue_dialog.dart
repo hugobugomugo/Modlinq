@@ -30,6 +30,8 @@ class ResumeQueueDialog extends StatelessWidget {
     if (!context.mounted) return;
     final resume = await showDialog<bool>(
       context: context,
+      // A click next to it would throw the downloads away.
+      barrierDismissible: false,
       builder: (context) => ResumeQueueDialog(jobs: jobs),
     );
 

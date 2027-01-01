@@ -48,7 +48,7 @@ class ReloadLog extends ModManagerService {
   @override
   Future<bool> reloadGameIfWanted() async {
     reloads.add(_linked());
-    return true;
+    return false; // No key was pressed.
   }
 }
 

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as path;
 import 'package:url_launcher/url_launcher.dart';
 import '../utils/path_helper.dart';
@@ -258,6 +259,20 @@ class LinuxPlatformService implements PlatformService {
     }
   }
   
+  /// Linux key code of F10, see `linux/input-event-codes.h`.
+  static const int _keyF10 = 68;
+
+  /// Holds F10 for 100 ms. 3DMigoto looks at the keys once per frame, so a
+  /// shorter tap can fall between two of them.
+  @visibleForTesting
+  static const List<String> ydotoolF10 = [
+    'key',
+    '--key-delay',
+    '100',
+    '$_keyF10:1',
+    '$_keyF10:0',
+  ];
+
   Future<bool> _sendF10ViaYdotool() async {
     try {
       final checkResult = await Process.run('which', ['ydotool']);
@@ -268,11 +283,10 @@ class LinuxPlatformService implements PlatformService {
       await _focusGameWindow();
       await Future.delayed(const Duration(milliseconds: 200));
 
-      for (int i = 0; i < 2; i++) {
-        await Process.run('ydotool', ['key', '67:1', '67:0']);
-        if (i < 1) {
-          await Future.delayed(const Duration(milliseconds: 100));
-        }
+      final result = await Process.run('ydotool', ydotoolF10);
+      if (result.exitCode != 0) {
+        AppLog.warn('LinuxPlatformService: ydotool failed', details: '${result.stderr}');
+        return false;
       }
 
       AppLog.debug('LinuxPlatformService: f10 sent via ydotool');

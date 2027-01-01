@@ -76,52 +76,6 @@ class ApiService {
     }
   }
 
-  static Future<bool> toggleModForCharacter(
-    String modId,
-    String characterId,
-    List<ModInfo> characterSkins,
-    {bool multiMode = false}
-  ) async {
-    try {
-      await initialize();
-      final currentMod = characterSkins.firstWhere((mod) => mod.id == modId);
-
-      if (currentMod.isActive) {
-        return await _modManager!.deactivateMod(modId);
-      }
-
-      // single mode: deactivate all other active skins for this character
-      if (!multiMode) {
-        for (final skin in characterSkins) {
-          if (skin.isActive && skin.id != modId) {
-            await _modManager!.deactivateMod(skin.id);
-          }
-        }
-      }
-
-      return await _modManager!.activateMod(modId);
-    } catch (e) {
-      throw Exception('toggleModForCharacter error: $e');
-    }
-  }
-
-  static Future<String> clearAll() async {
-    try {
-      await initialize();
-      final mods = await _modManager!.getModsInfo();
-      int deactivated = 0;
-      for (final mod in mods) {
-        if (mod.isActive) {
-          await _modManager!.deactivateMod(mod.id);
-          deactivated++;
-        }
-      }
-      return 'Deactivated $deactivated mods';
-    } catch (e) {
-      throw Exception('clearAll error: $e');
-    }
-  }
-
   static Future<void> setCurrentGame(GameType game) async {
     await initialize();
     await _configService!.setCurrentGame(game.key);

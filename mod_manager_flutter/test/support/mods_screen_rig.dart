@@ -37,6 +37,21 @@ class FakeUpdateCheck extends ModUpdateCheck {
   }
 }
 
+/// Writes down the reloads instead of pressing F10 on this desktop.
+class ReloadLog extends ModManagerService {
+  /// The mods the game would have loaded, one entry per reload.
+  final List<Set<String>> reloads = [];
+  final Set<String> Function() _linked;
+
+  ReloadLog(super.config, super.container, this._linked);
+
+  @override
+  Future<bool> reloadGameIfWanted() async {
+    reloads.add(_linked());
+    return true;
+  }
+}
+
 /// The mods screen on a throwaway profile. The services and files are real,
 /// only GameBanana and what the queue installs are made up.
 class ModsScreenRig {
@@ -45,7 +60,7 @@ class ModsScreenRig {
   final ConfigService config;
   final FakeUpdateCheck updates = FakeUpdateCheck();
   late final ProviderContainer container;
-  late final ModManagerService manager = ModManagerService(config, container);
+  late final ReloadLog manager = ReloadLog(config, container, () => linked);
 
   /// What the queue does with a job. Nothing is installed unless a test says
   /// how.

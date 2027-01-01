@@ -264,6 +264,26 @@ void main() {
       expect(find.byType(BulkBar), findsNothing);
     });
 
+    testWidgets('a swap in single mode reloads once, with the new mod', (
+      tester,
+    ) async {
+      final rig = await ModsScreenRig.create(tester);
+      await rig.addMod('Winter Coat', character: 'ellen', on: true);
+      await rig.addMod('Maid Outfit', character: 'ellen');
+      await rig.open();
+      rig.manager.reloads.clear();
+
+      await rig.tap(rig.tile('Maid Outfit'));
+      await rig.sees('Activated');
+      expect(rig.manager.reloads, [
+        {'Maid Outfit'},
+      ]);
+
+      await rig.tap(rig.tile('Maid Outfit'));
+      await rig.sees('Deactivated');
+      expect(rig.manager.reloads.skip(1), [isEmpty]);
+    });
+
     testWidgets('names the characters single mode has no room for', (
       tester,
     ) async {

@@ -2360,12 +2360,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       );
 
       if (character.id.isNotEmpty) {
-        final activeMods = character.skins
-            .where((mod) => mod.isActive && mod.id != excludeModId)
-            .toList();
-        for (final mod in activeMods) {
-          await ApiService.toggleMod(mod.id, currentlyActive: true);
-        }
+        final manager = await ref.read(modManagerServiceProvider.future);
+        // No reload yet: the game would load a state without the new mod and
+        // miss the key that follows it.
+        final _ = await manager.setModsActive([
+          for (final mod in character.skins)
+            if (mod.isActive && mod.id != excludeModId) mod.id,
+        ], false, reload: false);
       }
     } catch (e) {
       // Handle error silently

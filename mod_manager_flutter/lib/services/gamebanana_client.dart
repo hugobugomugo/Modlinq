@@ -478,7 +478,33 @@ class GameBananaClient {
   static const int _maxTries = 2;
   static const Duration _retryDelay = Duration(milliseconds: 500);
 
-  Future<Map<String, dynamic>> _get(Uri uri) async {
+  /// What each of [modIds] is filed under, the narrowest category first:
+  /// "Jane Doe", "Character Skins". Mods that are gone or hidden are left out.
+  Future<Map<int, List<String>>> labels(List<int> modIds) async {
+    if (modIds.any((id) => id <= 0)) throw ArgumentError.value(modIds, 'modIds');
+    final labels = <int, List<String>>{};
+    for (var start = 0; start < modIds.length; start += perPage) {
+      final ids = modIds.skip(start).take(perPage).join(',');
+      final rows = await _getAs<List<dynamic>>(
+        Uri.parse(
+          '$base/Mod/Multi?_csvRowIds=$ids'
+          '&_csvProperties=_idRow,_aCategory,_aSuperCategory',
+        ),
+      );
+      for (final row in rows.whereType<Map<String, dynamic>>()) {
+        final names = [
+          for (final key in const ['_aCategory', '_aSuperCategory'])
+            if (row[key] case {'_sName': final String name}) name,
+        ];
+        if (row['_idRow'] case final int id when names.isNotEmpty) labels[id] = names;
+      }
+    }
+    return labels;
+  }
+
+  Future<Map<String, dynamic>> _get(Uri uri) => _getAs(uri);
+
+  Future<T> _getAs<T extends Object>(Uri uri) async {
     if (!uri.hasScheme) throw ArgumentError.value(uri, 'uri', 'no scheme');
 
     for (var attempt = 1; attempt <= _maxTries; attempt++) {
@@ -491,7 +517,7 @@ class GameBananaClient {
         throw GameBananaStatusException(res.statusCode, uri);
       }
 
-      final decoded = _decodeObject(res.body);
+      final decoded = _decode<T>(res.body);
       if (decoded != null) return decoded;
       if (attempt < _maxTries) await Future<void>.delayed(_retryDelay);
     }
@@ -502,13 +528,12 @@ class GameBananaClient {
     );
   }
 
-  /// [body] as a JSON object, or null when it is empty, cut off or not an
-  /// object.
-  static Map<String, dynamic>? _decodeObject(String body) {
+  /// [body] as JSON, or null when it is empty, cut off or no [T].
+  static T? _decode<T extends Object>(String body) {
     if (body.trim().isEmpty) return null;
     try {
       final value = jsonDecode(body);
-      return value is Map<String, dynamic> ? value : null;
+      return value is T ? value : null;
     } on FormatException {
       return null;
     }

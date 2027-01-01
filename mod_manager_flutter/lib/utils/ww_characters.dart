@@ -59,3 +59,39 @@ String getWwCharacterAssetName(String id) {
   );
   return character.assetName;
 }
+
+/// Names a resonator goes by in mod names, mod files and on GameBanana.
+const Map<String, List<String>> wwCharacterAliases = {
+  'aalto': ['aalto'],
+  'baizhi': ['baizhi'],
+  'brant': ['brant'],
+  'calcharo': ['calcharo'],
+  'camellya': ['camellya'],
+  'cantarella': ['cantarella'],
+  'carlotta': ['carlotta'],
+  'changli': ['changli'],
+  'chixia': ['chixia'],
+  'ciaccona': ['ciaccona'],
+  'danjin': ['danjin'],
+  'encore': ['encore'],
+  'jianxin': ['jianxin'],
+  'jiyan': ['jiyan'],
+  'jinhsi': ['jinhsi'],
+  'lingyang': ['lingyang'],
+  'lumi': ['lumi'],
+  'mortefi': ['mortefi'],
+  'phoebe': ['phoebe'],
+  'roccia': ['roccia'],
+  'rover_spectro': ['rover spectro', 'roverspectro', 'spectro rover'],
+  'rover_havoc': ['rover havoc', 'roverhavoc', 'havoc rover'],
+  'sanhua': ['sanhua'],
+  'shorekeeper': ['shorekeeper'],
+  'taoqi': ['taoqi'],
+  'verina': ['verina'],
+  'xiangliyao': ['xiangliyao', 'xiangli yao'],
+  'yinlin': ['yinlin'],
+  'youhu': ['youhu'],
+  'yuanwu': ['yuanwu'],
+  'zani': ['zani'],
+  'zhezhi': ['zhezhi'],
+};

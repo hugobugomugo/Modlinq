@@ -569,7 +569,10 @@ class MarketplaceInstaller {
     final label = mod.subCategory;
     if (label == null || label.isEmpty) return;
 
-    final id = GameRoster.of(game).idForLabel(label);
+    final roster = GameRoster.of(game);
+    final id = game.usesPakMods
+        ? roster.idForLabel(label)
+        : roster.idForUploadLabel(label);
 
     try {
       if (game.usesPakMods) {

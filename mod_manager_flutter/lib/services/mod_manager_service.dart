@@ -8,12 +8,12 @@ import '../core/constants.dart';
 import '../integrity/library_hashes.dart';
 import '../utils/state_providers.dart';
 import '../utils/cancellation_token.dart';
+import '../utils/character_files.dart';
 import '../utils/path_helper.dart';
 import 'config_service.dart';
 import 'platform_service.dart';
 import 'platform_service_factory.dart';
 import 'ini_parser_service.dart';
-import '../utils/endfield_characters.dart';
 import 'app_log.dart';
 
 typedef ScannedMod = ({String name, bool active, String? image});
@@ -638,6 +638,7 @@ class ModManagerService {
     final library = modsPath;
     final links = saveModsPath;
     final hashes = _hashes;
+    final game = GameTypeX.fromKey(_configService.currentGame);
     if (folderPaths.isEmpty) return (<String>[], <String, String>{});
 
     try {
@@ -673,7 +674,7 @@ class ModManagerService {
         hashes?.recordMod(targetPath);
         importedMods.add(modName);
 
-        final detectedChar = await _detectCharacterFromName(modName);
+        final detectedChar = await CharacterFiles.detectIn(targetPath, game);
         if (detectedChar != null) {
           autoTags[modName] = detectedChar;
         }
@@ -682,249 +683,6 @@ class ModManagerService {
       return (importedMods, autoTags);
     } catch (e) {
       return (<String>[], <String, String>{});
-    }
-  }
-
-  String _normalizeModName(String name) {
-    // Insert space before an uppercase letter that follows a lowercase letter (CamelCase split)
-    final camelExpanded = name.replaceAllMapped(
-      RegExp(r'([a-z])([A-Z])'),
-      (m) => '${m[1]} ${m[2]}',
-    );
-    return camelExpanded
-        .replaceAll(RegExp(r'[_\-\.\s]+'), ' ')
-        .toLowerCase()
-        .trim();
-  }
-
-  /// Names a mod's folder, ini or subfolder can carry for each agent.
-  ///
-  /// One table for both passes: it drifted apart once already, which left
-  /// the ini scan tagging for a roster eighteen agents out of date.
-  static const Map<String, List<String>> _zzzAliases = {
-    'alice': ['alice', 'alice thymefield'],
-    'anby': ['anby', 'anby demara'],
-    'anton': ['anton', 'anton ivanov'],
-    'aria': ['aria'],
-    'astra': ['astra', 'astrayao', 'astra yao'],
-    'banyue': ['banyue'],
-    'belle': ['belle'],
-    'ben': ['ben', 'ben bigger'],
-    // NOTE: must precede 'billy' so "starlight billy" mods aren't tagged as billy
-    'starlightbilly': ['starlightbilly', 'starlight billy', 'starlight-billy'],
-    'billy': ['billy', 'billyherinkton', 'billy kid'],
-    'burnice': ['burnice', 'burnice white'],
-    'caesar': ['caesar', 'caesar king'],
-    'cissia': ['cissia'],
-    'claret': ['claret', 'claret flint'],
-    'corin': ['corin', 'corin wickes'],
-    'dialyn': ['dialyn'],
-    'ellen': ['ellen', 'ellen joe'],
-    'evelyn': ['evelyn', 'evelyn chevalier'],
-    'grace': ['grace', 'grace howard'],
-    'harumasa': ['harumasa', 'asaba harumasa'],
-    'hugo': ['hugo', 'hugo vlad'],
-    'jane': ['jane', 'janedoe', 'jane doe'],
-    'jufufu': ['jufufu', 'ju fufu'],
-    'koleda': ['koleda', 'koleda belobog'],
-    'lighter': ['lighter', 'lighter lorenz'],
-    'lucia': ['lucia', 'lucia elowen'],
-    'lucy': ['lucy', 'lucy kushinada'],
-    'lycaon': ['lycaon', 'von lycaon', 'vonlycaon'],
-    'manato': ['manato', 'komano manato'],
-    'miyabi': ['miyabi', 'hoshimi miyabi'],
-    'nangongyu': ['nangongyu', 'nangong yu'],
-    'nekomata': ['nekomata', 'nekomiya mana'],
-    'nicole': ['nicole', 'nicole demara'],
-    'norma': ['norma', 'norma hollowell'],
-    'orphie': ['orphie', 'orphiemagus', 'orphie magus', 'orphie magnusson'],
-    'panyinhu': ['panyinhu', 'pan yinhu'],
-    'phoenix': ['phoenix', 'phoenix reffaella', 'reffaella'],
-    'piper': ['piper', 'piper wheel'],
-    'promeia': ['promeia'],
-    'pulchra': ['pulchra', 'pulchra fellini'],
-    'pyrois': ['pyrois'],
-    'quinqiy': ['quinqiy', 'qingyi'],
-    'remielle': ['remielle', 'remielle dan'],
-    'rina': ['rina', 'alexandrina', 'alexandrina sebastiane'],
-    'roxy': ['roxy', 'roxy ifrita', 'roxy ifrita pryce'],
-    'seed': ['seed'],
-    'seth': ['seth', 'seth lowell'],
-    'severian': ['severian', 'severian lowell'],
-    'sigrid': ['sigrid'],
-    'solder0anby': ['solder0anby', 'soldier 0', 'soldier0'],
-    'solder11': ['solder11', 'soldier 11', 'soldier11'],
-    'soukaku': ['soukaku'],
-    'sunna': ['sunna'],
-    'trigger': ['trigger'],
-    'velina': ['velina', 'velina airgid'],
-    'vivian': ['vivian', 'vivian banshee'],
-    'wise': ['wise'],
-    'yanagi': ['yanagi', 'tsukishiro yanagi'],
-    'yeshunguang': ['yeshunguang', 'ye shunguang', 'shunguang'],
-    'yidhari': ['yidhari', 'yidhari murphy'],
-    'yixuan': ['yixuan'],
-    'yuzuha': ['yuzuha', 'ukinami yuzuha'],
-    'zhao': ['zhao'],
-    'zhuyuan': ['zhuyuan', 'zhu yuan'],
-  };
-
-  /// Same as [_zzzAliases], for Wuthering Waves.
-  static const Map<String, List<String>> _wwAliases = {
-    'aalto': ['aalto'],
-    'baizhi': ['baizhi'],
-    'brant': ['brant'],
-    'calcharo': ['calcharo'],
-    'camellya': ['camellya'],
-    'cantarella': ['cantarella'],
-    'carlotta': ['carlotta'],
-    'changli': ['changli'],
-    'chixia': ['chixia'],
-    'ciaccona': ['ciaccona'],
-    'danjin': ['danjin'],
-    'encore': ['encore'],
-    'jianxin': ['jianxin'],
-    'jiyan': ['jiyan'],
-    'jinhsi': ['jinhsi'],
-    'lingyang': ['lingyang'],
-    'lumi': ['lumi'],
-    'mortefi': ['mortefi'],
-    'phoebe': ['phoebe'],
-    'roccia': ['roccia'],
-    'rover_spectro': ['rover spectro', 'roverspectro', 'spectro rover'],
-    'rover_havoc': ['rover havoc', 'roverhavoc', 'havoc rover'],
-    'sanhua': ['sanhua'],
-    'shorekeeper': ['shorekeeper'],
-    'taoqi': ['taoqi'],
-    'verina': ['verina'],
-    'xiangliyao': ['xiangliyao', 'xiangli yao'],
-    'yinlin': ['yinlin'],
-    'youhu': ['youhu'],
-    'yuanwu': ['yuanwu'],
-    'zani': ['zani'],
-    'zhezhi': ['zhezhi'],
-  };
-
-  /// Every alias as a whole-word match, compiled once, in table order, each
-  /// tagged with the game whose roster it belongs to: "starlight billy"
-  /// before "billy".
-  static final List<(String, String, String, RegExp)> _aliasPatterns = [
-    for (final (game, table) in [
-      ('zzz', _zzzAliases),
-      ('ww', _wwAliases),
-      ('endfield', endfieldCharacterAliases),
-    ])
-      for (final entry in table.entries)
-        for (final alias in entry.value)
-          (
-            game,
-            entry.key,
-            alias,
-            RegExp(r'\b' + RegExp.escape(alias) + r'\b', caseSensitive: false),
-          ),
-  ];
-
-  Future<String?> _detectCharacterFromName(String modName) async {
-    final fromFiles = await _detectCharacterFromFiles(modName);
-    if (fromFiles != null) return fromFiles;
-
-    final match = _matchAlias(_normalizeModName(modName));
-    if (match == null) {
-      AppLog.debug('ModManager: no character detected for "$modName"');
-      return null;
-    }
-    final (charId, alias) = match;
-    AppLog.debug('ModManager: detected "$charId" (alias: "$alias") in "$modName"');
-    return charId;
-  }
-
-  /// Looks inside the mod's folder: its ini files first, then the names of
-  /// its direct subfolders.
-  Future<String?> _detectCharacterFromFiles(String modName) async {
-    final modsPath = _configService.modsPath;
-    if (modsPath == null || modsPath.isEmpty) return null;
-
-    final modDir = Directory(path.join(modsPath, modName));
-    try {
-      if (!await modDir.exists()) return null;
-      return await _characterFromIniFiles(modDir, modName) ??
-          await _characterFromSubdirs(modDir, modName);
-    } catch (e) {
-      AppLog.error('ModManager: error scanning mod files for "$modName": $e');
-      return null;
-    }
-  }
-
-  Future<String?> _characterFromIniFiles(Directory modDir, String modName) async {
-    await for (final entity in modDir.list(recursive: true)) {
-      if (entity is! File) continue;
-      if (path.extension(entity.path).toLowerCase() != '.ini') continue;
-
-      final String content;
-      try {
-        content = await entity.readAsString();
-      } catch (e) {
-        continue; // unreadable or not text
-      }
-      final charId = _findCharacterInText(content);
-      if (charId != null) {
-        AppLog.debug('ModManager: detected "$charId" from INI ${path.basename(entity.path)} in "$modName"');
-        return charId;
-      }
-    }
-    return null;
-  }
-
-  Future<String?> _characterFromSubdirs(Directory modDir, String modName) async {
-    await for (final entity in modDir.list(recursive: false)) {
-      if (entity is! Directory) continue;
-
-      final subdirName = _normalizeModName(path.basename(entity.path));
-      final charId = _findCharacterInText(subdirName);
-      if (charId != null) {
-        AppLog.debug('ModManager: detected "$charId" from subdir "$subdirName" in "$modName"');
-        return charId;
-      }
-    }
-    return null;
-  }
-
-  /// The current game's first alias found in [text] as (character id,
-  /// alias), or null. Another game's names never match: an Endfield "Yvonne"
-  /// skin is no ZZZ agent.
-  (String, String)? _matchAlias(String text) {
-    if (text.isEmpty) return null;
-    final game = _configService.currentGame;
-    if (game.isEmpty) return null;
-
-    for (final (table, charId, alias, pattern) in _aliasPatterns) {
-      if (table != game) continue;
-      if (pattern.hasMatch(text)) return (charId, alias);
-    }
-    return null;
-  }
-
-  String? _findCharacterInText(String text) => _matchAlias(text)?.$1;
-
-  Future<Map<String, String>> autoTagAllMods() async {
-    try {
-      final modNames = await scanMods();
-      final autoTags = <String, String>{};
-
-      for (final modName in modNames) {
-        final existingTag = _configService.modCharacterTags[modName];
-        if (existingTag != null && existingTag != 'unknown') continue;
-
-        final detectedChar = await _detectCharacterFromName(modName);
-        if (detectedChar != null) {
-          await _configService.setModCharacterTag(modName, detectedChar);
-          autoTags[modName] = detectedChar;
-        }
-      }
-
-      return autoTags;
-    } catch (e) {
-      return {};
     }
   }
 

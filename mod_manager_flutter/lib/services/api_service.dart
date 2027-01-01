@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../integrity/library_hashes.dart';
 import '../models/character_info.dart';
 import '../utils/cancellation_token.dart';
+import 'character_lookup.dart';
 import 'config_service.dart';
+import 'gamebanana_client.dart';
 import 'mod_manager_service.dart';
 import 'nte_mod_manager.dart';
 
@@ -193,8 +195,8 @@ class ApiService {
     return _modManager!;
   }
 
-  /// Tags every untagged mod of the current game with the character detected
-  /// from its name.
+  /// Tags every untagged mod of the current game with the character it is
+  /// found to belong to.
   ///
   /// NTE keeps its grouping in its own store rather than the tag map the other
   /// games use, so it is routed to the library that owns it. Both paths only
@@ -208,7 +210,16 @@ class ApiService {
         return manager == null ? {} : await manager.autoTagAll();
       }
 
-      return await _modManager!.autoTagAllMods();
+      final client = GameBananaClient();
+      try {
+        return await CharacterLookup(client).fill(
+          _configService!,
+          GameTypeX.fromKey(_configService!.currentGame),
+          await _modManager!.scanMods(),
+        );
+      } finally {
+        client.close();
+      }
     } catch (e) {
       throw Exception('autoTagAllMods error: $e');
     }

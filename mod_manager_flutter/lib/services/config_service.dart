@@ -950,6 +950,19 @@ class ConfigService {
     return true;
   }
 
+  /// The character or category each mod of [gameKey] is filed under.
+  Map<String, String> modGroups(String gameKey) => _mapAt(_modGroupsKey(gameKey));
+
+  /// Files mods under [groups] unless they got one in the meantime. One write.
+  Future<bool> fillModGroups(String gameKey, Map<String, String> groups) async {
+    if (groups.isEmpty) return true;
+    final key = _modGroupsKey(gameKey);
+    final known = _mapAt(key)..removeWhere((_, id) => id == 'unknown');
+    if (!await _saveString(key, jsonEncode({...groups, ...known}))) return false;
+    await _saveToFile();
+    return true;
+  }
+
   static String _modGroupsKey(String gameKey) => xxmiGames.contains(gameKey)
       ? _xxmiKey(_keyModCharacterTags, gameKey)
       : _perGame('mod_categories', gameKey);

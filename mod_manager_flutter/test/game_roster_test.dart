@@ -87,6 +87,16 @@ void main() {
   });
 
   group('idInModName', () {
+    test('the character named first is the one the mod changes', () {
+      final roster = GameRoster.of(GameType.zzz);
+
+      expect(roster.idInModName('Jane - Alice Cosplay'), 'jane');
+      expect(roster.idsInModName('Jane - Alice Cosplay'), ['jane', 'alice']);
+      expect(roster.idInModName('Soldier 0 Anby Weapon'), 'solder0anby');
+      expect(roster.idInModName('Starlight Billy Jacket'), 'starlightbilly');
+      expect(roster.idInModName('Anby and Billy'), 'anby');
+    });
+
     test('short operator names only match as whole words', () {
       final roster = GameRoster.of(GameType.endfield);
 
@@ -112,6 +122,26 @@ void main() {
       expect(roster.idInModName('astrashiningeridu800'), 'astra');
       expect(roster.idInModName('Ju Fufu Tigerr!'), 'jufufu');
       expect(roster.idInModName('Remielle_OG Variant Seraphic Sin'), 'remielle');
+    });
+  });
+
+  group('idForUploadLabel', () {
+    test('knows the full names GameBanana files zzz mods under', () {
+      final roster = GameRoster.of(GameType.zzz);
+
+      for (final (label, id) in const [
+        ('Jane Doe', 'jane'),
+        ('Alice Thymefield', 'alice'),
+        ('Luciana de Montefio', 'lucy'),
+        ('Luciana', null),
+        ('Yuzuha Ukinami', 'yuzuha'),
+        ('Yanagi Tsukishiro', 'yanagi'),
+        ("Sigrid de L'Azur", 'sigrid'),
+        ('Character Skins', null),
+        ('Other/Misc', null),
+      ]) {
+        expect(roster.idForUploadLabel(label), id, reason: label);
+      }
     });
   });
 

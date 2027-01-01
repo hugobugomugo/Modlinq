@@ -94,9 +94,19 @@ void main() {
       return tags[name];
     }
 
-    test('an ini naming the agent wins over the folder name', () async {
-      final tag = await tagOf('Billy Outfit', files: {'mod.ini': '; Ellen Joe swimsuit'});
-      expect(tag, 'ellen');
+    test('the parts a mod replaces win over its folder name', () async {
+      final parts = [for (var i = 0; i < 8; i++) '[TextureOverrideEllenBody$i]'].join('\n');
+      expect(await tagOf('Billy Outfit', files: {'mod.ini': parts}), 'ellen');
+    });
+
+    test('the files pick among the characters a folder name holds', () async {
+      final tag = await tagOf('Alice dress for Jane', files: {'JaneHairA.ib': 'x'});
+      expect(tag, 'jane');
+    });
+
+    test('an effect mod with parts of everybody stays untagged', () async {
+      final parts = [for (final who in ['Lucia', 'Seed']) for (var i = 0; i < 9; i++) '[Resource$who$i]'].join('\n');
+      expect(await tagOf('RabbitFX', files: {'mod.ini': '$parts\n[ResourceNormalMap]'}), isNull);
     });
 
     test('a subfolder name is used when no ini names anyone', () async {

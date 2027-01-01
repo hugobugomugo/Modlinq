@@ -20,6 +20,7 @@ import '../services/api_service.dart';
 import '../services/app_log.dart';
 import '../services/archive_formats.dart';
 import '../services/archive_service.dart';
+import '../services/character_lookup.dart';
 import '../services/broken_mods.dart';
 import '../utils/state_providers.dart';
 import '../utils/bulk_mods_provider.dart';
@@ -430,6 +431,18 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         _loadModsOnce(showLoading: showLoading, cancelled: cancelled),
   );
 
+  /// Files the mods that have no character yet under theirs.
+  Future<void> _fillTags(GameType game, List<String> names) async {
+    final config = await ApiService.getConfigService();
+    if (!mounted) return;
+    final found = await ref.read(characterLookupProvider).fill(config, game, names);
+    if (found.isEmpty || !mounted) return;
+    AppLog.info('Found the character of ${found.length} ${game.key} mods');
+    if (ref.read(selectedGameProvider) != game) return;
+    await _loadTags();
+    await loadMods(showLoading: false);
+  }
+
   Future<void> _loadModsOnce({
     bool showLoading = true,
     CancellationToken? cancelled,
@@ -553,6 +566,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       // A switch made mid-load already queued its own reload, so publishing
       // these results now would only flash the old game's mods on screen.
       if (_modReloads.isSuperseded) return;
+      unawaited(_fillTags(currentGame, [for (final mod in allMods) mod.id]));
 
       // Only update state if it actually changed to prevent unnecessary rebuilds
       if (_charactersActuallyChanged(characters)) {

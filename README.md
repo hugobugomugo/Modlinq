@@ -42,18 +42,18 @@ Silver Palace ignores pak mods since game patch 1.0.1.9 (December 2026) unless E
 
 | | Zenless Zone Zero | Wuthering Waves | Arknights: Endfield | Neverness to Everness | Deadlock | Silver Palace |
 |:---|:---:|:---:|:---:|:---:|:---:|:---:|
-| 📂 Find the game | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
-| 📥 Install mods | 🧪 | 🧪 | ✅ | ✅ | 🧪 | ✅ |
-| 🔀 Switch mods on and off | 🧪 | 🧪 | ✅ | ✅ | 🧪 | 🧪 <sup>1</sup> |
-| 🛒 Marketplace | 🧪 | 🧪 | ✅ | ✅ | 🧪 | 🧪 |
-| 🎭 Character icons | 🧪 | ➖ <sup>2</sup> | 🧪 | ✅ | 🧪 | 🧪 |
-| 🧩 Mod loader | ➖ <sup>3</sup> | ➖ <sup>3</sup> | ✅ <sup>4</sup> | ✅ | 🧪 | ✅ <sup>1</sup> |
-| ⌨️ F10 reload | 🧪 | ➖ | ➖ | ➖ | ➖ | ➖ |
-| 💾 Profiles | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
-| 🔍 Filters, bulk actions, conflict warnings | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
-| ⬆️ Update mods in place | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
-| 🩺 Check and repair files | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
-| ➕ Add and remove the game | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
+| Find the game | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
+| Install mods | 🧪 | 🧪 | ✅ | ✅ | 🧪 | ✅ |
+| Switch mods on and off | 🧪 | 🧪 | ✅ | ✅ | 🧪 | 🧪 <sup>1</sup> |
+| Marketplace | 🧪 | 🧪 | ✅ | ✅ | 🧪 | 🧪 |
+| Character icons | 🧪 | ➖ <sup>2</sup> | 🧪 | ✅ | 🧪 | 🧪 |
+| Mod loader | ➖ <sup>3</sup> | ➖ <sup>3</sup> | ✅ <sup>4</sup> | ✅ | 🧪 | ✅ <sup>1</sup> |
+| F10 reload | 🧪 | ➖ | ➖ | ➖ | ➖ | ➖ |
+| Profiles | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
+| Filters, bulk actions, conflict warnings | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
+| Update mods in place | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
+| Check and repair files | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
+| Add and remove the game | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
 
 <sup>1</sup> needs Everlight, see above<br>
 <sup>2</sup> no icons yet<br>
@@ -61,16 +61,16 @@ Silver Palace ignores pak mods since game patch 1.0.1.9 (December 2026) unless E
 <sup>4</sup> with EFMI
 
 > [!NOTE]
-> 🐧 The table is about Linux. 🪟 On Windows everything builds, but all of it is 🧪.
+> The table is about Linux. On Windows everything builds, but nothing there is confirmed yet.
 
-## 🧩 One module per game
+## One module per game
 
 Modlinq is built from game modules. Each game brings two parts, and you only download the games you pick:
 
 | Part | What it is | Where |
 |:---|:---|:---|
-| 🎮 **Module** | tells the app the game's name, folders, GameBanana page and what it can do | `mod_manager_flutter/lib/games/` |
-| 📦 **Pack** | a zip with character icons and loader files, fetched when you add the game | `mod_manager_flutter/packs/` |
+| **Module** | tells the app the game's name, folders, GameBanana page and what it can do | `mod_manager_flutter/lib/games/` |
+| **Pack** | a zip with character icons and loader files, fetched when you add the game | `mod_manager_flutter/packs/` |
 
 Mod grid, marketplace, updates, profiles, tags and file check come from the app and work for every module.
 

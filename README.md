@@ -44,11 +44,11 @@ Silver Palace ignores pak mods since game patch 1.0.1.9 (December 2026) unless E
 |:---|:---:|:---:|:---:|:---:|:---:|:---:|
 | Find the game | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
 | Install mods | 🧪 | 🧪 | ✅ | ✅ | 🧪 | ✅ |
-| Switch mods on and off | 🧪 | 🧪 | ✅ | ✅ | 🧪 | 🧪 <sup>1</sup> |
+| Switch mods on and off | ✅ | 🧪 | ✅ | ✅ | 🧪 | 🧪 <sup>1</sup> |
 | Marketplace | 🧪 | 🧪 | ✅ | ✅ | 🧪 | 🧪 |
 | Character icons | 🧪 | ➖ <sup>2</sup> | 🧪 | ✅ | 🧪 | 🧪 |
 | Mod loader | ➖ <sup>3</sup> | ➖ <sup>3</sup> | ✅ <sup>4</sup> | ✅ | 🧪 | ✅ <sup>1</sup> |
-| F10 reload | 🧪 | ➖ | ➖ | ➖ | ➖ | ➖ |
+| F10 reload | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ |
 | Profiles | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
 | Filters, bulk actions, conflict warnings | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
 | Update mods in place | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |

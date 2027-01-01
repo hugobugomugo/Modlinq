@@ -12,10 +12,10 @@ import 'package:modlinq/services/gamebanana_client.dart';
 import 'support/hud_screen.dart';
 import 'support/mods_screen_rig.dart';
 
-/// A GameBanana with 300 mods. Number n was uploaded n and a half days ago,
+/// A GameBanana with 600 mods. Number n was uploaded n and a half days ago,
 /// older ones have more likes, and every tenth has the most downloads.
 class _GameBanana {
-  static const int total = 300;
+  static const int total = 600;
   final List<Uri> asked = [];
 
   /// Holds back the answers of one sort order until it completes.
@@ -80,7 +80,7 @@ void main() {
 
     expect([for (final mod in page.mods) mod.id], [for (var id = 120; id > 0; id--) id]);
     expect(page.hasMore, isFalse);
-    expect(bank.asked, hasLength(4), reason: 'stops at the first older mod');
+    expect(bank.asked, hasLength(8), reason: 'stops at the first older mod');
   });
 
   test('a span is sorted by downloads, which the list does not carry', () async {
@@ -139,13 +139,13 @@ void main() {
 
     testWidgets('shows only mods of the chosen age, in every order', (tester) async {
       await open(tester);
-      expect(find.text('300 mods'), findsOneWidget);
+      expect(find.text('600 mods'), findsOneWidget);
 
       await pick(tester, '5', 'Days');
       await settleHud(tester);
       expect(shown(tester), [1, 2, 3, 4]);
       expect(find.text('Last 5 days'), findsOneWidget);
-      expect(find.text('300 mods'), findsNothing);
+      expect(find.text('600 mods'), findsNothing);
 
       await sortByLikes(tester);
       await settleHud(tester);
@@ -155,8 +155,8 @@ void main() {
       await settleHud(tester);
       await tester.tap(find.text('Any age'));
       await settleHud(tester);
-      expect(shown(tester).first, 300);
-      expect(find.text('300 mods'), findsOneWidget);
+      expect(shown(tester).first, 600);
+      expect(find.text('600 mods'), findsOneWidget);
     });
 
     testWidgets('a long span keeps the order of GameBanana', (tester) async {
@@ -198,11 +198,11 @@ void main() {
       await settleHud(tester);
       await tester.tap(find.text('Any age'));
       await settleHud(tester);
-      expect(shown(tester).first, 300);
+      expect(shown(tester).first, 600);
 
       slow.complete();
       await settleHud(tester);
-      expect(shown(tester).first, 300);
+      expect(shown(tester).first, 600);
     });
   });
 }

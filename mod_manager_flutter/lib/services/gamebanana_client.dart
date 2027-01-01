@@ -361,11 +361,11 @@ class GameBananaClient {
     );
   }
 
-  /// Twice the uploads of half a year in the busiest game.
-  static const int maxSpanPages = 60;
+  /// Nearly twice the uploads of half a year in the busiest game.
+  static const int maxSpanPages = 64;
 
   /// Requests that run side by side.
-  static const int _atOnce = 4;
+  static const int _atOnce = 8;
 
   Future<Map<int, int>> _downloads(List<int> modIds) async => {
     for (final row in await _multi(modIds, '_nDownloadCount'))

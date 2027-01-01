@@ -12,8 +12,10 @@ import '../services/archive_service.dart';
 import '../services/gamebanana_client.dart';
 import '../services/marketplace_queue.dart';
 import '../theme/hud_widgets.dart';
+import '../utils/mod_age.dart';
 import '../utils/mod_updates_provider.dart';
 import '../utils/state_providers.dart';
+import 'components/age_filter_dialog.dart';
 import 'components/marketplace_dialogs.dart';
 import 'components/marketplace_tile.dart';
 import 'components/mod_dialogs.dart';
@@ -28,14 +30,17 @@ import 'settings/settings_widgets.dart';
 /// screenful. Installs run in an app-wide queue, which keeps them alive when
 /// this screen goes away.
 class MarketplaceScreen extends ConsumerStatefulWidget {
-  const MarketplaceScreen({super.key});
+  /// Stands in for GameBanana in tests.
+  final GameBananaClient? client;
+
+  const MarketplaceScreen({super.key, this.client});
 
   @override
   ConsumerState<MarketplaceScreen> createState() => _MarketplaceScreenState();
 }
 
 class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
-  final GameBananaClient _client = GameBananaClient();
+  late final GameBananaClient _client = widget.client ?? GameBananaClient();
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
 
@@ -60,6 +65,11 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   String _sort = GameBananaClient.sortNewest;
   int? _categoryId;
   String _query = '';
+  ModAge? _age;
+
+  /// The earliest upload [_age] lets through, fixed when a load starts so that
+  /// all of its pages agree.
+  DateTime? _since;
   bool _hideAdult = false;
   bool _hideInstalled = false;
   bool _checkingUpdates = false;
@@ -143,8 +153,10 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
       _error = null;
       _page = 1;
       _generation += 1;
+      _since = _age?.since(DateTime.now());
     });
 
+    final generation = _generation;
     final started = DateTime.now();
     try {
       final config = await ApiService.getConfigService();
@@ -153,10 +165,11 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
           ? await _client.categories(_game.marketplaceGameId)
           : _categories;
 
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _mods = page.mods;
-        _total = page.totalCount;
+        // GameBanana counts mods of any age.
+        _total = _since == null ? page.totalCount : 0;
         _hasMore = page.hasMore;
         _categories = categories;
         _installed.value = config.installedMarketplaceMods(_game.key).toSet();
@@ -171,11 +184,12 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         'for ${_game.key} in ${DateTime.now().difference(started).inMilliseconds} ms',
         details:
             'sort: $_sort, category: ${_categoryId ?? 'all'}, '
+            'age: ${_age?.label ?? 'any'}, '
             'query: ${_query.isEmpty ? '-' : _query}',
       );
     } catch (e, stack) {
       AppLog.error('Marketplace load failed', error: e, stack: stack);
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _error = '$e';
         _isLoading = false;
@@ -239,25 +253,57 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
       }
     } finally {
       _isFilling = false;
+      // An empty grid says "Loading" until here.
+      if (mounted) setState(() {});
     }
   }
 
   /// 20 search pages are 300 results, 20 index pages 1000.
   static const int _maxFillPages = 20;
 
-  Future<GameBananaPage> _fetchPage(int page) => _query.isEmpty
-      ? _client.index(
-          gameId: _game.marketplaceGameId,
-          page: page,
-          sort: _sort,
-          categoryId: _categoryId,
-        )
-      : _client.search(
-          gameId: _game.marketplaceGameId,
-          query: _query,
-          page: page,
-          sort: _sort,
-        );
+  /// Up to here a span is loaded whole and sorted here. Of a longer one enough
+  /// shows up in GameBanana's own order.
+  static const Duration _longestSortedSpan = Duration(days: 190);
+
+  Future<GameBananaPage> _fetchPage(int page) async {
+    if (page < 1) throw ArgumentError.value(page, 'page');
+    final gameId = _game.marketplaceGameId;
+    final since = _since;
+    final newest = _sort == GameBananaClient.sortNewest;
+    if (_query.isNotEmpty) {
+      final found = await _client.search(
+        gameId: gameId,
+        query: _query,
+        page: page,
+        sort: _sort,
+      );
+      return since != null && newest ? found.endingAt(since) : found;
+    }
+
+    if (since != null && newest) {
+      final found = await _client.index(
+        gameId: gameId,
+        page: page,
+        sort: GameBananaClient.sortUploaded,
+        categoryId: _categoryId,
+      );
+      return found.endingAt(since);
+    }
+    if (since != null && DateTime.now().difference(since) <= _longestSortedSpan) {
+      return _client.uploadedSince(
+        since,
+        gameId: gameId,
+        sort: _sort,
+        categoryId: _categoryId,
+      );
+    }
+    return _client.index(
+      gameId: gameId,
+      page: page,
+      sort: _sort,
+      categoryId: _categoryId,
+    );
+  }
 
   /// Grid contents after the filters that the API cannot do itself.
   ///
@@ -269,6 +315,11 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     var mods = _mods;
 
     if (_hideAdult) mods = mods.where((mod) => !mod.isAdult).toList();
+
+    final since = _since;
+    if (since != null) {
+      mods = mods.where((mod) => !(mod.addedAt?.isBefore(since) ?? true)).toList();
+    }
 
     // Browsing for something new is the normal case, and a page of cards that
     // all read "Installed" is noise.
@@ -397,6 +448,11 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
               onPressed: () => unawaited(_pickFilter(chip)),
             ),
           ),
+          HudChip(
+            label: _age?.label ?? 'Any age',
+            selected: _age != null,
+            onPressed: () => unawaited(_pickAge()),
+          ),
           if (_query.isNotEmpty) SettingNote('Results for "$_query"'),
         ],
       ),
@@ -420,6 +476,16 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     if (picked == null || picked == _sort || !mounted) return;
     setState(() => _sort = picked);
     // Browse and search are both sorted server-side: a fresh first page.
+    unawaited(_load());
+  }
+
+  Future<void> _pickAge() async {
+    final picked = await showDialog<AgeChoice>(
+      context: context,
+      builder: (_) => AgeFilterDialog(current: _age),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _age = picked.age);
     unawaited(_load());
   }
 
@@ -477,6 +543,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
 
     final mods = _visibleMods;
     if (mods.isNotEmpty) return _buildGrid(mods);
+    if (_isFilling && _hasMore) return const HudLoading('Loading mods');
     return HudNotice(
       title: _mods.isEmpty ? 'Nothing found' : 'Everything here is filtered out',
     );

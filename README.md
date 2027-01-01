@@ -90,7 +90,7 @@ Questions, mod help, bug reports and release pings: [discord.gg/6qhjDDkANC](http
 
 - Enable and disable mods with a click: symlinks for 3DMigoto games, copies into the game folder for the others
 - Profiles: save which mods are on and switch between sets, with a note when a mod of the set is gone
-- Marketplace: search and install mods from GameBanana; downloads wait in a queue where each one can be removed or cancelled
+- Marketplace: search and install mods from GameBanana, and show only those uploaded in the last days, months or years; downloads wait in a queue where each one can be removed or cancelled
 - Updates in place for all six games: a badge on the cover installs the newer upload, and the mod keeps its name, cover, character and saved settings
 - Search over mod and character names, filters for on, off, favorites, updates and no character
 - Bulk actions: select with Ctrl or Shift, then enable, disable, assign or delete all of them at once

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'app_log.dart';
+
 /// One page of results plus the total, so the UI knows when to stop asking.
 class GameBananaPage {
   final List<GameBananaMod> mods;
@@ -17,6 +19,19 @@ class GameBananaPage {
   });
 
   bool get hasMore => page * perPage < totalCount;
+
+  /// This page of a list that starts with the newest upload, as the last one
+  /// when it reaches past [since].
+  GameBananaPage endingAt(DateTime since) {
+    final oldest = mods.lastOrNull?.addedAt;
+    if (oldest == null || !oldest.isBefore(since)) return this;
+    return GameBananaPage(
+      mods: mods,
+      totalCount: page * perPage,
+      page: page,
+      perPage: perPage,
+    );
+  }
 }
 
 /// A category a game groups its mods into, e.g. "Character Skins".
@@ -50,6 +65,9 @@ class GameBananaMod {
   final String? subCategory;
   final DateTime? updatedAt;
 
+  /// First upload. Only known for mods straight from GameBanana, not stored.
+  final DateTime? addedAt;
+
   /// Whether the submission has files at all. Pages, guides and WiPs show up
   /// in the same feed and cannot be installed.
   final bool hasFiles;
@@ -72,6 +90,7 @@ class GameBananaMod {
     this.category,
     this.subCategory,
     this.updatedAt,
+    this.addedAt,
     this.likes = 0,
     this.views = 0,
     this.isAdult = false,
@@ -118,6 +137,7 @@ class GameBananaMod {
       category: json['_aRootCategory']?['_sName'] as String?,
       subCategory: json['_aSubCategory']?['_sName'] as String?,
       updatedAt: _dateOf(json['_tsDateModified'] ?? json['_tsDateAdded']),
+      addedAt: _dateOf(json['_tsDateAdded']),
       likes: (json['_nLikeCount'] ?? 0) as int,
       views: (json['_nViewCount'] ?? 0) as int,
       isAdult: (json['_bHasContentRatings'] ?? false) as bool,
@@ -268,6 +288,7 @@ class GameBananaClient {
 
   /// Sort orders the Index endpoint understands.
   static const String sortNewest = 'Generic_LatestModified';
+  static const String sortUploaded = 'Generic_Newest';
   static const String sortMostLiked = 'Generic_MostLiked';
   static const String sortMostDownloaded = 'Generic_MostDownloaded';
 
@@ -297,6 +318,60 @@ class GameBananaClient {
 
     return _pageOf(await _get(uri), page);
   }
+
+  /// Every mod uploaded since [since], ordered by [sort], all on one page.
+  ///
+  /// GameBanana cannot filter by date. Its own order by likes or downloads
+  /// starts with the oldest mods, so a short span would hardly show up there.
+  Future<GameBananaPage> uploadedSince(
+    DateTime since, {
+    required int gameId,
+    required String sort,
+    int? categoryId,
+  }) async {
+    if (since.isAfter(DateTime.now())) throw ArgumentError.value(since, 'since');
+    final found = <int, GameBananaMod>{};
+    var complete = false;
+    for (var first = 1; first <= maxSpanPages && !complete; first += _atOnce) {
+      final pages = await Future.wait([
+        for (var page = first; page < first + _atOnce; page++)
+          index(gameId: gameId, page: page, sort: sortUploaded, categoryId: categoryId),
+      ]);
+      for (final page in pages) {
+        for (final mod in page.mods) {
+          if (!(mod.addedAt?.isBefore(since) ?? true)) found[mod.id] = mod;
+        }
+        complete = complete || !page.endingAt(since).hasMore;
+      }
+    }
+    if (!complete) AppLog.warn('More than $maxSpanPages pages since $since');
+
+    final rank = switch (sort) {
+      sortMostLiked => {for (final mod in found.values) mod.id: mod.likes},
+      sortMostDownloaded => await _downloads(found.keys.toList()),
+      _ => throw ArgumentError.value(sort, 'sort', 'cannot be sorted here'),
+    };
+    final mods = found.values.toList()
+      ..sort((a, b) => (rank[b.id] ?? 0).compareTo(rank[a.id] ?? 0));
+    return GameBananaPage(
+      mods: mods,
+      totalCount: mods.length,
+      page: 1,
+      perPage: mods.length,
+    );
+  }
+
+  /// Twice the uploads of half a year in the busiest game.
+  static const int maxSpanPages = 60;
+
+  /// Requests that run side by side.
+  static const int _atOnce = 4;
+
+  Future<Map<int, int>> _downloads(List<int> modIds) async => {
+    for (final row in await _multi(modIds, '_nDownloadCount'))
+      if (row case {'_idRow': final int id, '_nDownloadCount': final int count})
+        id: count,
+  };
 
   /// Categories this game sorts its mods into, for the filter row.
   Future<List<GameBananaCategory>> categories(int gameId) async {
@@ -483,23 +558,36 @@ class GameBananaClient {
   Future<Map<int, List<String>>> labels(List<int> modIds) async {
     if (modIds.any((id) => id <= 0)) throw ArgumentError.value(modIds, 'modIds');
     final labels = <int, List<String>>{};
-    for (var start = 0; start < modIds.length; start += perPage) {
-      final ids = modIds.skip(start).take(perPage).join(',');
-      final rows = await _getAs<List<dynamic>>(
-        Uri.parse(
-          '$base/Mod/Multi?_csvRowIds=$ids'
-          '&_csvProperties=_idRow,_aCategory,_aSuperCategory',
-        ),
-      );
-      for (final row in rows.whereType<Map<String, dynamic>>()) {
-        final names = [
-          for (final key in const ['_aCategory', '_aSuperCategory'])
-            if (row[key] case {'_sName': final String name}) name,
-        ];
-        if (row['_idRow'] case final int id when names.isNotEmpty) labels[id] = names;
-      }
+    for (final row in await _multi(modIds, '_aCategory,_aSuperCategory')) {
+      final names = [
+        for (final key in const ['_aCategory', '_aSuperCategory'])
+          if (row[key] case {'_sName': final String name}) name,
+      ];
+      if (row['_idRow'] case final int id when names.isNotEmpty) labels[id] = names;
     }
     return labels;
+  }
+
+  /// Looks up [properties] of all [modIds]. A mod that is gone is left out or
+  /// has empty ones.
+  Future<List<Map<String, dynamic>>> _multi(List<int> modIds, String properties) async {
+    if (properties.isEmpty) throw ArgumentError.value(properties, 'properties');
+    final rows = <Map<String, dynamic>>[];
+    const step = perPage * _atOnce;
+    for (var start = 0; start < modIds.length; start += step) {
+      final group = modIds.skip(start).take(step).toList();
+      final answers = await Future.wait([
+        for (var i = 0; i < group.length; i += perPage)
+          _getAs<List<dynamic>>(
+            Uri.parse(
+              '$base/Mod/Multi?_csvRowIds=${group.skip(i).take(perPage).join(',')}'
+              '&_csvProperties=_idRow,$properties',
+            ),
+          ),
+      ]);
+      rows.addAll(answers.expand((rows) => rows).whereType<Map<String, dynamic>>());
+    }
+    return rows;
   }
 
   Future<Map<String, dynamic>> _get(Uri uri) => _getAs(uri);

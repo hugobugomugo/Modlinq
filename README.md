@@ -36,26 +36,45 @@ Silver Palace ignores pak mods since game patch 1.0.1.9 (December 2026) unless E
 
 ## What works where
 
-The table is about Linux. On Windows everything builds, but nothing there has been tested or verified.
+| ✅ | 🧪 | ➖ |
+|:---:|:---:|:---:|
+| **Works**: used with the real game | **Not confirmed yet**: built, passes automated tests | **Not needed** or not there |
 
-| Feature | Zenless Zone Zero | Wuthering Waves | Arknights: Endfield | Neverness to Everness | Deadlock | Silver Palace |
-|---|---|---|---|---|---|---|
-| Install detection | untested | untested | untested | untested | untested | untested |
-| Mod install | untested | untested | verified | verified | untested | verified |
-| Enable and disable | untested | untested | verified | verified | untested | untested, needs Everlight |
-| Marketplace | untested | untested | verified | verified | untested | untested |
-| Character icons | untested | n/a, none yet | untested | verified | untested | untested |
-| Mod loader | n/a, uses XXMI | n/a, uses XXMI | verified with EFMI | verified | untested | verified with Everlight |
-| F10 reload | untested | n/a | n/a | n/a | n/a | n/a |
-| Profiles | untested | untested | untested | untested | untested | untested |
-| Filters, bulk actions, conflict warnings | untested | untested | untested | untested | untested | untested |
-| Update mods in place | untested | untested | untested | untested | untested | untested |
-| File check and repair | untested | untested | untested | untested | untested | untested |
-| Add and remove the game | untested | untested | untested | untested | untested | untested |
+| | Zenless Zone Zero | Wuthering Waves | Arknights: Endfield | Neverness to Everness | Deadlock | Silver Palace |
+|:---|:---:|:---:|:---:|:---:|:---:|:---:|
+| Find the game | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
+| Install mods | 🧪 | 🧪 | ✅ | ✅ | 🧪 | ✅ |
+| Switch mods on and off | 🧪 | 🧪 | ✅ | ✅ | 🧪 | 🧪 <sup>1</sup> |
+| Marketplace | 🧪 | 🧪 | ✅ | ✅ | 🧪 | 🧪 |
+| Character icons | 🧪 | ➖ <sup>2</sup> | 🧪 | ✅ | 🧪 | 🧪 |
+| Mod loader | ➖ <sup>3</sup> | ➖ <sup>3</sup> | ✅ <sup>4</sup> | ✅ | 🧪 | ✅ <sup>1</sup> |
+| F10 reload | 🧪 | ➖ | ➖ | ➖ | ➖ | ➖ |
+| Profiles | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
+| Filters, bulk actions, conflict warnings | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
+| Update mods in place | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
+| Check and repair files | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
+| Add and remove the game | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 | 🧪 |
 
-- **verified**: used with the real game on Linux
-- **untested**: built and covered by automated tests, not yet confirmed with the real game
-- **n/a**: the game does not have or need it
+<sup>1</sup> needs Everlight, see above<br>
+<sup>2</sup> no icons yet<br>
+<sup>3</sup> brought by XXMI, not by Modlinq<br>
+<sup>4</sup> with EFMI
+
+> [!NOTE]
+> The table is about Linux. On Windows everything builds, but nothing there is confirmed yet.
+
+## One module per game
+
+Modlinq is built from game modules. Each game brings two parts, and you only download the games you pick:
+
+| Part | What it is | Where |
+|:---|:---|:---|
+| **Module** | tells the app the game's name, folders, GameBanana page and what it can do | `mod_manager_flutter/lib/games/` |
+| **Pack** | a zip with character icons and loader files, fetched when you add the game | `mod_manager_flutter/packs/` |
+
+Mod grid, marketplace, updates, profiles, tags and file check come from the app and work for every module.
+
+**Want your game in Modlinq?** [Add an XXMI game, step by step](docs/adding-an-xxmi-game.md) walks through it with Genshin Impact as the example. Modules are compiled in, so a new game needs a build or a pull request. Dropping a file into a folder is not enough.
 
 ## Screenshots
 
@@ -77,7 +96,7 @@ Questions, mod help, bug reports and release pings: [discord.gg/6qhjDDkANC](http
 - Bulk actions: select with Ctrl or Shift, then enable, disable, assign or delete all of them at once
 - Warning when two enabled mods may overwrite each other
 - Check files: finds changed, missing and leftover files of Modlinq, of installed mods and in your mod library, and repairs them
-- Per-game character rosters with automatic tagging from folder names
+- Mods are tagged with their character automatically: by their GameBanana category, else by their files and name
 - `Misc` bucket for manual grouping and `Unknown` bucket for unmatched mods
 - Import by drag and drop, path paste (Ctrl+V), file picker, or `.zip` / `.rar` / `.7z` archive
 - Single mode (one mod per character) or multi mode (many)

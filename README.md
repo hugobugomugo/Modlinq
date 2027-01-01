@@ -45,7 +45,7 @@ The table is about Linux. On Windows everything builds, but nothing there has be
 | Enable and disable | untested | untested | verified | verified | untested | untested, needs Everlight |
 | Marketplace | untested | untested | verified | verified | untested | untested |
 | Character icons | untested | n/a, none yet | untested | verified | untested | untested |
-| Mod loader | n/a, uses XXMI | n/a, uses XXMI | verified with EFMI | verified | untested | untested |
+| Mod loader | n/a, uses XXMI | n/a, uses XXMI | verified with EFMI | verified | untested | verified with Everlight |
 | F10 reload | untested | n/a | n/a | n/a | n/a | n/a |
 | Profiles | untested | untested | untested | untested | untested | untested |
 | Filters, bulk actions, conflict warnings | untested | untested | untested | untested | untested | untested |

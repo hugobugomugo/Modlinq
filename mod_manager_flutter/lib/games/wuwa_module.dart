@@ -28,6 +28,9 @@ class WuwaModule extends GameModule {
   int get marketplaceGameId => 20357;
 
   @override
+  int get marketplaceCharactersId => 29524;
+
+  @override
   GameCaps get caps => const GameCaps(hasCharacters: true);
 
   @override

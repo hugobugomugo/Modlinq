@@ -87,6 +87,7 @@ Copy the folder `lib/games/endfield/` to `lib/games/genshin/`, rename both files
 | `shortLabel` | `'GI'` |
 | `displayName`, `sidebarName` | `'Genshin Impact'`, `'Genshin'` |
 | `marketplaceGameId` | `8552` |
+| `marketplaceCharactersId` | `18140`, the number at the end of `gamebanana.com/mods/cats/18140`, the category that lists the characters |
 | `processNames` | `const ['GenshinImpact.exe']` |
 | `settingsKeys`, `libraryKeys` | the same names, ending in `_gi` instead of `_endfield` |
 | `antiCheatNotice` | a warning with an id of its own, or delete it together with its `notice_shown_…` key |

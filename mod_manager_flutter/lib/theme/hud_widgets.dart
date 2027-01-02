@@ -111,6 +111,8 @@ class SegmentBar extends StatelessWidget {
 
 /// One of several filters, with how many things it shows.
 class HudChip extends StatelessWidget {
+  /// A small square picture before the label.
+  final Widget? icon;
   final String label;
   final int? count;
   final bool selected;
@@ -118,6 +120,7 @@ class HudChip extends StatelessWidget {
 
   const HudChip({
     super.key,
+    this.icon,
     required this.label,
     this.count,
     this.selected = false,
@@ -147,6 +150,10 @@ class HudChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (icon != null) ...[
+                SizedBox.square(dimension: 20, child: icon),
+                const SizedBox(width: 6),
+              ],
               Text(label),
               if (count != null) ...[
                 const SizedBox(width: 6),

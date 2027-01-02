@@ -32,6 +32,9 @@ class SilverPalaceModule extends GameModule {
   @override
   int get marketplaceGameId => 24145;
 
+  @override
+  int get marketplaceCharactersId => 52707;
+
   /// Pak mods copied into `Content/Paks/ModlinqMods`. Since 1.0.1.9 the game
   /// loads them only through the Everlight loader, which Modlinq installs
   /// from the Silver Palace settings.

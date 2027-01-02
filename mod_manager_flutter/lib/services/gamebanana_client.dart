@@ -38,8 +38,23 @@ class GameBananaPage {
 class GameBananaCategory {
   final int id;
   final String name;
+  final String? iconUrl;
+  final int? modCount;
 
-  const GameBananaCategory({required this.id, required this.name});
+  const GameBananaCategory({
+    required this.id,
+    required this.name,
+    this.iconUrl,
+    this.modCount,
+  });
+
+  factory GameBananaCategory.fromJson(Map<String, dynamic> json) =>
+      GameBananaCategory(
+        id: (json['_idRow'] ?? 0) as int,
+        name: (json['_sName'] ?? '') as String,
+        iconUrl: json['_sIconUrl'] as String?,
+        modCount: json['_nItemCount'] as int?,
+      );
 }
 
 /// A mod as listed by GameBanana.
@@ -292,7 +307,8 @@ class GameBananaClient {
   static const String sortMostLiked = 'Generic_MostLiked';
   static const String sortMostDownloaded = 'Generic_MostDownloaded';
 
-  /// The browsable catalogue: 50 per page, sortable, filterable by category.
+  /// The browsable catalogue: 50 per page, sortable, filterable by category
+  /// and by a word in the name.
   ///
   /// The Subfeed endpoint mixes in tutorials and WiPs and caps out at 15 per
   /// page, which is why browsing uses this one.
@@ -301,10 +317,12 @@ class GameBananaClient {
     int page = 1,
     String sort = sortNewest,
     int? categoryId,
+    String? nameHas,
   }) async {
     final filters = <String, String>{
       '_aFilters[Generic_Game]': '$gameId',
       if (categoryId != null) '_aFilters[Generic_Category]': '$categoryId',
+      if (nameHas != null) '_aFilters[Generic_Name]': 'contains,$nameHas',
     };
 
     final uri = Uri.parse('$base/Mod/Index').replace(
@@ -328,6 +346,7 @@ class GameBananaClient {
     required int gameId,
     required String sort,
     int? categoryId,
+    String? nameHas,
   }) async {
     if (since.isAfter(DateTime.now())) throw ArgumentError.value(since, 'since');
     final found = <int, GameBananaMod>{};
@@ -335,7 +354,13 @@ class GameBananaClient {
     for (var first = 1; first <= maxSpanPages && !complete; first += _atOnce) {
       final pages = await Future.wait([
         for (var page = first; page < first + _atOnce; page++)
-          index(gameId: gameId, page: page, sort: sortUploaded, categoryId: categoryId),
+          index(
+            gameId: gameId,
+            page: page,
+            sort: sortUploaded,
+            categoryId: categoryId,
+            nameHas: nameHas,
+          ),
       ]);
       for (final page in pages) {
         for (final mod in page.mods) {
@@ -380,13 +405,24 @@ class GameBananaClient {
 
     return categories
         .cast<Map<String, dynamic>>()
-        .map(
-          (category) => GameBananaCategory(
-            id: (category['_idRow'] ?? 0) as int,
-            name: (category['_sName'] ?? '') as String,
-          ),
-        )
+        .map(GameBananaCategory.fromJson)
         .where((category) => category.id > 0)
+        .toList();
+  }
+
+  /// The characters filed under [categoryId] that have mods, by name.
+  Future<List<GameBananaCategory>> characters(int categoryId) async {
+    if (categoryId <= 0) throw ArgumentError.value(categoryId, 'categoryId');
+    final rows = await _getAs<List<dynamic>>(
+      Uri.parse(
+        '$base/Mod/Categories?_idCategoryRow=$categoryId'
+        '&_sSort=a_to_z&_bShowEmpty=false',
+      ),
+    );
+    return rows
+        .whereType<Map<String, dynamic>>()
+        .map(GameBananaCategory.fromJson)
+        .where((character) => character.id > 0 && character.name.isNotEmpty)
         .toList();
   }
 

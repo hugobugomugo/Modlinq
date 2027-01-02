@@ -79,6 +79,9 @@ abstract class GameModule {
   /// GameBanana hub id, which drives the marketplace for this game.
   int get marketplaceGameId;
 
+  /// GameBanana category whose subcategories are this game's characters.
+  int get marketplaceCharactersId;
+
   GameCaps get caps;
 
   /// The warning shown before the first mod goes on, or null when the game

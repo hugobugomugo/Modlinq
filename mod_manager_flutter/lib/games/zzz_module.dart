@@ -28,6 +28,9 @@ class ZzzModule extends GameModule {
   int get marketplaceGameId => 19567;
 
   @override
+  int get marketplaceCharactersId => 30305;
+
+  @override
   GameCaps get caps => const GameCaps(hasCharacters: true, hasF10Reload: true);
 
   /// 3DMigoto needs both the mods folder it watches and the folder mods are

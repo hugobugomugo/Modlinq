@@ -30,6 +30,9 @@ class EndfieldModule extends GameModule {
   int get marketplaceGameId => 21842;
 
   @override
+  int get marketplaceCharactersId => 42770;
+
+  @override
   GameCaps get caps => const GameCaps(hasCharacters: true);
 
   @override

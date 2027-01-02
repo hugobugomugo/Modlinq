@@ -31,6 +31,9 @@ class NteModule extends GameModule {
   int get marketplaceGameId => 23012;
 
   @override
+  int get marketplaceCharactersId => 37906;
+
+  @override
   GameCaps get caps =>
       const GameCaps(usesPakMods: true, needsLoader: true);
 

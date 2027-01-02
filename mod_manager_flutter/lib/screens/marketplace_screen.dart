@@ -16,6 +16,7 @@ import '../utils/mod_age.dart';
 import '../utils/mod_updates_provider.dart';
 import '../utils/state_providers.dart';
 import 'components/age_filter_dialog.dart';
+import 'components/character_filter_dialog.dart';
 import 'components/marketplace_dialogs.dart';
 import 'components/marketplace_tile.dart';
 import 'components/mod_dialogs.dart';
@@ -64,6 +65,10 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   String? _error;
   String _sort = GameBananaClient.sortNewest;
   int? _categoryId;
+
+  /// Picked instead of [_categoryId]: a mod is filed under one of the two.
+  GameBananaCategory? _character;
+  List<GameBananaCategory> _characters = const [];
   String _query = '';
   ModAge? _age;
 
@@ -168,8 +173,10 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
       if (!mounted || generation != _generation) return;
       setState(() {
         _mods = page.mods;
-        // GameBanana counts mods of any age.
-        _total = _since == null ? page.totalCount : 0;
+        // GameBanana knows neither the age nor a second word.
+        _total = _since == null && (_character == null || _words.length < 2)
+            ? page.totalCount
+            : 0;
         _hasMore = page.hasMore;
         _categories = categories;
         _installed.value = config.installedMarketplaceMods(_game.key).toSet();
@@ -184,6 +191,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         'for ${_game.key} in ${DateTime.now().difference(started).inMilliseconds} ms',
         details:
             'sort: $_sort, category: ${_categoryId ?? 'all'}, '
+            'character: ${_character?.name ?? 'any'}, '
             'age: ${_age?.label ?? 'any'}, '
             'query: ${_query.isEmpty ? '-' : _query}',
       );
@@ -270,7 +278,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     final gameId = _game.marketplaceGameId;
     final since = _since;
     final newest = _sort == GameBananaClient.sortNewest;
-    if (_query.isNotEmpty) {
+    final categoryId = _character?.id ?? _categoryId;
+    if (_query.isNotEmpty && _character == null) {
       final found = await _client.search(
         gameId: gameId,
         query: _query,
@@ -285,7 +294,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         gameId: gameId,
         page: page,
         sort: GameBananaClient.sortUploaded,
-        categoryId: _categoryId,
+        categoryId: categoryId,
+        nameHas: _longestWord,
       );
       return found.endingAt(since);
     }
@@ -294,16 +304,29 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         since,
         gameId: gameId,
         sort: _sort,
-        categoryId: _categoryId,
+        categoryId: categoryId,
+        nameHas: _longestWord,
       );
     }
     return _client.index(
       gameId: gameId,
       page: page,
       sort: _sort,
-      categoryId: _categoryId,
+      categoryId: categoryId,
+      nameHas: _longestWord,
     );
   }
+
+  /// The words of the search. The filter of GameBanana takes no comma.
+  List<String> get _words => [
+    for (final word in _query.toLowerCase().split(RegExp(r'[\s,]+')))
+      if (word.isNotEmpty) word,
+  ];
+
+  /// The search of GameBanana takes no character. Its filter does, but only
+  /// with one word of the name: the other ones are checked here.
+  String? get _longestWord =>
+      _words.fold(null, (best, word) => word.length > (best?.length ?? 0) ? word : best);
 
   /// Grid contents after the filters that the API cannot do itself.
   ///
@@ -327,7 +350,13 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
       mods = mods.where((mod) => !_isInstalled(mod)).toList();
     }
 
-    if (_query.isNotEmpty) {
+    if (_character != null) {
+      final words = _words;
+      mods = mods.where((mod) {
+        final name = mod.name.toLowerCase();
+        return words.every(name.contains);
+      }).toList();
+    } else if (_query.isNotEmpty) {
       final category = _categoryNameOf(_categoryId);
       if (category != null) {
         mods = mods.where((mod) => mod.category == category).toList();
@@ -354,6 +383,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
         setState(() {
           _categories = const [];
           _categoryId = null;
+          _characters = const [];
+          _character = null;
         });
         unawaited(_load());
       }
@@ -449,6 +480,11 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
             ),
           ),
           HudChip(
+            label: _character?.name ?? 'Any character',
+            selected: _character != null,
+            onPressed: () => unawaited(_pickCharacter()),
+          ),
+          HudChip(
             label: _age?.label ?? 'Any age',
             selected: _age != null,
             onPressed: () => unawaited(_pickAge()),
@@ -477,6 +513,29 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     setState(() => _sort = picked);
     // Browse and search are both sorted server-side: a fresh first page.
     unawaited(_load());
+  }
+
+  Future<void> _pickCharacter() async {
+    // The dialog shows what went wrong, also when it did before it was open.
+    final characters = _loadCharacters()..ignore();
+    final picked = await showDialog<CharacterChoice>(
+      context: context,
+      builder: (_) =>
+          CharacterFilterDialog(characters: characters, current: _character),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _character = picked.character;
+      _categoryId = null;
+    });
+    unawaited(_load());
+  }
+
+  Future<List<GameBananaCategory>> _loadCharacters() async {
+    if (_characters.isEmpty) {
+      _characters = await _client.characters(_game.marketplaceCharactersId);
+    }
+    return _characters;
   }
 
   Future<void> _pickAge() async {
@@ -522,10 +581,14 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     }
 
     final id = value.substring('category:'.length);
-    setState(() => _categoryId = id.isEmpty ? null : int.tryParse(id));
+    final hadCharacter = _character != null;
+    setState(() {
+      _categoryId = id.isEmpty ? null : int.tryParse(id);
+      _character = null;
+    });
 
     // The index endpoint filters by category server-side; search does not.
-    if (_query.isEmpty) unawaited(_load());
+    if (_query.isEmpty || hadCharacter) unawaited(_load());
   }
 
   Widget _buildBody() {

@@ -25,6 +25,9 @@ class DeadlockModule extends GameModule {
   @override
   int get marketplaceGameId => 20948;
 
+  @override
+  int get marketplaceCharactersId => 33295;
+
   /// `.vpk` archives copied into `citadel/addons`, which the engine only reads
   /// after `gameinfo.gi` has been patched — hence [GameCaps.needsLoader].
   @override

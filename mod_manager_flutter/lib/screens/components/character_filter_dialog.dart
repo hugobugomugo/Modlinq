@@ -73,9 +73,14 @@ class _CharacterFilterDialogState extends State<CharacterFilterDialog> {
 
   Widget _list(List<GameBananaCategory> all, String typed) {
     final part = typed.trim().toLowerCase();
+    // "ell" means Ellen before it means Belle.
+    bool starts(GameBananaCategory character) =>
+        ' ${character.name.toLowerCase()}'.contains(' $part');
     final found = [
+      ...all.where(starts),
       for (final character in all)
-        if (character.name.toLowerCase().contains(part)) character,
+        if (!starts(character) && character.name.toLowerCase().contains(part))
+          character,
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

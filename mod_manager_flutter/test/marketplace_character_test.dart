@@ -44,6 +44,7 @@ class _GameBanana {
   Object _answer(String path, Map<String, String> query) {
     if (path.endsWith('/Mod/Categories')) {
       return [
+        {'_idRow': 1, '_sName': 'Belle', '_nItemCount': 9},
         {'_idRow': _ellen, '_sName': 'Ellen Joe', '_nItemCount': 3},
         {'_idRow': _jane, '_sName': 'Jane Doe', '_nItemCount': 1},
       ];
@@ -148,12 +149,13 @@ void main() {
     await settleHud(tester);
     expect(find.text('Nobody by that name'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField).last, 'jan');
+    await tester.enterText(find.byType(TextField).last, 'ell');
     await settleHud(tester);
-    expect(find.text('Ellen Joe'), findsNothing);
+    expect(find.text('Belle'), findsOneWidget);
+    expect(find.text('Jane Doe'), findsNothing);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settleHud(tester);
-    expect(shown(tester), [4]);
+    expect(shown(tester), [1, 2, 3], reason: 'Ellen before Belle');
   });
 
   testWidgets('a search stays inside the character, words in any order', (tester) async {

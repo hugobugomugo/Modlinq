@@ -24,6 +24,7 @@ const _mods = [
   (3, _ellen, 'Ellen Summer Outfit'),
   (4, _jane, 'Jane Maid Outfit'),
   (5, _skins, 'Loading screen with Ellen'),
+  (6, _ellen, 'Shark Maid'),
 ];
 
 class _GameBanana {
@@ -107,7 +108,7 @@ void main() {
       size: const Size(1400, 900),
       container: rig.container,
     );
-    expect(shown(tester), [1, 2, 3, 4, 5]);
+    expect(shown(tester), [1, 2, 3, 4, 5, 6]);
     return bank;
   }
 
@@ -128,12 +129,12 @@ void main() {
     await tap(tester, find.text('Any character'));
     expect(find.text('Jane Doe'), findsOneWidget);
     await tap(tester, find.text('Ellen Joe'));
-    expect(shown(tester), [1, 2, 3]);
-    expect(find.text('3 mods'), findsOneWidget);
+    expect(shown(tester), [1, 2, 3, 6]);
+    expect(find.text('4 mods'), findsOneWidget);
 
     await tap(tester, find.text('Ellen Joe'));
     await tap(tester, find.text('Any character'));
-    expect(shown(tester), [1, 2, 3, 4, 5]);
+    expect(shown(tester), [1, 2, 3, 4, 5, 6]);
     expect(
       bank.asked.where((uri) => uri.path.endsWith('/Mod/Categories')),
       hasLength(1),
@@ -155,7 +156,7 @@ void main() {
     expect(find.text('Jane Doe'), findsNothing);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settleHud(tester);
-    expect(shown(tester), [1, 2, 3], reason: 'Ellen before Belle');
+    expect(shown(tester), [1, 2, 3, 6], reason: 'Ellen before Belle');
   });
 
   testWidgets('a search stays inside the character, words in any order', (tester) async {
@@ -168,9 +169,9 @@ void main() {
     expect(bank.lists.last['_aFilters[Generic_Name]'], 'contains,outfit');
     expect(bank.asked.where((uri) => uri.path.contains('Search')), isEmpty);
 
-    await search(tester, 'maid');
-    expect(shown(tester), [1, 2]);
-    expect(find.text('2 mods'), findsOneWidget);
+    await search(tester, 'maid ellen');
+    expect(shown(tester), [1, 2, 6], reason: 'the last one does not name Ellen');
+    expect(find.text('3 mods'), findsOneWidget);
   });
 
   testWidgets('a category takes the place of the character', (tester) async {
@@ -182,7 +183,7 @@ void main() {
     await tap(tester, find.text('Character Skins').last);
     expect(find.text('Any character'), findsOneWidget);
     expect(bank.lists.last['_aFilters[Generic_Category]'], '$_skins');
-    expect(shown(tester), [1, 2, 3, 4, 5]);
+    expect(shown(tester), [1, 2, 3, 4, 5, 6]);
   });
 
   testWidgets('says so when the characters do not load, and tries again', (tester) async {

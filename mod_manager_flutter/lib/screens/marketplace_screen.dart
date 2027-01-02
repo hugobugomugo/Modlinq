@@ -317,11 +317,12 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     );
   }
 
-  /// The words of the search. The filter of GameBanana takes no comma.
-  List<String> get _words => [
-    for (final word in _query.toLowerCase().split(RegExp(r'[\s,]+')))
-      if (word.isNotEmpty) word,
-  ];
+  /// The words of the search, without those of the picked character's name:
+  /// not every mod of Ellen says so. GameBanana's filter takes no comma.
+  Set<String> get _words {
+    Set<String> split(String text) => text.toLowerCase().split(RegExp(r'[\s,]+')).toSet();
+    return split(_query).difference({'', ...split(_character?.name ?? '')});
+  }
 
   /// The search of GameBanana takes no character. Its filter does, but only
   /// with one word of the name: the other ones are checked here.
